@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Player Select frame scrubber — pause, scrub to any position, and save that frame as the scene thumbnail sidecar",
+      },
+      {
+        type: "added",
         text: "Remote LAN offline outbox: queue downloads while the desktop host is unreachable; badge shows count; auto-flush on reconnect with per-URL receipts (including already-queued conflicts)",
       },
       {

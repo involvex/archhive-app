@@ -22,6 +22,7 @@ import { getCapabilities, hasLocalBackend } from "@/lib/runtime";
 import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
 import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
+import { FrameThumbScrubber } from "@/components/FrameThumbScrubber";
 import { cn } from "@/lib/utils";
 import { APP_FULLSCREEN_CLASS, usePlayerFullscreen } from "@/lib/hooks/usePlayerFullscreen";
 import { useLandscapeFullscreenSuggest } from "@/lib/hooks/useLandscapeFullscreenSuggest";
@@ -30,6 +31,7 @@ import type { Scene, WatchProgress } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/components/SceneCard";
 import { splitNotesWithTimestamps } from "@/lib/noteTimestamps";
+import { clampFrameSeek, resolveFramePickerDuration } from "@/lib/frameThumbScrubber";
 import {
   Camera,
   ChevronLeft,
@@ -102,6 +104,18 @@ function ScenePlayerBody({
   const [gestureHint, setGestureHint] = useState<string | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [settingThumb, setSettingThumb] = useState(false);
+  /** R13: dedicated scrubber for picking an arbitrary thumbnail frame. */
+  const [pickingFrame, setPickingFrame] = useState(false);
+  const [pickerSecs, setPickerSecs] = useState(0);
+  const [pickerDuration, setPickerDuration] = useState(0);
+  const [pickerSceneId, setPickerSceneId] = useState(scene.id);
+  // Reset picker when the dialog navigates to another scene (render-time adjust).
+  if (pickerSceneId !== scene.id) {
+    setPickerSceneId(scene.id);
+    setPickingFrame(false);
+    setPickerSecs(0);
+    setPickerDuration(0);
+  }
   // Q40: fullscreen container (double-tap middle zone + action-bar button).
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
   const fullscreen = usePlayerFullscreen(playerContainerRef);
@@ -314,15 +328,52 @@ function ScenePlayerBody({
     void el.play().catch(() => {});
   }
 
-  async function captureFrameAsThumb() {
+  function syncPickerDuration(el: HTMLVideoElement | null) {
+    const next = resolveFramePickerDuration(
+      el && Number.isFinite(el.duration) ? el.duration : undefined,
+      data.duration,
+    );
+    setPickerDuration(next);
+    return next;
+  }
+
+  function openFramePicker() {
     const el = videoRef.current;
     if (!el || !data.path) return;
-    const position = Number.isFinite(el.currentTime) ? el.currentTime : 0;
+    el.pause();
+    const duration = syncPickerDuration(el);
+    const at = clampFrameSeek(
+      Number.isFinite(el.currentTime) ? el.currentTime : 0,
+      duration || Number.POSITIVE_INFINITY,
+    );
+    setPickerSecs(at);
+    setPickingFrame(true);
+  }
+
+  function seekFramePicker(seconds: number) {
+    const el = videoRef.current;
+    const duration = syncPickerDuration(el);
+    const at = clampFrameSeek(seconds, duration || Number.POSITIVE_INFINITY);
+    setPickerSecs(at);
+    if (!el) return;
+    try {
+      el.currentTime = at;
+    } catch {
+      /* seek before metadata */
+    }
+  }
+
+  async function captureFrameAsThumb(positionSecs?: number) {
+    const el = videoRef.current;
+    if (!el || !data.path) return;
+    const position =
+      positionSecs != null ? positionSecs : Number.isFinite(el.currentTime) ? el.currentTime : 0;
     setSettingThumb(true);
     try {
       const updated = await api.setSceneThumbFromFrame(data.id, position);
       setDetail(updated);
-      toast.success("Thumbnail updated from current frame");
+      setPickingFrame(false);
+      toast.success("Thumbnail updated from selected frame");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not set thumbnail");
     } finally {
@@ -537,6 +588,19 @@ function ScenePlayerBody({
           </div>
         )}
 
+        {pickingFrame && webPlayable && data.path && (caps.localIpc || hasLocalBackend()) && (
+          <div className="mt-3">
+            <FrameThumbScrubber
+              durationSecs={pickerDuration}
+              valueSecs={pickerSecs}
+              confirming={settingThumb}
+              onChange={seekFramePicker}
+              onConfirm={() => void captureFrameAsThumb(pickerSecs)}
+              onCancel={() => setPickingFrame(false)}
+            />
+          </div>
+        )}
+
         <dl className="mt-4 space-y-2 text-sm">
           {data.performers.length > 0 && (
             <div>
@@ -676,14 +740,21 @@ function ScenePlayerBody({
         <div className="flex flex-wrap justify-end gap-2">
           {webPlayable && data.path && (caps.localIpc || hasLocalBackend()) && (
             <Button
-              variant="outline"
-              onClick={() => void captureFrameAsThumb()}
+              variant={pickingFrame ? "default" : "outline"}
+              onClick={() => {
+                if (pickingFrame) {
+                  setPickingFrame(false);
+                  return;
+                }
+                openFramePicker();
+              }}
               disabled={settingThumb}
               className="min-h-11"
-              title="Set the scene thumbnail from the current video frame"
+              title="Open a scrubber to pick any frame as the scene thumbnail"
+              aria-pressed={pickingFrame}
             >
               <Camera className="h-3.5 w-3.5" />
-              {settingThumb ? "Saving…" : "Use this frame"}
+              {pickingFrame ? "Close frame picker" : "Select frame"}
             </Button>
           )}
           {onEdit && (
