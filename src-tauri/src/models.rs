@@ -646,6 +646,15 @@ pub struct AppSettings {
     /// Video extensions to import (lowercase, no dots). Empty = defaults.
     #[serde(default = "default_watch_folder_extensions")]
     pub watch_folder_extensions: Vec<String>,
+    /// After a download imports, move/copy into the naming-template path (R19).
+    #[serde(default)]
+    pub auto_organize_enabled: bool,
+    /// Move (default) or copy when auto-organizing.
+    #[serde(default)]
+    pub auto_organize_mode: AutoOrganizeMode,
+    /// Optional organize template; empty/None uses `naming_template`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_organize_template: Option<String>,
     /// Auto-export `.archhive-backup.zip` into `{data_dir}/backups` (R17).
     #[serde(default)]
     pub scheduled_backup_enabled: bool,
@@ -942,6 +951,9 @@ impl Default for AppSettings {
             watch_folder_enabled: false,
             watch_folder_path: None,
             watch_folder_extensions: default_watch_folder_extensions(),
+            auto_organize_enabled: false,
+            auto_organize_mode: AutoOrganizeMode::default(),
+            auto_organize_template: None,
             scheduled_backup_enabled: false,
             scheduled_backup_interval_hours: default_scheduled_backup_interval_hours(),
             scheduled_backup_retention_count: default_scheduled_backup_retention_count(),
@@ -1022,6 +1034,15 @@ pub struct ScanProgress {
     pub scanned: u32,
     pub added: u32,
     pub updated: u32,
+}
+
+/// Post-download organize mode (R19).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoOrganizeMode {
+    #[default]
+    Move,
+    Copy,
 }
 
 /// Desktop watch-folder auto-import status (in-memory; not persisted).

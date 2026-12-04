@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Post-download auto-organize (Settings → Library): optional move/copy into the naming-template path with thumb/LQ/storyboard sidecars",
+      },
+      {
+        type: "added",
         text: "Performance dashboard on Settings → Diagnostics: library, duplicates, download-queue, and storage cards",
       },
       {

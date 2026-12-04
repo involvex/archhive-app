@@ -1967,6 +1967,60 @@ function SettingsPage() {
                 onChange={(template) => patchHostSettings({ naming_template: template })}
                 disabled={!hostSettings}
               />
+              <div className="space-y-3 rounded-md border border-[var(--color-border)] p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">Auto-organize after download</p>
+                    <p className="text-xs text-[var(--color-muted-foreground)]">
+                      Move or copy the imported file (and thumb / LQ / storyboard sidecars) into the
+                      naming-template path under the library.
+                    </p>
+                  </div>
+                  <Switch.Root
+                    checked={hostSettings?.auto_organize_enabled ?? false}
+                    onCheckedChange={(checked) =>
+                      patchHostSettings({ auto_organize_enabled: checked })
+                    }
+                    className="h-5 w-9 shrink-0 rounded-full bg-[var(--color-secondary)] data-[state=checked]:bg-[var(--color-primary)]"
+                    aria-label="Enable auto-organize after download"
+                    disabled={!hostSettings}
+                  >
+                    <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white transition data-[state=checked]:translate-x-[18px]" />
+                  </Switch.Root>
+                </div>
+                <div>
+                  <label className="text-xs text-[var(--color-muted-foreground)]">Mode</label>
+                  <select
+                    className="mt-1 w-full rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1.5 text-sm"
+                    value={hostSettings?.auto_organize_mode ?? "move"}
+                    onChange={(e) =>
+                      patchHostSettings({
+                        auto_organize_mode: e.target.value === "copy" ? "copy" : "move",
+                      })
+                    }
+                    disabled={!hostSettings?.auto_organize_enabled}
+                  >
+                    <option value="move">Move</option>
+                    <option value="copy">Copy</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs text-[var(--color-muted-foreground)]">
+                    Organize template override (optional)
+                  </label>
+                  <Input
+                    value={hostSettings?.auto_organize_template ?? ""}
+                    onChange={(e) =>
+                      patchHostSettings({
+                        auto_organize_template: e.target.value.trim() ? e.target.value : null,
+                      })
+                    }
+                    placeholder={hostSettings?.naming_template || "{performer}/{title}.{ext}"}
+                    className="mt-1 font-mono text-sm"
+                    disabled={!hostSettings?.auto_organize_enabled}
+                  />
+                </div>
+              </div>
               <div>
                 <label className="text-xs text-[var(--color-muted-foreground)]">
                   phash Hamming threshold (0 = exact, 10 = near-duplicate)
