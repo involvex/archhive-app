@@ -48,14 +48,84 @@ struct QueueBody {
     title: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct ScenesQuery {
     q: Option<String>,
     sort: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
+    /// 1-based page alias (R16). Combined with `per_page` → LIMIT/OFFSET.
+    page: Option<i64>,
+    /// Page size alias for `limit` (R16).
+    per_page: Option<i64>,
+    min_duration: Option<u32>,
+    max_duration: Option<u32>,
+    /// Single tag name (or comma-separated) → `SceneFilter.tag_names` (R16).
+    tag: Option<String>,
+    /// Single performer name (or comma-separated) → `SceneFilter.performer_names` (R16).
+    performer: Option<String>,
+    min_rating: Option<u8>,
+    hide_watched: Option<bool>,
     cup_size: Option<String>,
     hair_color: Option<String>,
+}
+
+/// Resolve LIMIT/OFFSET from either classic `limit`/`offset` or `page`/`per_page` aliases.
+fn scenes_limit_offset(q: &ScenesQuery) -> (Option<i64>, Option<i64>) {
+    if q.page.is_some() || q.per_page.is_some() {
+        let per = q.per_page.or(q.limit).unwrap_or(100).clamp(1, 200);
+        let page = q.page.unwrap_or(1).max(1);
+        // Explicit `offset` still wins when provided alongside page aliases.
+        let offset = q.offset.unwrap_or_else(|| (page - 1) * per);
+        (Some(per), Some(offset))
+    } else {
+        (q.limit, q.offset)
+    }
+}
+
+fn split_csv_names(raw: Option<&str>) -> Vec<String> {
+    raw.map(|s| {
+        s.split(',')
+            .map(|part| part.trim().to_string())
+            .filter(|part| !part.is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
+fn scenes_query_wants_filter(q: &ScenesQuery) -> bool {
+    q.min_duration.is_some()
+        || q.max_duration.is_some()
+        || q.min_rating.is_some()
+        || q.hide_watched == Some(true)
+        || !split_csv_names(q.tag.as_deref()).is_empty()
+        || !split_csv_names(q.performer.as_deref()).is_empty()
+        || q.cup_size.as_deref().is_some_and(|s| !s.trim().is_empty())
+        || q.hair_color
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
+}
+
+fn scene_filter_from_query(q: &ScenesQuery) -> crate::models::SceneFilter {
+    crate::models::SceneFilter {
+        min_duration: q.min_duration,
+        max_duration: q.max_duration,
+        min_rating: q.min_rating,
+        hide_watched: q.hide_watched.unwrap_or(false),
+        tag_names: split_csv_names(q.tag.as_deref()),
+        performer_names: split_csv_names(q.performer.as_deref()),
+        performer_cup: q
+            .cup_size
+            .as_ref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        performer_hair: q
+            .hair_color
+            .as_ref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        ..Default::default()
+    }
 }
 
 #[derive(Deserialize)]
@@ -639,6 +709,17 @@ async fn list_scenes(
     State(state): State<ApiState>,
     Query(q): Query<ScenesQuery>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    let (limit, offset) = scenes_limit_offset(&q);
+    // Filter aliases (tag/performer/min_duration/…) route through SceneFilter.
+    // Plain `q` FTS search stays on list_scenes — combining both is out of scope.
+    if scenes_query_wants_filter(&q) {
+        let filter = scene_filter_from_query(&q);
+        let scenes = state
+            .app
+            .list_scenes_with_filter(&filter, limit, offset)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        return Ok(Json(serde_json::json!(scenes)));
+    }
     let sort = match q.sort.as_deref() {
         Some("name") => crate::models::SceneSort::Name,
         // Q2: `downloaded` is an alias of `newest` (created_at DESC — there is
@@ -649,7 +730,7 @@ async fn list_scenes(
     };
     let scenes = state
         .app
-        .list_scenes(q.q.as_deref(), sort, q.limit, q.offset)
+        .list_scenes(q.q.as_deref(), sort, limit, offset)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(scenes)))
 }
@@ -2219,6 +2300,98 @@ pub fn generate_token() -> String {
             b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[idx] as char
         })
         .collect()
+}
+
+#[cfg(test)]
+mod scenes_query_alias_tests {
+    use super::{
+        scene_filter_from_query, scenes_limit_offset, scenes_query_wants_filter, split_csv_names,
+        ScenesQuery,
+    };
+
+    #[test]
+    fn page_per_page_maps_to_limit_offset() {
+        let q = ScenesQuery {
+            page: Some(3),
+            per_page: Some(25),
+            ..Default::default()
+        };
+        assert_eq!(scenes_limit_offset(&q), (Some(25), Some(50)));
+    }
+
+    #[test]
+    fn page_defaults_to_one_and_clamps_per_page() {
+        let q = ScenesQuery {
+            per_page: Some(999),
+            ..Default::default()
+        };
+        assert_eq!(scenes_limit_offset(&q), (Some(200), Some(0)));
+    }
+
+    #[test]
+    fn explicit_offset_wins_over_page_math() {
+        let q = ScenesQuery {
+            page: Some(2),
+            per_page: Some(10),
+            offset: Some(7),
+            ..Default::default()
+        };
+        assert_eq!(scenes_limit_offset(&q), (Some(10), Some(7)));
+    }
+
+    #[test]
+    fn classic_limit_offset_unchanged_without_page_aliases() {
+        let q = ScenesQuery {
+            limit: Some(40),
+            offset: Some(80),
+            ..Default::default()
+        };
+        assert_eq!(scenes_limit_offset(&q), (Some(40), Some(80)));
+    }
+
+    #[test]
+    fn csv_names_trim_and_drop_empties() {
+        assert_eq!(
+            split_csv_names(Some(" Alice , ,Bob ")),
+            vec!["Alice".to_string(), "Bob".to_string()]
+        );
+        assert!(split_csv_names(Some("  , ")).is_empty());
+        assert!(split_csv_names(None).is_empty());
+    }
+
+    #[test]
+    fn filter_aliases_build_scene_filter() {
+        let q = ScenesQuery {
+            min_duration: Some(120),
+            min_rating: Some(4),
+            hide_watched: Some(true),
+            tag: Some("outdoor,solo".into()),
+            performer: Some("Ada".into()),
+            cup_size: Some("C".into()),
+            hair_color: Some("blonde".into()),
+            ..Default::default()
+        };
+        assert!(scenes_query_wants_filter(&q));
+        let f = scene_filter_from_query(&q);
+        assert_eq!(f.min_duration, Some(120));
+        assert_eq!(f.min_rating, Some(4));
+        assert!(f.hide_watched);
+        assert_eq!(f.tag_names, vec!["outdoor".to_string(), "solo".to_string()]);
+        assert_eq!(f.performer_names, vec!["Ada".to_string()]);
+        assert_eq!(f.performer_cup.as_deref(), Some("C"));
+        assert_eq!(f.performer_hair.as_deref(), Some("blonde"));
+    }
+
+    #[test]
+    fn plain_search_query_does_not_force_filter_path() {
+        let q = ScenesQuery {
+            q: Some("hello".into()),
+            page: Some(1),
+            per_page: Some(20),
+            ..Default::default()
+        };
+        assert!(!scenes_query_wants_filter(&q));
+    }
 }
 
 #[cfg(test)]

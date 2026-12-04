@@ -492,13 +492,36 @@ export const api = {
     sort: SceneSort = "newest",
     limit?: number,
     offset?: number,
+    /** Optional GET aliases for Remote LAN / third-party clients (R16). */
+    aliases?: {
+      page?: number;
+      perPage?: number;
+      minDuration?: number;
+      maxDuration?: number;
+      tag?: string;
+      performer?: string;
+      minRating?: number;
+      hideWatched?: boolean;
+    },
   ): Promise<Scene[]> {
     const params = new URLSearchParams();
     if (query) params.set("q", query);
     if (sort && sort !== "newest") params.set("sort", sort);
     if (limit != null) params.set("limit", String(limit));
     if (offset != null) params.set("offset", String(offset));
+    if (aliases?.page != null) params.set("page", String(aliases.page));
+    if (aliases?.perPage != null) params.set("per_page", String(aliases.perPage));
+    if (aliases?.minDuration != null) params.set("min_duration", String(aliases.minDuration));
+    if (aliases?.maxDuration != null) params.set("max_duration", String(aliases.maxDuration));
+    if (aliases?.tag) params.set("tag", aliases.tag);
+    if (aliases?.performer) params.set("performer", aliases.performer);
+    if (aliases?.minRating != null) params.set("min_rating", String(aliases.minRating));
+    if (aliases?.hideWatched) params.set("hide_watched", "true");
     const qs = params.toString() ? `?${params}` : "";
+    // Filter aliases only apply on the HTTP path; local IPC keeps the classic signature.
+    if (shouldUseRemoteApi() && aliases && Object.keys(aliases).length > 0) {
+      return remoteFetch<Scene[]>(`/api/scenes${qs}`);
+    }
     return localOrRemote("list_scenes", { query, sort, limit, offset }, `/api/scenes${qs}`);
   },
 

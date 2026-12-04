@@ -51,6 +51,21 @@ Battery cost is real while the notification is up. Force-stopping the app ends s
 - **Library scenes:** `GET /api/scenes/{id}/media` (HTTP Range, auth via Bearer or `?token=`)
 - **Files browser:** `GET /api/files/stream?path=<relative-path>`
 
+## Scene list query aliases
+
+`GET /api/scenes` accepts classic `q` / `sort` / `limit` / `offset`, plus:
+
+| Param                          | Notes                                                |
+| ------------------------------ | ---------------------------------------------------- |
+| `page`, `per_page`             | 1-based pagination aliases (`per_page` clamps 1–200) |
+| `min_duration`, `max_duration` | Seconds; routes through `SceneFilter`                |
+| `tag`, `performer`             | Exact names; comma-separated for multiple            |
+| `min_rating`                   | 1–5                                                  |
+| `hide_watched`                 | `true` / `false`                                     |
+| `cup_size`, `hair_color`       | BodyMatch performer filters                          |
+
+Filter aliases use the same path as `POST /api/library/filter`. Text search (`q`) is ignored when any filter alias is present.
+
 Supported in-browser formats depend on the device codec (MP4/WebM usually work; MKV may not).
 
 ## Vaulted media

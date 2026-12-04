@@ -212,3 +212,51 @@ describe("api client - diagnostics", () => {
     });
   });
 });
+
+describe("api client - listScenes aliases (R16)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockShouldUseRemoteApi.mockReturnValue(true);
+    mockUseSettingsStore.mockReturnValue({
+      ...baseStoreState,
+      settings: {
+        ...baseSettings,
+        engine_mode: "remote_lan",
+        lan_enabled: true,
+        remote_host: "http://localhost:8787",
+        remote_token: "test-token",
+      },
+    });
+  });
+
+  it("appends page/per_page and filter aliases on Remote LAN", async () => {
+    globalThis.fetch = createMockFetch([]);
+
+    await api.listScenes(undefined, "newest", undefined, undefined, {
+      page: 2,
+      perPage: 25,
+      minDuration: 60,
+      tag: "outdoor",
+      performer: "Ada",
+      minRating: 4,
+      hideWatched: true,
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringMatching(/^http:\/\/localhost:8787\/api\/scenes\?/),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer test-token",
+        }),
+      }),
+    );
+    const url = String(vi.mocked(fetch).mock.calls[0]?.[0]);
+    expect(url).toContain("page=2");
+    expect(url).toContain("per_page=25");
+    expect(url).toContain("min_duration=60");
+    expect(url).toContain("tag=outdoor");
+    expect(url).toContain("performer=Ada");
+    expect(url).toContain("min_rating=4");
+    expect(url).toContain("hide_watched=true");
+  });
+});
