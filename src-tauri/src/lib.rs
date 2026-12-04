@@ -257,8 +257,8 @@ pub fn run() {
             let mobile_port = settings.as_ref().map(|s| s.lan_port).unwrap_or(8787);
             // Android may opt into LAN hosting (0.0.0.0); otherwise phones keep
             // the 127.0.0.1 media proxy for the in-app player.
-            let want_lan_host = cfg!(target_os = "android")
-                && settings.as_ref().is_some_and(|s| s.lan_enabled);
+            let want_lan_host =
+                cfg!(target_os = "android") && settings.as_ref().is_some_and(|s| s.lan_enabled);
             tauri::async_runtime::spawn(async move {
                 if want_lan_host {
                     if let Err(e) = st.ensure_lan_server(mobile_port).await {
@@ -411,6 +411,8 @@ pub fn run() {
             commands::delete_orphan_sidecar,
             commands::clear_scene_thumb,
             commands::set_scene_thumb_from_frame,
+            commands::set_scene_thumb_from_url,
+            commands::set_scene_thumb_from_image,
             commands::clear_all_thumbs,
             commands::binary_versions,
             commands::get_library_stats,

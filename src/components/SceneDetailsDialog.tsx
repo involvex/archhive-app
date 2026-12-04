@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "@/lib/api/client";
 import { sceneThumbUrl, sceneMediaUrl, isWebPlayableScene, isHttpMediaSrc } from "@/lib/mediaUrl";
@@ -8,7 +8,8 @@ import { ExtLink } from "@/components/ExtLink";
 import { EnrichDialog } from "@/components/EnrichDialog";
 import type { Scene } from "@/lib/types";
 import { Button } from "@/components/ui/button";
-import { Check, Copy, Database, Star, X } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Check, Copy, Database, ImagePlus, Link2, Star, Upload, X } from "lucide-react";
 
 function studioSlug(name: string): string {
   const slug = name
@@ -40,6 +41,10 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
   const [probeResult, setProbeResult] = useState("");
   const [copied, setCopied] = useState(false);
   const [enrichOpen, setEnrichOpen] = useState(false);
+  const [thumbUrl, setThumbUrl] = useState("");
+  const [thumbBusy, setThumbBusy] = useState(false);
+  const [thumbMsg, setThumbMsg] = useState<string | null>(null);
+  const thumbFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,6 +83,44 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
       setProbeResult(e instanceof Error ? e.message : "Probe failed");
     } finally {
       setProbing(false);
+    }
+  }
+
+  async function applyThumbFromUrl() {
+    const url = thumbUrl.trim();
+    if (!url || thumbBusy || !data.path) return;
+    setThumbBusy(true);
+    setThumbMsg(null);
+    try {
+      const updated = await api.setSceneThumbFromUrl(scene.id, url);
+      setDetail(updated);
+      setThumbMsg("Thumbnail updated from URL");
+      setThumbUrl("");
+    } catch (e) {
+      setThumbMsg(e instanceof Error ? e.message : "Failed to set thumbnail from URL");
+    } finally {
+      setThumbBusy(false);
+    }
+  }
+
+  async function applyThumbFromFile(file: File) {
+    if (thumbBusy || !data.path) return;
+    setThumbBusy(true);
+    setThumbMsg(null);
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result ?? ""));
+        reader.onerror = () => reject(new Error("Could not read image file"));
+        reader.readAsDataURL(file);
+      });
+      const updated = await api.setSceneThumbFromImage(scene.id, dataUrl);
+      setDetail(updated);
+      setThumbMsg("Thumbnail uploaded");
+    } catch (e) {
+      setThumbMsg(e instanceof Error ? e.message : "Failed to upload thumbnail");
+    } finally {
+      setThumbBusy(false);
     }
   }
 
@@ -149,6 +192,66 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
 
       {loading && <p className="text-sm text-[var(--color-muted-foreground)]">Loading details…</p>}
       {error && <p className="text-sm text-red-500">{error}</p>}
+
+      {data.path && (
+        <div className="mb-4 space-y-2 rounded-md border border-[var(--color-border)] p-3">
+          <p className="flex items-center gap-1.5 text-sm font-medium">
+            <ImagePlus className="h-3.5 w-3.5" />
+            Custom thumbnail
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              value={thumbUrl}
+              onChange={(e) => setThumbUrl(e.target.value)}
+              placeholder="https://… image URL"
+              className="min-w-[12rem] flex-1 text-xs"
+              aria-label="Thumbnail image URL"
+              disabled={thumbBusy}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={thumbBusy || !thumbUrl.trim()}
+              onClick={() => void applyThumbFromUrl()}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              Set from URL
+            </Button>
+            <input
+              ref={thumbFileRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp,image/gif"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void applyThumbFromFile(file);
+              }}
+            />
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={thumbBusy}
+              onClick={() => thumbFileRef.current?.click()}
+            >
+              <Upload className="h-3.5 w-3.5" />
+              Upload image
+            </Button>
+          </div>
+          {thumbMsg && (
+            <p
+              className={`text-xs ${
+                thumbMsg.toLowerCase().includes("fail") ||
+                thumbMsg.toLowerCase().includes("invalid")
+                  ? "text-red-500"
+                  : "text-[var(--color-muted-foreground)]"
+              }`}
+            >
+              {thumbMsg}
+            </p>
+          )}
+        </div>
+      )}
 
       <dl className="space-y-2 text-sm">
         {data.path && (

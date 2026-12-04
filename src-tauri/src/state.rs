@@ -2285,6 +2285,58 @@ impl AppState {
         self.db.get_scene(scene_id)
     }
 
+    fn scene_video_path_for_thumb(&self, scene_id: &str) -> AppResult<std::path::PathBuf> {
+        let scene = self.db.get_scene(scene_id)?;
+        let video_path = scene
+            .path
+            .as_deref()
+            .ok_or_else(|| crate::error::AppError::NotFound("scene has no path".into()))?;
+        let path = std::path::PathBuf::from(video_path);
+        if !path.is_file() {
+            return Err(crate::error::AppError::NotFound(format!(
+                "file not found: {video_path}"
+            )));
+        }
+        Ok(path)
+    }
+
+    /// Download `url` into `{stem}.jpg` next to the scene file (R14).
+    pub async fn set_scene_thumb_from_url(
+        &self,
+        scene_id: &str,
+        url: &str,
+    ) -> AppResult<crate::models::Scene> {
+        let path = self.scene_video_path_for_thumb(scene_id)?;
+        let quality = self
+            .db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
+        let thumb = crate::library::thumbnail::set_thumbnail_from_url(url, &path, quality).await?;
+        let thumb_str = thumb.to_string_lossy().to_string();
+        self.db.set_scene_thumb(scene_id, &thumb_str)?;
+        self.db.get_scene(scene_id)
+    }
+
+    /// Write a data-URL / base64 image into `{stem}.jpg` next to the scene file (R14).
+    pub fn set_scene_thumb_from_image(
+        &self,
+        scene_id: &str,
+        image: &str,
+    ) -> AppResult<crate::models::Scene> {
+        let path = self.scene_video_path_for_thumb(scene_id)?;
+        let quality = self
+            .db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
+        let thumb =
+            crate::library::thumbnail::set_thumbnail_from_image_data(image, &path, quality)?;
+        let thumb_str = thumb.to_string_lossy().to_string();
+        self.db.set_scene_thumb(scene_id, &thumb_str)?;
+        self.db.get_scene(scene_id)
+    }
+
     pub async fn probe_library_durations(
         &self,
         app: tauri::AppHandle,

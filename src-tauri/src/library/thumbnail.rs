@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::error::{AppError, AppResult};
 use crate::models::ThumbnailQuality;
+use base64::Engine;
 
 /// Minimum valid thumbnail size in bytes (256 bytes filters out error pages).
 const MIN_THUMB_BYTES: usize = 256;
@@ -103,6 +105,112 @@ pub async fn download_remote_thumbnail(
     None
 }
 
+/// Fetch a remote image URL and write `{stem}.jpg` (+ LQ) next to `video_path`.
+///
+/// Unlike [`download_remote_thumbnail`], failures surface as `AppError` so
+/// interactive "set thumbnail from URL" can show a useful message (R14).
+pub async fn set_thumbnail_from_url(
+    thumbnail_url: &str,
+    video_path: &Path,
+    quality: ThumbnailQuality,
+) -> AppResult<PathBuf> {
+    let url = thumbnail_url.trim();
+    if url.is_empty() {
+        return Err(AppError::InvalidInput("thumbnail URL is empty".into()));
+    }
+    let parsed = reqwest::Url::parse(url)
+        .map_err(|e| AppError::InvalidInput(format!("invalid thumbnail URL: {e}")))?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err(AppError::InvalidInput(
+            "thumbnail URL must be http or https".into(),
+        ));
+    }
+
+    match download_remote_thumbnail(url, video_path, quality).await {
+        Some(path) => Ok(path),
+        None => Err(AppError::Other(format!(
+            "failed to download thumbnail from {url}"
+        ))),
+    }
+}
+
+/// Decode a data-URL or raw base64 image and write `{stem}.jpg` (+ LQ) (R14).
+pub fn set_thumbnail_from_image_data(
+    image: &str,
+    video_path: &Path,
+    quality: ThumbnailQuality,
+) -> AppResult<PathBuf> {
+    let bytes = decode_image_payload(image)?;
+    write_thumbnail_bytes(video_path, &bytes, quality)
+}
+
+/// Validate image bytes, re-encode as JPEG sidecar, and write the LQ variant.
+pub fn write_thumbnail_bytes(
+    video_path: &Path,
+    bytes: &[u8],
+    quality: ThumbnailQuality,
+) -> AppResult<PathBuf> {
+    if bytes.len() < MIN_THUMB_BYTES {
+        return Err(AppError::InvalidInput(format!(
+            "image too small: {} bytes",
+            bytes.len()
+        )));
+    }
+    if bytes.len() > MAX_THUMB_BYTES {
+        return Err(AppError::InvalidInput(format!(
+            "image too large: {} bytes (max {} MB)",
+            bytes.len(),
+            MAX_THUMB_BYTES / (1024 * 1024)
+        )));
+    }
+    if !is_valid_image_bytes(bytes) {
+        return Err(AppError::InvalidInput(
+            "not a valid image (expected JPEG, PNG, GIF, or WebP)".into(),
+        ));
+    }
+
+    let img = image::load_from_memory(bytes)
+        .map_err(|e| AppError::InvalidInput(format!("could not decode image: {e}")))?;
+    let rgb = img.to_rgb8();
+    let mut jpeg = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
+    encoder
+        .encode(
+            rgb.as_raw(),
+            rgb.width(),
+            rgb.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+        .map_err(|e| AppError::Other(format!("JPEG encode failed: {e}")))?;
+
+    let thumb_path = thumb_path_for_video(video_path);
+    std::fs::write(&thumb_path, &jpeg)
+        .map_err(|e| AppError::Other(format!("failed to write thumbnail: {e}")))?;
+    let _ = write_quality_variant(&thumb_path, quality);
+    Ok(thumb_path)
+}
+
+fn decode_image_payload(image: &str) -> AppResult<Vec<u8>> {
+    let trimmed = image.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::InvalidInput("image payload is empty".into()));
+    }
+    let b64 = if let Some(rest) = trimmed.strip_prefix("data:") {
+        rest.split_once(',').map(|(_, data)| data).ok_or_else(|| {
+            AppError::InvalidInput("invalid data URL (missing base64 payload)".into())
+        })?
+    } else {
+        trimmed
+    };
+    let decoded = base64::engine::general_purpose::STANDARD
+        .decode(b64.trim())
+        .map_err(|e| AppError::InvalidInput(format!("invalid image base64: {e}")))?;
+    if decoded.is_empty() {
+        return Err(AppError::InvalidInput("image payload is empty".into()));
+    }
+    Ok(decoded)
+}
+
 /// Path of the data-saver sidecar next to an original thumb (`video.jpg` → `video.lq.jpg`).
 pub fn lq_path_for_thumb(thumb_path: &Path) -> PathBuf {
     let stem = thumb_path
@@ -158,7 +266,7 @@ pub fn pick_thumb_path(original: PathBuf, want_low: bool) -> PathBuf {
 }
 
 /// Check if bytes start with JPEG or PNG magic bytes.
-fn is_valid_image_bytes(bytes: &[u8]) -> bool {
+pub fn is_valid_image_bytes(bytes: &[u8]) -> bool {
     if bytes.len() < 4 {
         return false;
     }
@@ -187,7 +295,7 @@ fn is_valid_image_bytes(bytes: &[u8]) -> bool {
     false
 }
 
-fn thumb_path_for_video(video_path: &Path) -> PathBuf {
+pub fn thumb_path_for_video(video_path: &Path) -> PathBuf {
     let stem = video_path
         .file_stem()
         .and_then(|s| s.to_str())
@@ -248,5 +356,33 @@ mod tests {
         std::fs::write(&thumb, tiny_jpeg()).unwrap();
         let picked = pick_thumb_path(thumb.clone(), true);
         assert_eq!(picked, thumb);
+    }
+
+    #[test]
+    fn write_thumbnail_bytes_reencodes_to_jpg_sidecar() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("clip.mp4");
+        std::fs::write(&video, b"fake").unwrap();
+        let path = write_thumbnail_bytes(&video, &tiny_jpeg(), ThumbnailQuality::Medium).unwrap();
+        assert_eq!(path, dir.path().join("clip.jpg"));
+        assert!(path.is_file());
+        assert!(dir.path().join("clip.lq.jpg").is_file());
+    }
+
+    #[test]
+    fn set_thumbnail_from_image_data_accepts_data_url() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("clip.mp4");
+        std::fs::write(&video, b"fake").unwrap();
+        let b64 = base64::engine::general_purpose::STANDARD.encode(tiny_jpeg());
+        let data_url = format!("data:image/jpeg;base64,{b64}");
+        let path = set_thumbnail_from_image_data(&data_url, &video, ThumbnailQuality::Low).unwrap();
+        assert!(path.is_file());
+    }
+
+    #[test]
+    fn decode_image_payload_rejects_garbage() {
+        assert!(decode_image_payload("not-base64!!!").is_err());
+        assert!(decode_image_payload("data:image/jpeg;base64,").is_err());
     }
 }

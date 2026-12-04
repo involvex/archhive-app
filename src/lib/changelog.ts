@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Custom scene thumbnail from URL or image upload in Scene Details — writes `{stem}.jpg` (+ data-saver LQ) beside the video",
+      },
+      {
+        type: "added",
         text: "GET `/api/scenes` query aliases: `page`/`per_page` pagination plus `min_duration`, `tag`, `performer`, `min_rating`, and `hide_watched` (same filters as POST `/api/library/filter`)",
       },
       {

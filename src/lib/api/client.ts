@@ -1000,6 +1000,28 @@ export const api = {
     });
   },
 
+  /** Download a remote image into `{stem}.jpg` next to the scene file (R14). */
+  async setSceneThumbFromUrl(sceneId: string, url: string): Promise<Scene> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetch<Scene>(`/api/scenes/${sceneId}/thumb/url`, {
+        method: "POST",
+        body: JSON.stringify({ url }),
+      });
+    }
+    return localInvoke<Scene>("set_scene_thumb_from_url", { sceneId, url });
+  },
+
+  /** Write a data-URL / base64 image into `{stem}.jpg` (R14). */
+  async setSceneThumbFromImage(sceneId: string, image: string): Promise<Scene> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetch<Scene>(`/api/scenes/${sceneId}/thumb/upload`, {
+        method: "POST",
+        body: JSON.stringify({ image }),
+      });
+    }
+    return localInvoke<Scene>("set_scene_thumb_from_image", { sceneId, image });
+  },
+
   async resolveMediaDetails(url: string): Promise<MediaItem> {
     return localOrRemote("resolve_media_details", { url }, "/api/media/resolve", {
       method: "POST",

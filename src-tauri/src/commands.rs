@@ -6,8 +6,8 @@ use crate::models::{
     LibraryStats, MarkWatchedRequest, MarkWatchedResult, MediaItem, MergeDuplicatesResult,
     OrphanSidecar, Performer, PornhubCategoryEntry, SaveSearchRequest, SavedSearch, ScanResult,
     Scene, SceneFilter, SceneSort, SiteInfo, Studio, Tag, UpdateCollectionRequest,
-    UpdateSavedSearchRequest, UpdateSceneRequest, WatchProgress, WatchlistPollResult,
-    WatchlistStatus, VaultActionResult, VaultScene, VaultStatus,
+    UpdateSavedSearchRequest, UpdateSceneRequest, VaultActionResult, VaultScene, VaultStatus,
+    WatchProgress, WatchlistPollResult, WatchlistStatus,
 };
 use crate::state::AppState;
 use crate::vault::CookieSiteInfo;
@@ -149,10 +149,7 @@ pub fn list_downloads(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Download
 }
 
 #[tauri::command]
-pub fn reorder_downloads(
-    state: State<'_, Arc<AppState>>,
-    job_ids: Vec<String>,
-) -> CmdResult<()> {
+pub fn reorder_downloads(state: State<'_, Arc<AppState>>, job_ids: Vec<String>) -> CmdResult<()> {
     map_err(state.reorder_downloads(&job_ids))
 }
 
@@ -883,6 +880,24 @@ pub async fn set_scene_thumb_from_frame(
 }
 
 #[tauri::command]
+pub async fn set_scene_thumb_from_url(
+    state: State<'_, Arc<AppState>>,
+    scene_id: String,
+    url: String,
+) -> CmdResult<Scene> {
+    map_err(state.set_scene_thumb_from_url(&scene_id, &url).await)
+}
+
+#[tauri::command]
+pub fn set_scene_thumb_from_image(
+    state: State<'_, Arc<AppState>>,
+    scene_id: String,
+    image: String,
+) -> CmdResult<Scene> {
+    map_err(state.set_scene_thumb_from_image(&scene_id, &image))
+}
+
+#[tauri::command]
 pub fn clear_all_thumbs(
     state: State<'_, Arc<AppState>>,
 ) -> CmdResult<crate::models::ClearThumbsResult> {
@@ -1417,10 +1432,7 @@ pub fn export_collection(
         m3u.push('\n');
     }
 
-    let filename = format!(
-        "{}.m3u",
-        collection.name.replace(['/', '\\'], "_")
-    );
+    let filename = format!("{}.m3u", collection.name.replace(['/', '\\'], "_"));
 
     Ok(ExportCollectionResult {
         content: m3u,
@@ -1610,10 +1622,7 @@ pub async fn vault_unlock(
 }
 
 #[tauri::command]
-pub async fn set_vault_pin(
-    state: State<'_, Arc<AppState>>,
-    pin: String,
-) -> CmdResult<VaultStatus> {
+pub async fn set_vault_pin(state: State<'_, Arc<AppState>>, pin: String) -> CmdResult<VaultStatus> {
     map_err(state.set_vault_pin(&pin))
 }
 
