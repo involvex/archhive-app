@@ -5,7 +5,17 @@ import {
   summarizeDuplicates,
   summarizeStorage,
 } from "./performanceDashboard";
-import type { DownloadJob, DuplicateGroup, LibraryStats, LibraryStorageStats } from "./types";
+import type {
+  DownloadJob,
+  DuplicateGroup,
+  LibraryStats,
+  LibraryStorageStats,
+  Scene,
+} from "./types";
+
+function scene(id: string, title: string): Scene {
+  return { id, title, performers: [], tags: [] };
+}
 
 describe("formatBytesShort", () => {
   it("formats common sizes", () => {
@@ -21,19 +31,12 @@ describe("summarizeDuplicates", () => {
       {
         match_type: "oshash",
         hash: "a",
-        scenes: [
-          { id: "1", title: "one" },
-          { id: "2", title: "two" },
-        ],
+        scenes: [scene("1", "one"), scene("2", "two")],
       },
       {
         match_type: "phash",
         hash: "b",
-        scenes: [
-          { id: "3", title: "three" },
-          { id: "4", title: "four" },
-          { id: "5", title: "five" },
-        ],
+        scenes: [scene("3", "three"), scene("4", "four"), scene("5", "five")],
       },
     ];
     expect(summarizeDuplicates(groups)).toEqual({

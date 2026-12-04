@@ -8,9 +8,8 @@ import {
   summarizeStorage,
   type DownloadQueueCounts,
   type DuplicateSummary,
-  type StorageSummary,
 } from "@/lib/performanceDashboard";
-import type { LibraryStats } from "@/lib/types";
+import type { LibraryStats, LibraryStorageStats } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -40,7 +39,7 @@ export function PerformanceDashboard({
 }: PerformanceDashboardProps) {
   const [dupSummary, setDupSummary] = useState<DuplicateSummary | null>(null);
   const [queue, setQueue] = useState<DownloadQueueCounts | null>(null);
-  const [storage, setStorage] = useState<StorageSummary | null>(null);
+  const [storageScan, setStorageScan] = useState<LibraryStorageStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -55,32 +54,21 @@ export function PerformanceDashboard({
       ]);
       setDupSummary(summarizeDuplicates(groups));
       setQueue(summarizeDownloads(downloads));
-      setStorage(summarizeStorage(libraryStats, storageStats));
+      setStorageScan(storageStats);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load performance stats");
     } finally {
       setLoading(false);
     }
-  }, [libraryStats]);
+  }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load snapshot when Diagnostics mounts
     void refresh();
   }, [refresh]);
 
-  // Keep storage library/free bytes in sync when diagnostics arrives after first load.
-  useEffect(() => {
-    setStorage((prev) =>
-      prev
-        ? {
-            ...prev,
-            library_bytes: libraryStats?.total_size_bytes ?? prev.library_bytes,
-            free_bytes: libraryStats?.free_space_bytes ?? prev.free_bytes,
-          }
-        : prev,
-    );
-  }, [libraryStats]);
-
-  const storageView = storage ?? summarizeStorage(libraryStats, null);
+  // Derive from props + scan so library/free update when diagnostics arrives (no sync effect).
+  const storageView = summarizeStorage(libraryStats, storageScan);
 
   return (
     <div className="space-y-4">
@@ -176,7 +164,7 @@ export function PerformanceDashboard({
           <CardTitle className="text-base">Storage</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          {loading && !storage && !libraryStats ? (
+          {loading && !storageScan && !libraryStats ? (
             <p className="text-sm text-[var(--color-muted-foreground)]">Loading…</p>
           ) : (
             <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
@@ -197,7 +185,7 @@ export function PerformanceDashboard({
               <div>
                 <p className="text-xs text-[var(--color-muted-foreground)]">Thumb cache</p>
                 <p className="font-medium tabular-nums">
-                  {loading && !storage
+                  {loading && !storageScan
                     ? "…"
                     : `${formatBytesShort(storageView.thumb_bytes)} (${storageView.thumb_files})`}
                 </p>
@@ -205,7 +193,7 @@ export function PerformanceDashboard({
               <div>
                 <p className="text-xs text-[var(--color-muted-foreground)]">Reclaimable</p>
                 <p className="font-medium tabular-nums">
-                  {loading && !storage
+                  {loading && !storageScan
                     ? "…"
                     : `${formatBytesShort(storageView.orphan_bytes)} (${storageView.orphan_count})`}
                 </p>
