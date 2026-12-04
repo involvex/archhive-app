@@ -19,6 +19,10 @@ const MAX_RETRIES: u32 = 2;
 /// Uses a proper User-Agent, retries on transient failures, and validates
 /// that the response is a reasonable image before writing. Also writes the
 /// data-saver `{stem}.lq.jpg` variant controlled by `quality` (R09).
+///
+/// URLs are gated through [`crate::sites::urls::validate_outbound_fetch_url`]
+/// (and the same check on redirects) so user-supplied hosts cannot target
+/// loopback / private / link-local addresses (SSRF).
 pub async fn download_remote_thumbnail(
     thumbnail_url: &str,
     video_path: &Path,
@@ -28,10 +32,26 @@ pub async fn download_remote_thumbnail(
         return None;
     }
 
+    let safe_url = match crate::sites::urls::validate_outbound_fetch_url(thumbnail_url) {
+        Ok(u) => u,
+        Err(e) => {
+            tracing::debug!("thumbnail URL rejected: {e}");
+            return None;
+        }
+    };
+
     let client = reqwest::Client::builder()
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
         .timeout(THUMB_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::limited(5))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 5 {
+                return attempt.error("too many redirects");
+            }
+            match crate::sites::urls::validate_outbound_fetch_url(attempt.url().as_str()) {
+                Ok(_) => attempt.follow(),
+                Err(_) => attempt.error("redirect target host is not allowed"),
+            }
+        }))
         .build()
         .ok()?;
 
@@ -44,7 +64,7 @@ pub async fn download_remote_thumbnail(
             tokio::time::sleep(delay).await;
         }
 
-        match client.get(thumbnail_url).send().await {
+        match client.get(&safe_url).send().await {
             Ok(resp) => {
                 if !resp.status().is_success() {
                     last_error = Some(format!("HTTP {}", resp.status()));
@@ -100,7 +120,7 @@ pub async fn download_remote_thumbnail(
     }
 
     if let Some(err) = last_error {
-        tracing::debug!("thumbnail download failed for {thumbnail_url}: {err}");
+        tracing::debug!("thumbnail download failed for {safe_url}: {err}");
     }
     None
 }
@@ -118,18 +138,13 @@ pub async fn set_thumbnail_from_url(
     if url.is_empty() {
         return Err(AppError::InvalidInput("thumbnail URL is empty".into()));
     }
-    let parsed = reqwest::Url::parse(url)
-        .map_err(|e| AppError::InvalidInput(format!("invalid thumbnail URL: {e}")))?;
-    if parsed.scheme() != "http" && parsed.scheme() != "https" {
-        return Err(AppError::InvalidInput(
-            "thumbnail URL must be http or https".into(),
-        ));
-    }
+    // Surface SSRF / scheme / credentials rejections as InvalidInput for the UI.
+    let safe_url = crate::sites::urls::validate_outbound_fetch_url(url)?;
 
-    match download_remote_thumbnail(url, video_path, quality).await {
+    match download_remote_thumbnail(&safe_url, video_path, quality).await {
         Some(path) => Ok(path),
         None => Err(AppError::Other(format!(
-            "failed to download thumbnail from {url}"
+            "failed to download thumbnail from {safe_url}"
         ))),
     }
 }
@@ -384,5 +399,26 @@ mod tests {
     fn decode_image_payload_rejects_garbage() {
         assert!(decode_image_payload("not-base64!!!").is_err());
         assert!(decode_image_payload("data:image/jpeg;base64,").is_err());
+    }
+
+    #[tokio::test]
+    async fn download_remote_thumbnail_rejects_ssrf_targets() {
+        let dir = tempfile::tempdir().unwrap();
+        let video = dir.path().join("clip.mp4");
+        std::fs::write(&video, b"fake").unwrap();
+        for url in [
+            "http://127.0.0.1/thumb.jpg",
+            "http://localhost/thumb.jpg",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://192.168.1.1/a.jpg",
+            "file:///etc/passwd",
+        ] {
+            assert!(
+                download_remote_thumbnail(url, &video, ThumbnailQuality::Low)
+                    .await
+                    .is_none(),
+                "expected reject for {url}"
+            );
+        }
     }
 }
