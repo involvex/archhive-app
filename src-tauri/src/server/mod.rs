@@ -282,6 +282,10 @@ impl LanServer {
             .route("/api/library/scan", post(scan_library))
             .route("/api/library/watch-folder", get(watch_folder_status))
             .route(
+                "/api/library/scheduled-backup",
+                get(scheduled_backup_status),
+            )
+            .route(
                 "/api/library/thumbs",
                 post(generate_missing_thumbs).delete(clear_all_thumbs),
             )
@@ -1150,6 +1154,12 @@ async fn watch_folder_status(
     State(state): State<ApiState>,
 ) -> Result<Json<crate::models::WatchFolderStatus>, StatusCode> {
     Ok(Json(state.app.watch_folder_status()))
+}
+
+async fn scheduled_backup_status(
+    State(state): State<ApiState>,
+) -> Result<Json<crate::models::ScheduledBackupStatus>, StatusCode> {
+    Ok(Json(state.app.scheduled_backup_status()))
 }
 
 async fn generate_missing_thumbs(

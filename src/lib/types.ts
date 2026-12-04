@@ -339,6 +339,14 @@ export interface AppSettings {
   app_lock_timeout_mins?: number;
   /** Private mode: blur thumbnails without locking the app (R11). */
   private_mode?: boolean;
+  /** Auto-export library DB backups into `{data_dir}/backups` (R17). */
+  scheduled_backup_enabled?: boolean;
+  /** Hours between scheduled backups (default 24, clamped 1–168). */
+  scheduled_backup_interval_hours?: number;
+  /** Keep the newest N scheduled backups (default 7, clamped 1–50). */
+  scheduled_backup_retention_count?: number;
+  /** RFC3339 timestamp of the last successful scheduled backup. */
+  scheduled_backup_last_at?: string | null;
 }
 
 /** Desktop watch-folder auto-import status (in-memory on the host). */
@@ -347,6 +355,17 @@ export interface WatchFolderStatus {
   watching: boolean;
   watch_path?: string | null;
   last_message?: string | null;
+}
+
+/** Scheduled library DB backup status (R17). */
+export interface ScheduledBackupStatus {
+  enabled: boolean;
+  interval_hours: number;
+  retention_count: number;
+  backups_dir: string;
+  last_at?: string | null;
+  last_message?: string | null;
+  running: boolean;
 }
 
 /** Payload for `library:watch-import` when a file is auto-imported. */

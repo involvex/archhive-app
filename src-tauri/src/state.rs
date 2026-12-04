@@ -43,6 +43,10 @@ pub struct AppState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     watch_folder: Arc<Mutex<Option<crate::library::watch::WatchFolderHandle>>>,
     watch_folder_last_message: Arc<Mutex<Option<String>>>,
+    /// Last scheduled-backup status line for Settings (in-memory).
+    scheduled_backup_last_message: Arc<Mutex<Option<String>>>,
+    /// Prevent overlapping VACUUM INTO runs (manual + scheduled).
+    scheduled_backup_running: Arc<Mutex<bool>>,
     app: tauri::AppHandle,
 }
 
@@ -97,6 +101,8 @@ impl AppState {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             watch_folder: Arc::new(Mutex::new(None)),
             watch_folder_last_message: Arc::new(Mutex::new(None)),
+            scheduled_backup_last_message: Arc::new(Mutex::new(None)),
+            scheduled_backup_running: Arc::new(Mutex::new(false)),
             app,
         })
     }
@@ -1253,6 +1259,8 @@ impl AppState {
                 .map_err(crate::error::AppError::InvalidInput)?;
         next.watch_folder_extensions =
             crate::library::watch::normalize_extensions(&next.watch_folder_extensions);
+        next.scheduled_backup_interval_hours = next.scheduled_backup_interval_hours.clamp(1, 168);
+        next.scheduled_backup_retention_count = next.scheduled_backup_retention_count.clamp(1, 50);
         if next.watch_folder_enabled {
             let lib = Path::new(&next.library_path);
             // Validate watch path early so bad settings never persist.
@@ -1437,6 +1445,10 @@ impl AppState {
         }
     }
 
+    pub fn library_backups_dir(&self) -> PathBuf {
+        self.data_dir.join("backups")
+    }
+
     pub fn export_library_backup(
         &self,
         zip_path: Option<&str>,
@@ -1444,7 +1456,7 @@ impl AppState {
         let path = match zip_path.map(str::trim).filter(|s| !s.is_empty()) {
             Some(p) => std::path::PathBuf::from(p),
             None => {
-                let dir = self.data_dir.join("backups");
+                let dir = self.library_backups_dir();
                 std::fs::create_dir_all(&dir).map_err(|e| {
                     crate::error::AppError::Other(format!("create backups dir: {e}"))
                 })?;
@@ -1454,7 +1466,117 @@ impl AppState {
                 ))
             }
         };
-        crate::library::backup::export_library_backup(&self.db, &path)
+        // Serialize with the scheduled job so two VACUUM INTOs never overlap.
+        {
+            let mut running = self.scheduled_backup_running.lock();
+            if *running {
+                return Err(crate::error::AppError::Other(
+                    "a library backup is already in progress".into(),
+                ));
+            }
+            *running = true;
+        }
+        let result = crate::library::backup::export_library_backup(&self.db, &path);
+        *self.scheduled_backup_running.lock() = false;
+        result
+    }
+
+    /// Status for Settings → Diagnostics scheduled backup card (R17).
+    pub fn scheduled_backup_status(&self) -> crate::models::ScheduledBackupStatus {
+        let settings = self.get_settings().unwrap_or_default();
+        crate::models::ScheduledBackupStatus {
+            enabled: settings.scheduled_backup_enabled,
+            interval_hours: settings.scheduled_backup_interval_hours.clamp(1, 168),
+            retention_count: settings.scheduled_backup_retention_count.clamp(1, 50),
+            backups_dir: self.library_backups_dir().to_string_lossy().to_string(),
+            last_at: settings.scheduled_backup_last_at.clone(),
+            last_message: self.scheduled_backup_last_message.lock().clone(),
+            running: *self.scheduled_backup_running.lock(),
+        }
+    }
+
+    /// One scheduled backup pass: export to default dir, prune, persist last_at.
+    pub fn run_scheduled_backup_once(&self) -> AppResult<crate::models::LibraryBackupExportResult> {
+        let settings = self.get_settings()?;
+        let result = self.export_library_backup(None)?;
+        let pruned = crate::library::backup::prune_library_backups(
+            &self.library_backups_dir(),
+            settings.scheduled_backup_retention_count.clamp(1, 50),
+        )
+        .unwrap_or(0);
+        let now = chrono::Utc::now().to_rfc3339();
+        let mut next = settings;
+        next.scheduled_backup_last_at = Some(now.clone());
+        // Persist last_at without re-entering sync_watch_folder side effects
+        // beyond what save_settings already does.
+        self.db.save_settings(&next)?;
+        let msg = if pruned > 0 {
+            format!(
+                "Backup saved · pruned {pruned} old file(s) · {}",
+                result.path
+            )
+        } else {
+            format!("Backup saved · {}", result.path)
+        };
+        *self.scheduled_backup_last_message.lock() = Some(msg);
+        Ok(result)
+    }
+
+    pub(crate) fn scheduled_backup_is_due(
+        last_at: &Option<String>,
+        interval_hours: u32,
+        now: &chrono::DateTime<chrono::Utc>,
+    ) -> bool {
+        let interval = chrono::Duration::hours(i64::from(interval_hours.max(1)));
+        match last_at {
+            None => true,
+            Some(ts) => chrono::DateTime::parse_from_rfc3339(ts)
+                .map(|t| now.signed_duration_since(t.with_timezone(&chrono::Utc)) >= interval)
+                .unwrap_or(true),
+        }
+    }
+
+    /// Background tick for R17 scheduled library backups (desktop + mobile local).
+    pub fn spawn_scheduled_backup_loop(self: &std::sync::Arc<Self>) {
+        let state = self.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut tick =
+                tokio::time::interval(tokio::time::Duration::from_secs(Self::POLL_TICK_SECS));
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                let settings = match state.db.get_settings() {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                };
+                if !settings.scheduled_backup_enabled {
+                    continue;
+                }
+                let now = chrono::Utc::now();
+                if !Self::scheduled_backup_is_due(
+                    &settings.scheduled_backup_last_at,
+                    settings.scheduled_backup_interval_hours,
+                    &now,
+                ) {
+                    continue;
+                }
+                // Offload blocking VACUUM/zip to the blocking pool.
+                let st = state.clone();
+                match tokio::task::spawn_blocking(move || st.run_scheduled_backup_once()).await {
+                    Ok(Ok(r)) => {
+                        tracing::info!("[scheduled-backup] wrote {}", r.path);
+                    }
+                    Ok(Err(e)) => {
+                        let msg = format!("Scheduled backup failed: {e}");
+                        tracing::warn!("[scheduled-backup] {msg}");
+                        *state.scheduled_backup_last_message.lock() = Some(msg);
+                    }
+                    Err(e) => {
+                        tracing::warn!("[scheduled-backup] join error: {e}");
+                    }
+                }
+            }
+        });
     }
 
     pub fn dry_run_library_backup(
@@ -3309,6 +3431,21 @@ mod tests {
         assert!(AppState::is_search_due(
             &Some("not-a-date".to_string()),
             interval,
+            &now
+        ));
+    }
+
+    #[test]
+    fn scheduled_backup_due_logic() {
+        let now = chrono::Utc::now();
+        assert!(AppState::scheduled_backup_is_due(&None, 24, &now));
+        let recent = Some(now.to_rfc3339());
+        assert!(!AppState::scheduled_backup_is_due(&recent, 24, &now));
+        let old = Some((now - chrono::Duration::hours(25)).to_rfc3339());
+        assert!(AppState::scheduled_backup_is_due(&old, 24, &now));
+        assert!(AppState::scheduled_backup_is_due(
+            &Some("not-a-date".to_string()),
+            24,
             &now
         ));
     }

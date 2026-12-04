@@ -76,6 +76,7 @@ import type {
   VaultStatus,
   WatchFolderStatus,
   WatchImportEvent,
+  ScheduledBackupStatus,
 } from "../types";
 import { getAppRuntime, shouldUseRemoteApi } from "../runtime";
 import { vibrateTick } from "../haptics";
@@ -1329,6 +1330,24 @@ export const api = {
       return { enabled: false, watching: false, watch_path: null, last_message: null };
     }
     return localInvoke("get_watch_folder_status");
+  },
+
+  async getScheduledBackupStatus(): Promise<ScheduledBackupStatus> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetch<ScheduledBackupStatus>("/api/library/scheduled-backup");
+    }
+    if (getAppRuntime() === "browser") {
+      return {
+        enabled: false,
+        interval_hours: 24,
+        retention_count: 7,
+        backups_dir: "",
+        last_at: null,
+        last_message: null,
+        running: false,
+      };
+    }
+    return localInvoke("get_scheduled_backup_status");
   },
 
   async subscribeWatchImport(onImport: (event: WatchImportEvent) => void): Promise<() => void> {

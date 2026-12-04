@@ -318,6 +318,13 @@ pub fn get_watch_folder_status(
 }
 
 #[tauri::command]
+pub fn get_scheduled_backup_status(
+    state: State<'_, Arc<AppState>>,
+) -> CmdResult<crate::models::ScheduledBackupStatus> {
+    Ok(state.scheduled_backup_status())
+}
+
+#[tauri::command]
 pub fn save_settings(
     _app: tauri::AppHandle,
     state: State<'_, Arc<AppState>>,

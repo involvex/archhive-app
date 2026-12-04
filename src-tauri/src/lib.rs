@@ -278,6 +278,9 @@ pub fn run() {
         // #19 watchlist auto-queue poller (desktop + Android; skips on metered when Wi-Fi-only).
         state.spawn_watchlist_poller();
 
+        // R17 scheduled library DB backups (opt-in; prunes under {data_dir}/backups).
+        state.spawn_scheduled_backup_loop();
+
         // Desktop library watch-folder auto-import (opt-in via Settings).
         state.sync_watch_folder();
 
@@ -347,6 +350,7 @@ pub fn run() {
             commands::list_tags,
             commands::get_settings,
             commands::get_watch_folder_status,
+            commands::get_scheduled_backup_status,
             commands::save_settings,
             commands::scan_library,
             commands::generate_missing_thumbs,

@@ -646,6 +646,18 @@ pub struct AppSettings {
     /// Video extensions to import (lowercase, no dots). Empty = defaults.
     #[serde(default = "default_watch_folder_extensions")]
     pub watch_folder_extensions: Vec<String>,
+    /// Auto-export `.archhive-backup.zip` into `{data_dir}/backups` (R17).
+    #[serde(default)]
+    pub scheduled_backup_enabled: bool,
+    /// Hours between scheduled library DB backups (default 24, clamped 1–168).
+    #[serde(default = "default_scheduled_backup_interval_hours")]
+    pub scheduled_backup_interval_hours: u32,
+    /// Keep the newest N scheduled backups; prune older ones (default 7).
+    #[serde(default = "default_scheduled_backup_retention_count")]
+    pub scheduled_backup_retention_count: u32,
+    /// RFC3339 timestamp of the last successful scheduled backup.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scheduled_backup_last_at: Option<String>,
     /// Media vault: when on, the Vault tab is available and items can be
     /// locked behind biometrics. Off by default; enabling creates the vault
     /// directory but moves nothing until the user vaults a scene.
@@ -714,6 +726,14 @@ fn default_watch_folder_extensions() -> Vec<String> {
         .into_iter()
         .map(str::to_string)
         .collect()
+}
+
+fn default_scheduled_backup_interval_hours() -> u32 {
+    24
+}
+
+fn default_scheduled_backup_retention_count() -> u32 {
+    7
 }
 
 fn default_trending_sites() -> Vec<String> {
@@ -922,6 +942,10 @@ impl Default for AppSettings {
             watch_folder_enabled: false,
             watch_folder_path: None,
             watch_folder_extensions: default_watch_folder_extensions(),
+            scheduled_backup_enabled: false,
+            scheduled_backup_interval_hours: default_scheduled_backup_interval_hours(),
+            scheduled_backup_retention_count: default_scheduled_backup_retention_count(),
+            scheduled_backup_last_at: None,
             vault_enabled: false,
             vault_pin_hash: None,
             vault_auto_lock_mins: default_vault_auto_lock_mins(),
@@ -1007,6 +1031,18 @@ pub struct WatchFolderStatus {
     pub watching: bool,
     pub watch_path: Option<String>,
     pub last_message: Option<String>,
+}
+
+/// Scheduled library DB backup status (R17).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScheduledBackupStatus {
+    pub enabled: bool,
+    pub interval_hours: u32,
+    pub retention_count: u32,
+    pub backups_dir: String,
+    pub last_at: Option<String>,
+    pub last_message: Option<String>,
+    pub running: bool,
 }
 
 /// Emitted on `library:watch-import` when a file is auto-imported.
