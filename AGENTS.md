@@ -437,13 +437,13 @@ bun run test
 - Do not edit `Plan.md` when implementing attached plans
 - Run `bun run lint`, `bun run format:check`, and `cd src-tauri && cargo test` before declaring work complete
 - Primary dev clone is `D:\repos\archhive-app`; avoid running scripts or builds on deprecated `I:\dev\scrawler-app`
-- Enable the LAN server on the desktop ArcHive app, not on the mobile client
+- Prefer desktop as the primary LAN host for Remote LAN clients; Android Wi-Fi share is optional/opt-in
 - Do not push to remote without explicit user permission
 - Windows `package.json` script entries for `.ps1` helpers should invoke `pwsh -NoProfile` (not Windows PowerShell 5.1)
 - In PowerShell `.ps1` files, use `${Var}:` before colons (not `$Var:`) and avoid Unicode em-dashes in strings
+- Never kill unrelated `cargo`/`rustc` (or other) build processes belonging to different projects on the machine
 - Avoid parallel Cursor agent shells or migration jobs against slow I: USB HDD; run one I: file job at a time
-- Use SuperCopy (`D:\repos\supercopy`) for large file moves on I:, not robocopy; during shell work set TEMP/TMP to `D:\temp`
-- Do not proactively run I:\ migration scripts; user runs `scripts/migrate-models-supercopy.ps1` manually when ready
+- Use SuperCopy (`D:\repos\supercopy`) for large I: moves (not robocopy); set TEMP/TMP to `D:\temp` during shell work; do not proactively run I:\ migration scripts — user runs `scripts/migrate-models-supercopy.ps1` when ready
 - Keep C: for Windows/games; Rust `target-dir` globally `I:/dev/cargo-target` via `~/.cargo/config.toml` (not `src-tauri/target` on D:)
 
 ---
@@ -452,16 +452,13 @@ bun run test
 
 - Download queue order is persisted as `download_jobs.sort_order`; the worker claims the next pending job by ascending `sort_order` (not channel FIFO / `created_at`). Reorder via `reorder_downloads` / `POST /api/downloads/reorder`. Global yt-dlp cap is `AppSettings.download_rate_limit` → `--limit-rate`
 - Desktop watch-folder auto-import (`AppSettings.watch_folder_*`, default OFF): `notify` watches library root or a path under it; debounce + size-settle; `LibraryScanner::import_new_file` + `post_process_file`; status via `get_watch_folder_status` / `GET /api/library/watch-folder`
-- Desktop LAN on port **8787** serves the bundled React SPA (`lan-ui` Tauri resource), REST API, scene media streaming (`/api/scenes/{id}/media`), and `/files` folder browser; Vite dev UI is port **1420** only (see `docs/lan-web.md`)
-- Android standalone runs an embedded yt-dlp engine (youtubedl-android Kotlin plugin, updatable in Settings → Library → Download engine); Android-native ffmpeg/ffprobe come from the same AAR (`FFmpeg.init`) — no `setup:binaries:android` step required for media tools
-- `build:apk` / `build:apk:fast` / `build:apk:release` auto-run `scripts/patch-android-ytdlp.ps1` so the YtDlp/FFmpeg overlay is always applied before packaging
-- `reqwest` uses **rustls** (not OpenSSL) to avoid NDK OpenSSL setup for Android cross-compiles
-- Mobile defaults to `local` engine mode with on-device yt-dlp (youtubedl-android) + loopback media server; Remote LAN is optional when a desktop host is configured
-- Mobile bottom navigation must include **Settings** (Home, Browse, Downloads, Library, Settings)
+- LAN on port **8787** serves the bundled React SPA (`lan-ui`), REST API, scene streaming, and `/files` (Vite is **1420** only; see `docs/lan-web.md`). Desktop hosts by default; Android Local can opt in to Wi-Fi share on the same port. Remote LAN clients: device `http://<host-lan-ip>:8787`, emulator `http://10.0.2.2:8787`; release APK needs `scripts/patch-android-lan.ps1` (`gen/android` is gitignored — run `bun run android:regen` if missing)
+- Android standalone: youtubedl-android + AAR ffmpeg/ffprobe (`FFmpeg.init`, no `setup:binaries:android`); `build:apk` / `build:apk:fast` / `build:apk:release` auto-run `scripts/patch-android-ytdlp.ps1`; `reqwest` uses **rustls** (not OpenSSL)
+- Mobile defaults to `local` engine mode with on-device yt-dlp + loopback media server; Remote LAN is optional when a host is configured; bottom nav must include **Settings** (Home, Browse, Downloads, Library, Settings)
 - `build:apk` uses `--target aarch64` with a typecheck prebuild; `build:apk:fast` skips lint/format and only runs `tsc && vite build` before the APK build
-- Custom URL browse route is `/browse/by-url`
+- Explore tab (`/explore`) uses the CamGirlFinder API (name/face/random/similar); custom URL browse route is `/browse/by-url`
 - Desktop system tray (`src-tauri/src/desktop/tray.rs`): close-to-tray and minimize-to-tray default on, global show/hide hotkey default **Ctrl+Shift+A**, tray menu opens Settings; configure in Settings → **Desktop**
-- Windows Android helpers: `bun run android:dev` / `tauri:android:dev` (AVD + `TAURI_DEV_HOST` LAN IP + `CARGO_TARGET_DIR=*-android`); `bun run android:dev:lan` when desktop :8787 is needed; `bun run android:regen` after identifier/icon changes
+- Windows Android helpers: `bun run android:dev` / `tauri:android:dev` (AVD + `TAURI_DEV_HOST` LAN IP + `CARGO_TARGET_DIR=*-android`); `bun run android:dev:lan` when a :8787 host is needed; `bun run android:regen` after identifier/icon changes or when `src-tauri/gen/android` is missing
 - Frontend plugins: Bun + TypeScript only, clone into `plugins/`, run `bun run plugins:generate` after changes (`predev`/`prebuild` run it automatically); scrape/download backends still need Rust site adapters
-- Physical Android device: Remote LAN host `http://<pc-lan-ip>:8787`; emulator `http://10.0.2.2:8787`; release APK needs `scripts/patch-android-lan.ps1` for cleartext HTTP and mDNS (`gen/android` is gitignored)
+- Ship cadence: `ROADMAP.md` (`## Now` / `## Later` / `## Done`) drives `/ship-roadmap`; release cuts use `bun run version:bump <version>`
 - `scripts/` AI/ComfyUI helpers (`migrate-models-supercopy.ps1`, `lib/supercopy-migrate.ps1`, `stop-agent-io-storm.ps1`, `AI-SETUP-README.md`); canonical AI models on `I:\Models`, Stability Matrix on `I:\StabilityMatrix-win-x64`
