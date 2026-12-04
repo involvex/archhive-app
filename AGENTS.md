@@ -239,6 +239,8 @@ Thumbnails are stored as sidecar files (`{stem}.jpg`) next to the video, not in 
 Import/probe also writes a data-saver `{stem}.lq.jpg` sized by `AppSettings.thumb_quality`.
 When Data saver is active, `sceneThumbUrl()` requests `/api/scenes/{id}/thumb?quality=low`
 (falls back to the original if the sidecar is missing).
+Custom thumbs: `set_scene_thumb_from_url` / `set_scene_thumb_from_image` (Scene Details
+URL field or file upload) write the same `{stem}.jpg` (+ LQ) sidecars.
 
 #### LAN Streaming Architecture
 

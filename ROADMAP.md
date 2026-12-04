@@ -8,16 +8,17 @@
 
 ## Now
 
-- [ ] R14 Custom thumbnail from URL / image upload
+- [ ] R15 Storyboard thumbnails + hover scrub
 
 ## Later
 
-- [ ] R14–R30 Wave 1 items (see table below)
+- [ ] R15–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R14 Custom thumbnail from URL / image upload — `set_scene_thumb_from_url` + upload → `{stem}.jpg`
 - [x] R16 GET `/api/scenes` query-param aliases — `page`/`per_page` + filter aliases on GET
 - [x] R09 Data-saver-aware thumbnails — `{stem}.lq.jpg` sidecar + `?quality=low` + `sceneThumbUrl`
 - [x] R13 Player "select frame" scrubber UI — dedicated scrubber writes `{stem}.jpg`
@@ -72,26 +73,26 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 
 ## Wave 1 — Small Rust + TS, no new dependency or migration
 
-| ID  | Item                                               | Source     | Effort | Evidence (why doable)                                                                                      | Done when                                                                                                        |
-| --- | -------------------------------------------------- | ---------- | ------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| R14 | Custom thumbnail from URL / image upload           | #16        | S      | `download_remote_thumbnail` + `is_valid_image_bytes` + sidecar/cleaner already exist                       | `set_scene_thumb_from_url` command + LAN route + client wrapper; upload writes `{stem}.jpg`                      |
-| R15 | Storyboard thumbnails + hover scrub                | #31        | M      | `FfmpegProcessor` + `spawn_ffmpeg` progress exist; no `tile` method yet                                    | Contact-sheet sidecar on import/probe; `SceneCard` hover shows scrub preview                                     |
-| R16 | ~~GET `/api/scenes` query-param aliases~~ **done** | #25        | S      | —                                                                                                          | `page`/`per_page` + `min_duration`/`tag`/`performer`/`min_rating`/`hide_watched` on GET `/api/scenes`            |
-| R17 | Scheduled backup with retention                    | #22/#32    | M      | `export_library_backup`/dry-run/restore complete; only settings + tokio task + Settings card missing       | Configurable interval/retention; old backups pruned; no new dependency                                           |
-| R18 | Performance dashboard subset                       | #23        | S      | `get_library_stats`, `/api/duplicates`, `/api/downloads`, `/api/library/*` already expose the data         | Settings → Diagnostics shows library, duplicate, download-queue and storage cards                                |
-| R19 | Post-download auto-organize (move/copy)            | #13        | M      | `update_scene(rename_file)` + naming tokens + import pipeline exist                                        | Shared `render_naming_template(scene)`; optional move/copy into `{performer}/{title}.{ext}` with sidecars        |
-| R20 | Fuzzy alias suggestions + studio from URL          | #1/#7      | M      | Performer aliases, `source_url`, `SiteRegistry.base_url()` all stored/exposed                              | Suggestions match normalized aliases; completion pipeline fills studio from domain with aggregate-site allowlist |
-| R21 | Studio editing + browse-side studio browser        | #7         | S      | `upsert_studio`/`list_studios` + site catalog exist; `UpdateSceneRequest` has no studio field              | Studio editable in Scene Edit; Browse has a studio browser                                                       |
-| R22 | Per-site naming template overrides                 | #9         | M      | `AppSettings` is serde-defaulted JSON; `manager.rs:288` already has `job.adapter`                          | Override per site in Settings; download uses that site's template                                                |
-| R23 | Configurable shortcuts + fuzzy palette jump        | #10        | M      | `shortcuts/registry.ts` supports enable/disable + re-register; client-side list filtering                  | Shortcut map in Settings; palette jumps to scenes/performers/tags by name                                        |
-| R24 | Alias editor + tag reparent + bulk retag           | #29        | S      | `setTagParent` + `batch_update_scenes` already exist                                                       | Performer aliases editable; tag tree drag-to-reparent; bulk retag from selection                                 |
-| R25 | Optimize / transcode action                        | #35        | M      | ffmpeg sidecar bundled; DB updaters (`update_scene_file_size`/`duration`) exist; zero transcode code today | `FfmpegProcessor::transcode` with progress; per-scene + bulk action; keep original option                        |
-| R26 | Bulk rename/move + orphan cleaner in Files UI      | #39        | M      | `naming.rs` + safe rename + orphan commands exist; `/files` is read-only today                             | Apply naming template to selection; orphan sidecars selectable/deletable with size totals                        |
-| R27 | Manual "Record live" (capped + cancellable)        | #30 manual | M      | `DownloadTool::FfmpegHls`, `download_hls`, `resolve_livestream`, import pipeline all exist                 | `record_livestream` builds HLS plan; `-t` cap; cancel kills ffmpeg; partial file imports                         |
-| R28 | LAN scoped read-only tokens                        | #37 core   | M      | `ApiState` + loopback read-only allowlist is a template; `AppSettings` serde defaults avoid migration      | `read`/`admin` tokens with labels + revoke list in Settings → LAN                                                |
-| R29 | Migration runner + integrity check                 | #21        | M      | `MIGRATION_001`–`022` + `column_exists` guards exist; no CLI/bin today                                     | Extract `run_migrations(conn)`; `src/bin` runner with `integrity_check`; pending ledger                          |
-| R30 | Embedded per-site cookie import in wizard          | #40        | M      | Inline import UI at `settings/index.tsx:2822–2930`; `api.listSites`/`saveSiteCookies` exist                | Wizard step imports cookies without linking out                                                                  |
-| R09 | ~~Data-saver-aware thumbnails~~ **done**           | #54 rem.   | M      | —                                                                                                          | `{stem}.lq.jpg` via `thumb_quality`; `/thumb?quality=low`; `sceneThumbUrl` when data-saver on                    |
+| ID  | Item                                                  | Source     | Effort | Evidence (why doable)                                                                                      | Done when                                                                                                        |
+| --- | ----------------------------------------------------- | ---------- | ------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| R14 | ~~Custom thumbnail from URL / image upload~~ **done** | #16        | S      | —                                                                                                          | URL + data-URL upload write `{stem}.jpg` (+ LQ); Scene Details UI                                                |
+| R15 | Storyboard thumbnails + hover scrub                   | #31        | M      | `FfmpegProcessor` + `spawn_ffmpeg` progress exist; no `tile` method yet                                    | Contact-sheet sidecar on import/probe; `SceneCard` hover shows scrub preview                                     |
+| R16 | ~~GET `/api/scenes` query-param aliases~~ **done**    | #25        | S      | —                                                                                                          | `page`/`per_page` + `min_duration`/`tag`/`performer`/`min_rating`/`hide_watched` on GET `/api/scenes`            |
+| R17 | Scheduled backup with retention                       | #22/#32    | M      | `export_library_backup`/dry-run/restore complete; only settings + tokio task + Settings card missing       | Configurable interval/retention; old backups pruned; no new dependency                                           |
+| R18 | Performance dashboard subset                          | #23        | S      | `get_library_stats`, `/api/duplicates`, `/api/downloads`, `/api/library/*` already expose the data         | Settings → Diagnostics shows library, duplicate, download-queue and storage cards                                |
+| R19 | Post-download auto-organize (move/copy)               | #13        | M      | `update_scene(rename_file)` + naming tokens + import pipeline exist                                        | Shared `render_naming_template(scene)`; optional move/copy into `{performer}/{title}.{ext}` with sidecars        |
+| R20 | Fuzzy alias suggestions + studio from URL             | #1/#7      | M      | Performer aliases, `source_url`, `SiteRegistry.base_url()` all stored/exposed                              | Suggestions match normalized aliases; completion pipeline fills studio from domain with aggregate-site allowlist |
+| R21 | Studio editing + browse-side studio browser           | #7         | S      | `upsert_studio`/`list_studios` + site catalog exist; `UpdateSceneRequest` has no studio field              | Studio editable in Scene Edit; Browse has a studio browser                                                       |
+| R22 | Per-site naming template overrides                    | #9         | M      | `AppSettings` is serde-defaulted JSON; `manager.rs:288` already has `job.adapter`                          | Override per site in Settings; download uses that site's template                                                |
+| R23 | Configurable shortcuts + fuzzy palette jump           | #10        | M      | `shortcuts/registry.ts` supports enable/disable + re-register; client-side list filtering                  | Shortcut map in Settings; palette jumps to scenes/performers/tags by name                                        |
+| R24 | Alias editor + tag reparent + bulk retag              | #29        | S      | `setTagParent` + `batch_update_scenes` already exist                                                       | Performer aliases editable; tag tree drag-to-reparent; bulk retag from selection                                 |
+| R25 | Optimize / transcode action                           | #35        | M      | ffmpeg sidecar bundled; DB updaters (`update_scene_file_size`/`duration`) exist; zero transcode code today | `FfmpegProcessor::transcode` with progress; per-scene + bulk action; keep original option                        |
+| R26 | Bulk rename/move + orphan cleaner in Files UI         | #39        | M      | `naming.rs` + safe rename + orphan commands exist; `/files` is read-only today                             | Apply naming template to selection; orphan sidecars selectable/deletable with size totals                        |
+| R27 | Manual "Record live" (capped + cancellable)           | #30 manual | M      | `DownloadTool::FfmpegHls`, `download_hls`, `resolve_livestream`, import pipeline all exist                 | `record_livestream` builds HLS plan; `-t` cap; cancel kills ffmpeg; partial file imports                         |
+| R28 | LAN scoped read-only tokens                           | #37 core   | M      | `ApiState` + loopback read-only allowlist is a template; `AppSettings` serde defaults avoid migration      | `read`/`admin` tokens with labels + revoke list in Settings → LAN                                                |
+| R29 | Migration runner + integrity check                    | #21        | M      | `MIGRATION_001`–`022` + `column_exists` guards exist; no CLI/bin today                                     | Extract `run_migrations(conn)`; `src/bin` runner with `integrity_check`; pending ledger                          |
+| R30 | Embedded per-site cookie import in wizard             | #40        | M      | Inline import UI at `settings/index.tsx:2822–2930`; `api.listSites`/`saveSiteCookies` exist                | Wizard step imports cookies without linking out                                                                  |
+| R09 | ~~Data-saver-aware thumbnails~~ **done**              | #54 rem.   | M      | —                                                                                                          | `{stem}.lq.jpg` via `thumb_quality`; `/thumb?quality=low`; `sceneThumbUrl` when data-saver on                    |
 
 ---
 

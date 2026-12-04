@@ -213,6 +213,47 @@ describe("api client - diagnostics", () => {
   });
 });
 
+describe("api client - custom scene thumb (R14)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockShouldUseRemoteApi.mockReturnValue(true);
+    mockUseSettingsStore.mockReturnValue({
+      ...baseStoreState,
+      settings: {
+        ...baseSettings,
+        engine_mode: "remote_lan",
+        lan_enabled: true,
+        remote_host: "http://localhost:8787",
+        remote_token: "test-token",
+      },
+    });
+  });
+
+  it("posts URL to /thumb/url on Remote LAN", async () => {
+    globalThis.fetch = createMockFetch({ id: "s1" });
+    await api.setSceneThumbFromUrl("s1", "https://cdn.example/a.jpg");
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8787/api/scenes/s1/thumb/url",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ url: "https://cdn.example/a.jpg" }),
+      }),
+    );
+  });
+
+  it("posts image payload to /thumb/upload on Remote LAN", async () => {
+    globalThis.fetch = createMockFetch({ id: "s1" });
+    await api.setSceneThumbFromImage("s1", "data:image/jpeg;base64,abc");
+    expect(fetch).toHaveBeenCalledWith(
+      "http://localhost:8787/api/scenes/s1/thumb/upload",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ image: "data:image/jpeg;base64,abc" }),
+      }),
+    );
+  });
+});
+
 describe("api client - listScenes aliases (R16)", () => {
   beforeEach(() => {
     vi.clearAllMocks();

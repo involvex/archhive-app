@@ -303,6 +303,11 @@ impl LanServer {
                 "/api/scenes/{id}/thumb/frame",
                 post(set_scene_thumb_from_frame),
             )
+            .route("/api/scenes/{id}/thumb/url", post(set_scene_thumb_from_url))
+            .route(
+                "/api/scenes/{id}/thumb/upload",
+                post(set_scene_thumb_from_image),
+            )
             .route(
                 "/api/scenes/{id}/watch",
                 post(record_watch_progress).get(get_watch_progress),
@@ -1572,6 +1577,50 @@ async fn set_scene_thumb_from_frame(
         .set_scene_thumb_from_frame(&id, body.position_secs)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!(scene)))
+}
+
+#[derive(Deserialize)]
+struct ThumbUrlBody {
+    url: String,
+}
+
+async fn set_scene_thumb_from_url(
+    Path(id): Path<String>,
+    State(state): State<ApiState>,
+    Json(body): Json<ThumbUrlBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let scene = state
+        .app
+        .set_scene_thumb_from_url(&id, &body.url)
+        .await
+        .map_err(|e| match e {
+            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
+    Ok(Json(serde_json::json!(scene)))
+}
+
+#[derive(Deserialize)]
+struct ThumbUploadBody {
+    /// Data URL (`data:image/…;base64,…`) or raw base64 image bytes.
+    image: String,
+}
+
+async fn set_scene_thumb_from_image(
+    Path(id): Path<String>,
+    State(state): State<ApiState>,
+    Json(body): Json<ThumbUploadBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let scene = state
+        .app
+        .set_scene_thumb_from_image(&id, &body.image)
+        .map_err(|e| match e {
+            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
     Ok(Json(serde_json::json!(scene)))
 }
 
