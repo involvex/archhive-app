@@ -61,7 +61,10 @@ fn build_manifest(db: &Database) -> AppResult<LibraryBackupManifest> {
 }
 
 /// Create a consistent SQLite snapshot next to the live DB, then zip it with a manifest.
-pub fn export_library_backup(db: &Database, zip_path: &Path) -> AppResult<LibraryBackupExportResult> {
+pub fn export_library_backup(
+    db: &Database,
+    zip_path: &Path,
+) -> AppResult<LibraryBackupExportResult> {
     let db_path = db.db_path();
     if !db_path.is_file() {
         return Err(AppError::NotFound(format!(
@@ -130,8 +133,8 @@ fn read_manifest_from_zip(zip_path: &Path) -> AppResult<(LibraryBackupManifest, 
             .map_err(|e| map_zip("missing manifest.json", e))?;
         std::io::copy(&mut entry, &mut manifest_bytes).map_err(|e| map_io("read manifest", e))?;
     }
-    let manifest: LibraryBackupManifest = serde_json::from_slice(&manifest_bytes)
-        .map_err(|e| map_json("parse manifest", e))?;
+    let manifest: LibraryBackupManifest =
+        serde_json::from_slice(&manifest_bytes).map_err(|e| map_json("parse manifest", e))?;
     if manifest.schema_version != BACKUP_SCHEMA_VERSION {
         return Err(AppError::InvalidInput(format!(
             "Unsupported backup schema_version {}",
@@ -160,10 +163,7 @@ fn read_manifest_from_zip(zip_path: &Path) -> AppResult<(LibraryBackupManifest, 
     Ok((manifest, extracted_db))
 }
 
-pub fn dry_run_library_backup(
-    db: &Database,
-    zip_path: &Path,
-) -> AppResult<LibraryBackupDryRun> {
+pub fn dry_run_library_backup(db: &Database, zip_path: &Path) -> AppResult<LibraryBackupDryRun> {
     let (manifest, extracted_db) = read_manifest_from_zip(zip_path)?;
     // Clean extract from dry-run — we only needed the manifest.
     if let Some(parent) = extracted_db.parent() {
@@ -171,8 +171,8 @@ pub fn dry_run_library_backup(
     }
 
     let current = db.get_settings().unwrap_or_default();
-    let library_path_exists = !manifest.library_path.trim().is_empty()
-        && Path::new(&manifest.library_path).exists();
+    let library_path_exists =
+        !manifest.library_path.trim().is_empty() && Path::new(&manifest.library_path).exists();
 
     Ok(LibraryBackupDryRun {
         manifest,
@@ -199,8 +199,7 @@ fn patch_library_path_in_db(db_path: &Path, new_path: &str) -> AppResult<()> {
     settings.library_path = new_path.to_string();
     // Never carry a remote host's LAN token into this device.
     settings.lan_token = None;
-    let json =
-        serde_json::to_string(&settings).map_err(|e| map_json("settings serialize", e))?;
+    let json = serde_json::to_string(&settings).map_err(|e| map_json("settings serialize", e))?;
     conn.execute(
         "INSERT INTO app_settings (key, value) VALUES ('settings', ?1)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value",
@@ -267,10 +266,83 @@ pub fn restore_library_backup(
     })
 }
 
+/// Filename prefix written by the default scheduled/manual backup path helper.
+pub const SCHEDULED_BACKUP_PREFIX: &str = "archhive-backup-";
+pub const SCHEDULED_BACKUP_SUFFIX: &str = ".archhive-backup.zip";
+
+/// Keep the newest `retention` scheduled backups under `dir`; delete older ones.
+///
+/// Only matches `archhive-backup-*.archhive-backup.zip` so user-named exports
+/// elsewhere are never touched. Returns how many files were removed.
+pub fn prune_library_backups(dir: &Path, retention: u32) -> AppResult<u32> {
+    let keep = retention.max(1) as usize;
+    if !dir.is_dir() {
+        return Ok(0);
+    }
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|e| map_io("read backups dir", e))? {
+        let entry = entry.map_err(|e| map_io("read backups entry", e))?;
+        let path = entry.path();
+        let name = match path.file_name().and_then(|n| n.to_str()) {
+            Some(n) => n,
+            None => continue,
+        };
+        if !(name.starts_with(SCHEDULED_BACKUP_PREFIX) && name.ends_with(SCHEDULED_BACKUP_SUFFIX)) {
+            continue;
+        }
+        if !path.is_file() {
+            continue;
+        }
+        let modified = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+        files.push((modified, path));
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut deleted = 0u32;
+    for (_, path) in files.into_iter().skip(keep) {
+        match std::fs::remove_file(&path) {
+            Ok(()) => deleted += 1,
+            Err(e) => tracing::warn!("prune backup {}: {e}", path.display()),
+        }
+    }
+    Ok(deleted)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tempfile::tempdir;
+
+    #[test]
+    fn prune_keeps_newest_n() {
+        let dir = tempdir().unwrap();
+        let base = dir.path();
+        for i in 0..5 {
+            let name = format!("archhive-backup-2026010{i}-120000.archhive-backup.zip");
+            let path = base.join(&name);
+            std::fs::write(&path, b"zip").unwrap();
+            // Stagger mtime via rename cycle isn't portable; rely on sorted
+            // names + set_file_mtime when available. Sleep briefly instead.
+            std::thread::sleep(Duration::from_millis(15));
+            let _ = std::fs::write(&path, format!("zip{i}").as_bytes());
+        }
+        // Manual/custom name must survive prune.
+        let custom = base.join("my-manual-export.zip");
+        std::fs::write(&custom, b"keep").unwrap();
+
+        let deleted = prune_library_backups(base, 2).unwrap();
+        assert_eq!(deleted, 3);
+        assert!(custom.is_file());
+        let remaining: Vec<_> = std::fs::read_dir(base)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.starts_with(SCHEDULED_BACKUP_PREFIX))
+            .collect();
+        assert_eq!(remaining.len(), 2);
+    }
 
     #[test]
     fn export_dry_run_and_restore_round_trip() {
@@ -300,7 +372,10 @@ mod tests {
         assert_eq!(dry.manifest.scene_count, exported.manifest.scene_count);
 
         // Wipe live scenes then restore.
-        for scene in db.list_scenes(None, crate::models::SceneSort::Newest, None, None).unwrap() {
+        for scene in db
+            .list_scenes(None, crate::models::SceneSort::Newest, None, None)
+            .unwrap()
+        {
             let _ = db.delete_scene(&scene.id, false);
         }
         assert!(db

@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Scheduled library DB backup with retention (Settings → Diagnostics): interval hours + keep-newest prune under `{data_dir}/backups`",
+      },
+      {
+        type: "added",
         text: "Storyboard contact sheets (`{stem}.storyboard.jpg`, 5×5) on import/probe/download; SceneCard hover scrub uses the CSS sprite",
       },
       {

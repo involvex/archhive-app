@@ -52,6 +52,7 @@ import type {
   AppTheme,
   VaultStatus,
   WatchFolderStatus,
+  ScheduledBackupStatus,
 } from "@/lib/types";
 import { DuplicateGroupCard } from "@/components/DuplicateGroupCard";
 import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
@@ -217,6 +218,9 @@ function SettingsPage() {
   const [scanProgress, setScanProgress] = useState("");
   const [scanResult, setScanResult] = useState("");
   const [watchFolderStatus, setWatchFolderStatus] = useState<WatchFolderStatus | null>(null);
+  const [scheduledBackupStatus, setScheduledBackupStatus] = useState<ScheduledBackupStatus | null>(
+    null,
+  );
   const [ffmpegAvail, setFfmpegAvail] = useState<FfmpegStatus | null>(null);
   // Q13: binary versions card.
   const [binaryVersions, setBinaryVersions] = useState<BinaryVersions | null>(null);
@@ -674,12 +678,26 @@ function SettingsPage() {
     }
   }, []);
 
+  const refreshScheduledBackupStatus = useCallback(() => {
+    void api
+      .getScheduledBackupStatus()
+      .then(setScheduledBackupStatus)
+      .catch(() => setScheduledBackupStatus(null));
+  }, []);
+
   // #33: Load diagnostics + logs on mount.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadDiagnostics();
     void loadLogs();
   }, [loadDiagnostics, loadLogs]);
+
+  useEffect(() => {
+    if (settingsTab !== "diagnostics") return;
+    refreshScheduledBackupStatus();
+    const id = window.setInterval(refreshScheduledBackupStatus, 15_000);
+    return () => window.clearInterval(id);
+  }, [settingsTab, refreshScheduledBackupStatus]);
 
   // Q17: clear all thumbnail references (sidecar files stay on disk; the
   // orphan cleaner below removes leftovers). Regenerate via "Generate missing
@@ -3949,6 +3967,86 @@ function SettingsPage() {
                     {libraryBackupStatus}
                   </p>
                 )}
+                <div className="space-y-3 rounded-md border border-[var(--color-border)] p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-medium">Scheduled backup</p>
+                      <p className="text-xs text-[var(--color-muted-foreground)]">
+                        Auto-export into the app backups folder and prune older copies. First run
+                        fires soon after enable when no prior backup time is stored.
+                      </p>
+                    </div>
+                    <Switch.Root
+                      checked={hostSettings?.scheduled_backup_enabled ?? false}
+                      onCheckedChange={(checked) => {
+                        void persistBackendSettings({ scheduled_backup_enabled: checked }).then(
+                          () => refreshScheduledBackupStatus(),
+                        );
+                      }}
+                      disabled={!hostSettings || runtime === "browser"}
+                      className="h-5 w-9 shrink-0 rounded-full bg-[var(--color-secondary)] data-[state=checked]:bg-[var(--color-primary)]"
+                      aria-label="Enable scheduled library backup"
+                    >
+                      <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white transition data-[state=checked]:translate-x-[18px]" />
+                    </Switch.Root>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="text-xs text-[var(--color-muted-foreground)]">
+                        Interval (hours, 1–168)
+                      </label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={168}
+                        value={hostSettings?.scheduled_backup_interval_hours ?? 24}
+                        onChange={(e) =>
+                          void persistBackendSettings({
+                            scheduled_backup_interval_hours: Math.min(
+                              168,
+                              Math.max(1, Number(e.target.value) || 24),
+                            ),
+                          }).then(() => refreshScheduledBackupStatus())
+                        }
+                        className="mt-1 font-mono text-sm"
+                        disabled={!hostSettings?.scheduled_backup_enabled || runtime === "browser"}
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-[var(--color-muted-foreground)]">
+                        Keep newest (1–50)
+                      </label>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={50}
+                        value={hostSettings?.scheduled_backup_retention_count ?? 7}
+                        onChange={(e) =>
+                          void persistBackendSettings({
+                            scheduled_backup_retention_count: Math.min(
+                              50,
+                              Math.max(1, Number(e.target.value) || 7),
+                            ),
+                          }).then(() => refreshScheduledBackupStatus())
+                        }
+                        className="mt-1 font-mono text-sm"
+                        disabled={!hostSettings?.scheduled_backup_enabled || runtime === "browser"}
+                      />
+                    </div>
+                  </div>
+                  {(scheduledBackupStatus || hostSettings?.scheduled_backup_last_at) && (
+                    <p className="text-xs text-[var(--color-muted-foreground)]">
+                      {scheduledBackupStatus?.running ? "● Running — " : ""}
+                      {scheduledBackupStatus?.last_message ||
+                        (scheduledBackupStatus?.last_at || hostSettings?.scheduled_backup_last_at
+                          ? `Last backup: ${scheduledBackupStatus?.last_at ?? hostSettings?.scheduled_backup_last_at}`
+                          : "No scheduled backup yet")}
+                      {scheduledBackupStatus?.backups_dir
+                        ? ` · ${scheduledBackupStatus.backups_dir}`
+                        : ""}
+                    </p>
+                  )}
+                </div>
               </div>
             </CardContent>
           </Card>
