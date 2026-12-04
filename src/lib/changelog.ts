@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Remote LAN offline outbox: queue downloads while the desktop host is unreachable; badge shows count; auto-flush on reconnect with per-URL receipts (including already-queued conflicts)",
+      },
+      {
+        type: "added",
         text: "App Lock (Privacy PIN on cold start / after background) and Private Mode (blur thumbnails); Settings → Privacy",
       },
       {

@@ -1,10 +1,12 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "react-hot-toast";
 import { api } from "@/lib/api/client";
 import { getCapabilities } from "@/lib/runtime";
 import { getPluginBrowseSites } from "@/lib/plugins/loader";
 import { mergeSiteLists, siteHasCategories } from "@/lib/sites/catalog";
 import { useSettingsStore } from "@/lib/stores/settings";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import type { BrowseOrientation, PornhubCategoryEntry, SiteInfo } from "@/lib/types";
 import { SceneCard } from "@/components/SceneCard";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -165,6 +167,11 @@ function BrowsePage() {
       await api.queueDownload(url);
       setUrlInput("");
     } catch (e) {
+      if (isOfflineQueuedError(e)) {
+        setUrlInput("");
+        toast.success(e.message);
+        return;
+      }
       setUrlError(e instanceof Error ? e.message : "Download failed");
     } finally {
       setUrlLoading(false);

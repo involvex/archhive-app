@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { toast } from "react-hot-toast";
 import { api } from "@/lib/api/client";
 import { getAppRuntime, getCapabilities } from "@/lib/runtime";
 import { useSettingsStore } from "@/lib/stores/settings";
+import { countPendingOfflineOutbox, flushOfflineOutbox } from "@/lib/offlineOutbox";
 import type { HealthResponse } from "@/lib/types";
 
 export type LanConnectionState = "idle" | "checking" | "connected" | "error";
@@ -15,6 +17,28 @@ export interface LanConnectionStatus {
   /** Consecutive failed checks since the last success (auto-reconnect attempts). */
   failedAttempts: number;
   refresh: () => Promise<void>;
+}
+
+async function flushOutboxAfterReconnect(): Promise<void> {
+  if (countPendingOfflineOutbox() === 0) return;
+  try {
+    const receipts = await flushOfflineOutbox({
+      listDownloads: () => api.listDownloads(),
+      queueDownload: (url, adapter) =>
+        api.queueDownload(url, adapter, undefined, { bypassOutbox: true }),
+    });
+    if (receipts.length === 0) return;
+    const queued = receipts.filter((r) => r.kind === "queued").length;
+    const conflicts = receipts.filter((r) => r.kind === "conflict").length;
+    const failed = receipts.filter((r) => r.kind === "failed").length;
+    const parts: string[] = [];
+    if (queued > 0) parts.push(`${queued} sent`);
+    if (conflicts > 0) parts.push(`${conflicts} already queued`);
+    if (failed > 0) parts.push(`${failed} failed`);
+    toast.success(`Offline outbox: ${parts.join(" · ")}`);
+  } catch (e) {
+    console.error("offline outbox flush failed", e);
+  }
 }
 
 export function useLanConnection(pollMs = 15000): LanConnectionStatus {
@@ -31,18 +55,22 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
   const [failedAttempts, setFailedAttempts] = useState(0);
   const attemptsRef = useRef(0);
   const lastOkRef = useRef<number | null>(null);
+  /** Last settled LAN state used to detect error → connected transitions. */
+  const prevSettledRef = useRef<LanConnectionState>("idle");
 
   const refresh = useCallback(async () => {
     if (!needsRemote) {
       setState("connected");
       setHealth(null);
       setMessage(getAppRuntime() === "mobile-tauri" ? "On-device engine" : "Local desktop engine");
+      prevSettledRef.current = "connected";
       return;
     }
     if (!remoteHost?.trim()) {
       setState("error");
       setHealth(null);
       setMessage("No remote host — open Settings and pick a discovered LAN host.");
+      prevSettledRef.current = "error";
       return;
     }
     setState("checking");
@@ -63,6 +91,11 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
               ? " (open)"
               : "";
       setMessage(`Connected to ArcHive v${h.version}${authNote}`);
+      // R12: only flush after a real reconnect (error → connected), not every poll.
+      if (prevSettledRef.current === "error") {
+        void flushOutboxAfterReconnect();
+      }
+      prevSettledRef.current = "connected";
     } catch (e) {
       setHealth(null);
       setState("error");
@@ -75,6 +108,7 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
       setMessage(
         `${e instanceof Error ? e.message : "Connection failed"} — retrying automatically (attempt ${attemptsRef.current})${lastOk}`,
       );
+      prevSettledRef.current = "error";
     }
   }, [needsRemote, remoteHost]);
 

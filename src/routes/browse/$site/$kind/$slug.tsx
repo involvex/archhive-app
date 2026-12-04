@@ -30,6 +30,7 @@ import {
 import { normalizeBrowseInput } from "@/lib/browse/normalize";
 import { filtersFromSearch, parseBrowseSearch } from "@/lib/browse/searchParams";
 import { toast } from "react-hot-toast";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import type {
   BrowseFilters,
   BrowseKind,
@@ -270,6 +271,10 @@ function BrowseDetailPage() {
       await api.queueDownload(item.url, site, item.title);
       toast.success("Added to downloads");
     } catch (e) {
+      if (isOfflineQueuedError(e)) {
+        toast.success(e.message);
+        return;
+      }
       toast.error(`Download failed: ${errorText(e)}`);
     }
   }

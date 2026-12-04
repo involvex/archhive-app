@@ -1,6 +1,7 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api/client";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { useSettingsStore } from "@/lib/stores/settings";
 import type { MediaItem, Scene } from "@/lib/types";
 import { toWatchMap, watchFor, type WatchMap } from "@/lib/watch";
@@ -270,7 +271,9 @@ function RecommendationsPage() {
                     <SceneCard
                       item={item}
                       onDownload={(m) => {
-                        void api.queueDownload(m.url, m.site_id);
+                        void api.queueDownload(m.url, m.site_id).catch((e) => {
+                          if (!isOfflineQueuedError(e)) console.error(e);
+                        });
                       }}
                       onClick={() => {
                         void navigate({

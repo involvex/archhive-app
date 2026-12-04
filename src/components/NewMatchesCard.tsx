@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "@/lib/api/client";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { MAX_NEW_MATCHES, type NewMatches } from "@/lib/hooks/useSavedSearches";
 import { SceneCard } from "@/components/SceneCard";
 import { Button } from "@/components/ui/button";
@@ -84,7 +85,11 @@ export function NewMatchesCard({ matches, queueing, onQueueAll, onDismiss }: New
           <SceneCard
             key={item.id}
             item={item}
-            onDownload={(i) => void api.queueDownload(i.url, item.site_id)}
+            onDownload={(i) =>
+              void api.queueDownload(i.url, item.site_id).catch((e) => {
+                if (!isOfflineQueuedError(e)) console.error(e);
+              })
+            }
           />
         ))}
       </div>

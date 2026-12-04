@@ -2,7 +2,17 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { toast } from "react-hot-toast";
-import { BatteryCharging, HardDrive, Pause, Play, Plus, RotateCcw, Trash2, X } from "lucide-react";
+import {
+  BatteryCharging,
+  CloudOff,
+  HardDrive,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import { api } from "@/lib/api/client";
 import type { DownloadJob } from "@/lib/types";
 import { isDesktopTauri, isMobileDevice, isTauri } from "@/lib/tauri";
@@ -15,6 +25,8 @@ import { Button } from "@/components/ui/button";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { useDownloadNotifications } from "@/lib/hooks/useDownloadNotifications";
+import { useLastFlushReceipts, useOfflineOutboxCount } from "@/hooks/useOfflineOutbox";
+import { clearLastFlushReceipts, isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { useSettingsStore } from "@/lib/stores/settings";
 import {
   checkDownloadGuards,
@@ -37,6 +49,8 @@ function DownloadsPage() {
   const wifiOnly = useSettingsStore((s) => s.settings.download_on_wifi_only ?? true);
   const pendingShare = useShareStore((s) => s.pendingShare);
   const clearPendingShare = useShareStore((s) => s.clearPendingShare);
+  const offlineCount = useOfflineOutboxCount();
+  const flushReceipts = useLastFlushReceipts();
   const handlePrefillConsumed = useCallback(() => {
     clearPendingShare();
     toast.success("Shared link loaded into Bulk import");
@@ -63,6 +77,13 @@ function DownloadsPage() {
   const refreshJobs = useCallback(() => {
     void api.listDownloads().then(setJobs).catch(console.error);
   }, []);
+
+  // After an offline-outbox flush, refresh the desktop queue list.
+  useEffect(() => {
+    if (flushReceipts.some((r) => r.kind === "queued")) {
+      refreshJobs();
+    }
+  }, [flushReceipts, refreshJobs]);
 
   const refreshStorage = useCallback(() => {
     void api
@@ -223,11 +244,25 @@ function DownloadsPage() {
       }
       void api
         .queueDownloads(urls)
-        .then((queued) => {
-          toast.success(`Queued ${queued.length} new download${queued.length === 1 ? "" : "s"}`);
+        .then(({ jobs: queued, offlineQueued: parked }) => {
+          if (queued.length > 0 && parked > 0) {
+            toast.success(
+              `Queued ${queued.length} · ${parked} parked offline until LAN reconnects`,
+            );
+          } else if (queued.length > 0) {
+            toast.success(`Queued ${queued.length} new download${queued.length === 1 ? "" : "s"}`);
+          } else if (parked > 0) {
+            toast.success(`Queued offline (${parked}) — will send when LAN reconnects`);
+          } else {
+            toast.error("Could not re-queue failed URLs");
+          }
           refreshJobs();
         })
         .catch((e) => {
+          if (isOfflineQueuedError(e)) {
+            toast.success(e.message);
+            return;
+          }
           console.error("re-queue failed", e);
           toast.error("Could not re-queue failed URLs");
         });
@@ -334,6 +369,11 @@ function DownloadsPage() {
               {pendingCount} queued
             </span>
           )}
+          {offlineCount > 0 && (
+            <span className="ml-2 align-middle text-sm font-medium text-amber-300">
+              {offlineCount} offline
+            </span>
+          )}
         </h2>
         {isPhone && (
           <Button size="sm" className="h-9 shrink-0" onClick={() => setImportOpen(true)}>
@@ -376,6 +416,43 @@ function DownloadsPage() {
           )}
         </div>
       </div>
+      {offlineCount > 0 && (
+        <div className="flex items-start gap-2 rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-200">
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 flex-1">
+            {offlineCount} URL{offlineCount === 1 ? "" : "s"} parked offline. They will send to the
+            desktop queue automatically when Remote LAN reconnects.
+          </span>
+        </div>
+      )}
+      {flushReceipts.length > 0 && (
+        <div className="flex items-start gap-2 rounded-md border border-sky-400/30 bg-sky-400/10 px-3 py-2 text-sm text-sky-100">
+          <span className="min-w-0 flex-1 space-y-1">
+            <span className="block font-medium">Last offline flush</span>
+            <ul className="list-inside list-disc text-xs text-sky-100/90">
+              {flushReceipts.slice(0, 8).map((r) => (
+                <li key={`${r.kind}-${r.url}`} className="truncate" title={r.url}>
+                  {r.kind === "queued" && "Sent"}
+                  {r.kind === "conflict" && "Already queued"}
+                  {r.kind === "failed" && "Failed"}
+                  {": "}
+                  {r.url}
+                  {r.message ? ` — ${r.message}` : ""}
+                </li>
+              ))}
+              {flushReceipts.length > 8 && <li>…and {flushReceipts.length - 8} more</li>}
+            </ul>
+          </span>
+          <button
+            type="button"
+            onClick={() => clearLastFlushReceipts()}
+            aria-label="Dismiss flush receipts"
+            className="rounded p-1.5 hover:bg-white/10"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       {showBattBanner && (
         <div className="flex items-start gap-2 rounded-md border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-300">
           <BatteryCharging className="mt-0.5 h-4 w-4 shrink-0" />

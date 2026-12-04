@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { RefreshCw, Wifi, WifiOff } from "lucide-react";
 import { useLanConnection } from "@/hooks/useLanConnection";
+import { useOfflineOutboxCount } from "@/hooks/useOfflineOutbox";
 import { Button } from "@/components/ui/button";
 
 interface ConnectionStatusChipProps {
@@ -13,6 +14,7 @@ export function ConnectionStatusChip({
   className = "",
 }: ConnectionStatusChipProps) {
   const { state, message, refresh } = useLanConnection();
+  const offlineCount = useOfflineOutboxCount();
 
   const connected = state === "connected";
   const checking = state === "checking";
@@ -29,6 +31,15 @@ export function ConnectionStatusChip({
     >
       <Icon className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1">{message}</span>
+      {offlineCount > 0 && (
+        <Link
+          to="/downloads"
+          className="shrink-0 rounded-full border border-amber-500/40 bg-amber-950/40 px-2 py-0.5 text-xs font-medium text-amber-100 hover:bg-amber-900/50"
+          title="URLs waiting to send when LAN reconnects"
+        >
+          Queued offline ({offlineCount})
+        </Link>
+      )}
       {!connected && state === "error" && (
         <Button asChild variant="outline" size="sm" className="h-7 text-xs">
           <Link to="/settings">Settings</Link>

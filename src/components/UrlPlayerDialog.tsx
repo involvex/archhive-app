@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, isRoomOfflineError, safeMediaUrl } from "@/lib/api/client";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { Button } from "@/components/ui/button";
 import { HlsVideoPlayer, STREAM_URL_EXPIRED_ERROR } from "@/components/HlsVideoPlayer";
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
@@ -322,9 +323,13 @@ export function UrlPlayerDialog({
                 void api
                   .queueDownload(item.url, item.site_id, item.title)
                   .then(() => setQueued(true))
-                  .catch((e: unknown) =>
-                    setError(e instanceof Error ? e.message : "Failed to queue download"),
-                  );
+                  .catch((e: unknown) => {
+                    if (isOfflineQueuedError(e)) {
+                      setQueued(true);
+                      return;
+                    }
+                    setError(e instanceof Error ? e.message : "Failed to queue download");
+                  });
               }}
               className="min-h-11 min-w-[5.5rem]"
             >
