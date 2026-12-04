@@ -194,6 +194,8 @@ impl LibraryScanner {
                 // Always re-extract thumbnail (don't rely on potentially stale sidecar).
                 match ffmpeg.extract_thumbnail(&video_path, thumb_quality).await {
                     Ok(thumb) => {
+                        // Soft-fail storyboard (R15) — hover scrub is optional.
+                        let _ = ffmpeg.extract_storyboard(&video_path, 5, 5).await;
                         let thumb_str = thumb.to_string_lossy().to_string();
                         if db.set_scene_thumb(&scene_id, &thumb_str).is_ok() {
                             // Offload blocking hash computations to the blocking thread pool.
@@ -255,6 +257,31 @@ impl LibraryScanner {
         for h in handles {
             let _ = h.await;
         }
+
+        // R15 backfill: scenes that already have thumbs still need storyboards.
+        let missing_boards = db.list_scenes_missing_storyboards().unwrap_or_default();
+        let mut board_handles = Vec::new();
+        for (scene_id, path_str) in missing_boards {
+            let permit = match sem.clone().acquire_owned().await {
+                Ok(p) => p,
+                Err(_) => break,
+            };
+            let app = app.clone();
+            board_handles.push(tokio::spawn(async move {
+                let _permit = permit;
+                let video_path = PathBuf::from(&path_str);
+                if !video_path.is_file() {
+                    return;
+                }
+                let ffmpeg = FfmpegProcessor::new(app);
+                let _ = ffmpeg.extract_storyboard(&video_path, 5, 5).await;
+                let _ = scene_id; // keep id for future progress reporting
+            }));
+        }
+        for h in board_handles {
+            let _ = h.await;
+        }
+
         Ok(crate::models::ThumbGenResult {
             generated: generated.load(std::sync::atomic::Ordering::Relaxed),
             errors: errors.load(std::sync::atomic::Ordering::Relaxed),
@@ -355,6 +382,9 @@ impl LibraryScanner {
         };
 
         let final_path: &Path = remuxed.as_deref().unwrap_or(video_path);
+        // Soft-fail storyboard beside the *final* path (after remux) so
+        // scene_storyboard / sceneStoryboardUrl resolve the same sidecar.
+        let _ = ffmpeg.extract_storyboard(final_path, 5, 5).await;
 
         // Offload blocking hash computations to the blocking thread pool.
         let oshash = {

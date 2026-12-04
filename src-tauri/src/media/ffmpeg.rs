@@ -123,6 +123,68 @@ impl FfmpegProcessor {
         Ok(thumb_path)
     }
 
+    /// Build a contact-sheet storyboard (`{stem}.storyboard.jpg`) for hover scrub (R15).
+    ///
+    /// Evenly samples `cols * rows` frames (default 5×5), scales each cell to
+    /// 160×90, and tiles them. Soft failures are expected for corrupt/short
+    /// files — callers should ignore errors.
+    pub async fn extract_storyboard(
+        &self,
+        video_path: &Path,
+        cols: u32,
+        rows: u32,
+    ) -> AppResult<PathBuf> {
+        let cols = cols.clamp(1, 8);
+        let rows = rows.clamp(1, 8);
+        let n = cols * rows;
+        let out = crate::library::thumbnail::storyboard_path_for_video(video_path);
+        // Need a real duration so frames spread across the timeline — a
+        // probe failure would otherwise sample only the opening second.
+        let duration = self.probe_duration(video_path).await.ok_or_else(|| {
+            crate::error::AppError::Other("storyboard skipped: duration probe failed".into())
+        })?;
+        // Spread `n` frames across the full timeline. Cap only the *upper*
+        // bound so sub-second clips don't request dozens of samples; never
+        // floor fps — that would truncate long videos to the opening minutes.
+        if duration <= 0.05 {
+            return Err(crate::error::AppError::Other(
+                "storyboard skipped: clip too short".into(),
+            ));
+        }
+        let fps = ((n as f64) / duration).min(24.0);
+        let vf = format!(
+            "fps={fps:.6},scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1,tile={cols}x{rows}"
+        );
+        // Write to a temp path, then rename so partial/interrupted runs never
+        // leave a half-written sheet that later probes treat as complete.
+        let tmp = out.with_extension("storyboard.tmp.jpg");
+        let _ = tokio::fs::remove_file(&tmp).await;
+        let args = vec![
+            "-y".to_string(),
+            "-i".to_string(),
+            video_path.to_string_lossy().to_string(),
+            "-vf".to_string(),
+            vf,
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-q:v".to_string(),
+            "5".to_string(),
+            tmp.to_string_lossy().to_string(),
+        ];
+        let spawn = self.runner.spawn_ffmpeg(&args, |_| {}).await;
+        if spawn.is_err() || !tmp.is_file() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(spawn.err().unwrap_or_else(|| {
+                crate::error::AppError::Other("storyboard output missing after ffmpeg".into())
+            }));
+        }
+        let _ = tokio::fs::remove_file(&out).await;
+        tokio::fs::rename(&tmp, &out).await.map_err(|e| {
+            crate::error::AppError::Other(format!("storyboard rename failed: {e}"))
+        })?;
+        Ok(out)
+    }
+
     /// Download an HLS (`.m3u8`) stream to `out_path` via stream copy.
     ///
     /// Sends `Referer` (+ optional `Cookie`) headers, required by gated CDNs

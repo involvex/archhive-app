@@ -828,6 +828,7 @@ async fn run_job_with_plan(
                         }
                     }
                 };
+                // Storyboard is generated once in post_process_file (after remux).
                 let thumb_str = thumb_path.as_deref();
 
                 let rules = &settings.auto_tag_rules;

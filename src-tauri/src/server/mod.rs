@@ -246,6 +246,7 @@ impl LanServer {
                 get(get_scene).patch(update_scene).delete(delete_scene),
             )
             .route("/api/scenes/{id}/thumb", get(scene_thumb))
+            .route("/api/scenes/{id}/storyboard", get(scene_storyboard))
             .route("/api/scenes/{id}/media", get(scene_media))
             .route("/api/scenes/batch", post(batch_update_scenes))
             .route("/api/media/resolve", post(resolve_media_details))
@@ -516,7 +517,8 @@ fn loopback_route_allowed(method: &Method, path: &str) -> bool {
     if path == "/api/health" || path == "/api/files/stream" || path == "/api/media/proxy" {
         return true;
     }
-    path.starts_with("/api/scenes/") && (path.ends_with("/media") || path.ends_with("/thumb"))
+    path.starts_with("/api/scenes/")
+        && (path.ends_with("/media") || path.ends_with("/thumb") || path.ends_with("/storyboard"))
 }
 
 async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
@@ -866,6 +868,56 @@ async fn scene_thumb(
     Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Serve `{stem}.storyboard.jpg` contact sheet for SceneCard hover scrub (R15).
+async fn scene_storyboard(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Response, StatusCode> {
+    let scene = state
+        .app
+        .get_scene(&id)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let path = if let Some(ref video) = scene.path {
+        crate::library::thumbnail::storyboard_path_for_video(std::path::Path::new(video))
+    } else if let Some(ref thumb) = scene.thumb {
+        crate::library::thumbnail::storyboard_path_from_thumb(std::path::Path::new(thumb))
+    } else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+    let path_str = path.to_string_lossy().to_string();
+    guard_vault_path(&state, Some(&path_str))?;
+    if !path.is_file() {
+        return Err(StatusCode::NOT_FOUND);
+    }
+    let canonical = path.canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    // Mirror scene_media: vault paths get the vault gate; everything else must
+    // live under the library root (rejects symlink escapes).
+    if state
+        .app
+        .media_vault
+        .is_vault_path(&canonical.to_string_lossy())
+    {
+        guard_vault_path(&state, Some(&canonical.to_string_lossy()))?;
+    } else {
+        let library_root = state
+            .app
+            .cached_library_root()
+            .map_err(|_| StatusCode::FORBIDDEN)?;
+        if !canonical.starts_with(&library_root) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    let bytes = tokio::fs::read(&canonical)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "image/jpeg")
+        .header(header::CACHE_CONTROL, "private, max-age=3600")
         .body(Body::from(bytes))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
@@ -2471,6 +2523,7 @@ mod loopback_scope_tests {
         assert!(allowed(&Method::GET, "/api/health"));
         assert!(allowed(&Method::GET, "/api/scenes/abc/media"));
         assert!(allowed(&Method::HEAD, "/api/scenes/abc/thumb"));
+        assert!(allowed(&Method::GET, "/api/scenes/abc/storyboard"));
         assert!(allowed(&Method::GET, "/api/files/stream"));
         assert!(allowed(&Method::GET, "/api/media/proxy"));
 

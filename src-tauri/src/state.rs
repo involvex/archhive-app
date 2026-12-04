@@ -2252,6 +2252,9 @@ impl AppState {
             }
         }
 
+        // Soft-fail storyboard refresh on explicit probe (covers replaced files).
+        let _ = ffmpeg.extract_storyboard(path, 5, 5).await;
+
         self.db.get_scene(scene_id)
     }
 
