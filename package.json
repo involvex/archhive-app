@@ -89,6 +89,8 @@
     "vitest": "^5.0.5"
   },
   "overrides": {
-    "minimatch": "^11.0.1"
+    "cross-spawn": "^7.1.0",
+    "minimatch": "^11.0.8",
+    "ws": "^8.23.0"
   }
 }
