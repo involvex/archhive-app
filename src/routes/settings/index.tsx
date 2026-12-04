@@ -56,6 +56,7 @@ import type {
 } from "@/lib/types";
 import { DuplicateGroupCard } from "@/components/DuplicateGroupCard";
 import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
+import { PerformanceDashboard } from "@/components/PerformanceDashboard";
 import { StashboxSettingsCard } from "@/components/StashboxSettingsCard";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -4127,25 +4128,10 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
-          {diagnostics?.library_stats && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-base">Library Stats</CardTitle>
-              </CardHeader>
-              <CardContent className="grid grid-cols-[120px_1fr] gap-1 text-sm">
-                <span className="text-[var(--color-muted-foreground)]">Scenes</span>
-                <span>{diagnostics.library_stats.scene_count}</span>
-                <span className="text-[var(--color-muted-foreground)]">Performers</span>
-                <span>{diagnostics.library_stats.performer_count}</span>
-                <span className="text-[var(--color-muted-foreground)]">Tags</span>
-                <span>{diagnostics.library_stats.tag_count}</span>
-                <span className="text-[var(--color-muted-foreground)]">Total size</span>
-                <span>{formatBytesShort(diagnostics.library_stats.total_size_bytes)}</span>
-                <span className="text-[var(--color-muted-foreground)]">Free space</span>
-                <span>{formatBytesShort(diagnostics.library_stats.free_space_bytes)}</span>
-              </CardContent>
-            </Card>
-          )}
+          <PerformanceDashboard
+            libraryStats={diagnostics?.library_stats}
+            libraryStatsLoading={diagnosticsLoading}
+          />
 
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
