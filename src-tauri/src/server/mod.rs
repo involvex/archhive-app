@@ -893,7 +893,25 @@ async fn scene_storyboard(
     if !path.is_file() {
         return Err(StatusCode::NOT_FOUND);
     }
-    let bytes = tokio::fs::read(&path)
+    let canonical = path.canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    // Mirror scene_media: vault paths get the vault gate; everything else must
+    // live under the library root (rejects symlink escapes).
+    if state
+        .app
+        .media_vault
+        .is_vault_path(&canonical.to_string_lossy())
+    {
+        guard_vault_path(&state, Some(&canonical.to_string_lossy()))?;
+    } else {
+        let library_root = state
+            .app
+            .cached_library_root()
+            .map_err(|_| StatusCode::FORBIDDEN)?;
+        if !canonical.starts_with(&library_root) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    let bytes = tokio::fs::read(&canonical)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     Response::builder()

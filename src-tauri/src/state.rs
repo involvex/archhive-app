@@ -2252,11 +2252,8 @@ impl AppState {
             }
         }
 
-        // Soft-fail storyboard contact sheet for SceneCard hover scrub (R15).
-        let storyboard = crate::library::thumbnail::storyboard_path_for_video(path);
-        if !storyboard.is_file() {
-            let _ = ffmpeg.extract_storyboard(path, 5, 5).await;
-        }
+        // Soft-fail storyboard refresh on explicit probe (covers replaced files).
+        let _ = ffmpeg.extract_storyboard(path, 5, 5).await;
 
         self.db.get_scene(scene_id)
     }

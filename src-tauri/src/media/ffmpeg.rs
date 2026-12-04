@@ -138,16 +138,24 @@ impl FfmpegProcessor {
         let rows = rows.clamp(1, 8);
         let n = cols * rows;
         let out = crate::library::thumbnail::storyboard_path_for_video(video_path);
-        let duration = self.probe_duration(video_path).await.unwrap_or(0.0);
-        // Spread `n` frames across the timeline (fallback fps for tiny clips).
+        // Need a real duration so frames spread across the timeline — a
+        // probe failure would otherwise sample only the opening second.
+        let duration = self.probe_duration(video_path).await.ok_or_else(|| {
+            crate::error::AppError::Other("storyboard skipped: duration probe failed".into())
+        })?;
         let fps = if duration > 1.0 {
             (n as f64) / duration
         } else {
+            // Short clips: sample as densely as the timeline allows.
             (n as f64).max(1.0)
         };
         let vf = format!(
             "fps={fps:.6},scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1,tile={cols}x{rows}"
         );
+        // Write to a temp path, then rename so partial/interrupted runs never
+        // leave a half-written sheet that later probes treat as complete.
+        let tmp = out.with_extension("storyboard.tmp.jpg");
+        let _ = tokio::fs::remove_file(&tmp).await;
         let args = vec![
             "-y".to_string(),
             "-i".to_string(),
@@ -158,14 +166,19 @@ impl FfmpegProcessor {
             "1".to_string(),
             "-q:v".to_string(),
             "5".to_string(),
-            out.to_string_lossy().to_string(),
+            tmp.to_string_lossy().to_string(),
         ];
-        self.runner.spawn_ffmpeg(&args, |_| {}).await?;
-        if !out.is_file() {
-            return Err(crate::error::AppError::Other(
-                "storyboard output missing after ffmpeg".into(),
-            ));
+        let spawn = self.runner.spawn_ffmpeg(&args, |_| {}).await;
+        if spawn.is_err() || !tmp.is_file() {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            return Err(spawn.err().unwrap_or_else(|| {
+                crate::error::AppError::Other("storyboard output missing after ffmpeg".into())
+            }));
         }
+        let _ = tokio::fs::remove_file(&out).await;
+        tokio::fs::rename(&tmp, &out).await.map_err(|e| {
+            crate::error::AppError::Other(format!("storyboard rename failed: {e}"))
+        })?;
         Ok(out)
     }
 

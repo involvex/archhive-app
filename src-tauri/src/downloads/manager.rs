@@ -828,13 +828,7 @@ async fn run_job_with_plan(
                         }
                     }
                 };
-                // Soft-fail storyboard for hover scrub (R15); independent of thumb source.
-                {
-                    let ffmpeg = FfmpegProcessor::new(app.clone());
-                    let _ = ffmpeg
-                        .extract_storyboard(Path::new(output_path), 5, 5)
-                        .await;
-                }
+                // Storyboard is generated once in post_process_file (after remux).
                 let thumb_str = thumb_path.as_deref();
 
                 let rules = &settings.auto_tag_rules;

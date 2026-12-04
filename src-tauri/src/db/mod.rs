@@ -996,6 +996,35 @@ impl Database {
         Ok(out)
     }
 
+    /// Non-vaulted scenes whose `{stem}.storyboard.jpg` sidecar is missing (R15 backfill).
+    pub fn list_scenes_missing_storyboards(&self) -> AppResult<Vec<(String, String)>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let mut stmt = conn.prepare(
+            "SELECT id, path FROM scenes
+             WHERE path IS NOT NULL AND path != ''
+             AND COALESCE(is_vaulted, 0) = 0",
+        )?;
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, path): (String, String) = row?;
+            let video = std::path::Path::new(&path);
+            if !video.is_file() {
+                continue;
+            }
+            let storyboard = crate::library::thumbnail::storyboard_path_for_video(video);
+            if !storyboard.is_file() {
+                out.push((id, path));
+            }
+        }
+        Ok(out)
+    }
+
     /// Scenes with a video path but no duration set.
     pub fn list_scenes_missing_durations(&self) -> AppResult<Vec<(String, String)>> {
         let conn = self
@@ -3561,11 +3590,22 @@ impl Database {
         };
 
         if delete_files {
-            if let Some(p) = path {
-                let _ = std::fs::remove_file(p);
+            if let Some(ref p) = path {
+                let video = std::path::Path::new(p);
+                let _ = std::fs::remove_file(video);
+                let storyboard =
+                    crate::library::thumbnail::storyboard_path_for_video(video);
+                let _ = std::fs::remove_file(storyboard);
             }
-            if let Some(t) = thumb {
-                let _ = std::fs::remove_file(t);
+            if let Some(ref t) = thumb {
+                let thumb_path = std::path::Path::new(t);
+                let _ = std::fs::remove_file(thumb_path);
+                // Also clear LQ + storyboard derived from the thumb sidecar.
+                let lq = crate::library::thumbnail::lq_path_for_thumb(thumb_path);
+                let _ = std::fs::remove_file(lq);
+                let storyboard =
+                    crate::library::thumbnail::storyboard_path_from_thumb(thumb_path);
+                let _ = std::fs::remove_file(storyboard);
             }
         }
         Ok(())

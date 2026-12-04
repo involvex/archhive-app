@@ -157,12 +157,16 @@ function ThumbWithScrub({
 }) {
   const [scrubFrame, setScrubFrame] = useState<number | null>(null);
   const [readySrc, setReadySrc] = useState<string | null>(null);
+  const [loadGen, setLoadGen] = useState(0);
   const [hoverCapable] = useState(() => canHoverScrub());
   const rootRef = useRef<HTMLDivElement>(null);
   const sheetReady = Boolean(storyboardSrc) && readySrc === storyboardSrc;
 
+  // Defer fetch until first hover; bump loadGen on each enter so a failed
+  // preload (sheet not ready yet) retries when the sidecar appears later.
   useEffect(() => {
-    if (!storyboardSrc || !hoverCapable || privateMode) return;
+    if (loadGen === 0 || !storyboardSrc || !hoverCapable || privateMode) return;
+    if (readySrc === storyboardSrc) return;
     const img = new Image();
     let cancelled = false;
     img.onload = () => {
@@ -177,7 +181,12 @@ function ThumbWithScrub({
       img.onload = null;
       img.onerror = null;
     };
-  }, [storyboardSrc, hoverCapable, privateMode]);
+  }, [loadGen, storyboardSrc, hoverCapable, privateMode, readySrc]);
+
+  const onEnter = useCallback(() => {
+    if (!hoverCapable || privateMode || !storyboardSrc) return;
+    setLoadGen((g) => g + 1);
+  }, [hoverCapable, privateMode, storyboardSrc]);
 
   const onMove = useCallback(
     (e: React.MouseEvent) => {
@@ -212,6 +221,7 @@ function ThumbWithScrub({
     <div
       ref={rootRef}
       className="absolute inset-0"
+      onMouseEnter={hoverCapable ? onEnter : undefined}
       onMouseMove={hoverCapable ? onMove : undefined}
       onMouseLeave={hoverCapable ? onLeave : undefined}
     >

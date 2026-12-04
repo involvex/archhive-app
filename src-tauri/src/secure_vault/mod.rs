@@ -315,6 +315,28 @@ impl MediaVault {
             }
         }
 
+        // Storyboard contact sheet (R15) — leave no frames in the library.
+        let storyboard_src = crate::library::thumbnail::storyboard_path_for_video(source_path);
+        if storyboard_src.is_file() && !self.is_vault_path(&storyboard_src.to_string_lossy()) {
+            let dest_board = self
+                .root
+                .join(format!("{}_{}.storyboard.jpg", &scene.id, sanitize(stem)));
+            #[cfg(target_os = "android")]
+            let board_res = if let Some(ref app) = self.app_handle {
+                move_file_with_app(&storyboard_src, &dest_board, Some(app.clone()))
+            } else {
+                move_file(&storyboard_src, &dest_board)
+            };
+            #[cfg(not(target_os = "android"))]
+            let board_res = move_file(&storyboard_src, &dest_board);
+            if let Err(e) = board_res {
+                tracing::warn!(
+                    "vault: storyboard move failed for {}: {e}",
+                    storyboard_src.display()
+                );
+            }
+        }
+
         db.mark_scene_vaulted(&scene.id, &dest.to_string_lossy(), Some(source))?;
         let scene = db.get_scene(&scene.id)?;
         Ok(VaultedScene {
@@ -406,6 +428,36 @@ impl MediaVault {
                 if thumb_res.is_ok() {
                     let _ = db.set_scene_thumb(&scene.id, &dest_thumb.to_string_lossy());
                 }
+            }
+        }
+
+        // Restore storyboard next to the video (`{id}_*.storyboard.jpg` in vault).
+        let board_src = std::fs::read_dir(&self.root).ok().and_then(|entries| {
+            let prefix = format!("{}_", scene.id);
+            entries
+                .filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".storyboard.jpg"))
+                })
+        });
+        if let Some(board_src) = board_src.filter(|p| p.is_file()) {
+            let dest_board = crate::library::thumbnail::storyboard_path_for_video(&dest);
+            #[cfg(target_os = "android")]
+            let board_res = if let Some(ref app) = self.app_handle {
+                move_file_with_app(&board_src, &dest_board, Some(app.clone()))
+            } else {
+                move_file(&board_src, &dest_board)
+            };
+            #[cfg(not(target_os = "android"))]
+            let board_res = move_file(&board_src, &dest_board);
+            if let Err(e) = board_res {
+                tracing::warn!(
+                    "vault restore: storyboard move failed for {}: {e}",
+                    board_src.display()
+                );
             }
         }
 
