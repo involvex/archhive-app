@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Performance dashboard on Settings → Diagnostics: library, duplicates, download-queue, and storage cards",
+      },
+      {
+        type: "added",
         text: "Scheduled library DB backup with retention (Settings → Diagnostics): interval hours + keep-newest prune under `{data_dir}/backups`",
       },
       {
