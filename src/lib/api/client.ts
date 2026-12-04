@@ -81,6 +81,12 @@ import { getAppRuntime, shouldUseRemoteApi } from "../runtime";
 import { vibrateTick } from "../haptics";
 import { useSettingsStore } from "../stores/settings";
 import { isDesktopTauri, isTauri } from "../tauri";
+import {
+  appendOfflineOutbox,
+  countPendingOfflineOutbox,
+  isOfflineQueuedError,
+  OfflineQueuedError,
+} from "../offlineOutbox";
 
 /**
  * True when a livestream failure means the room isn't watchable right now
@@ -337,19 +343,36 @@ export const api = {
     );
   },
 
-  async queueDownload(url: string, adapter?: string, title?: string): Promise<DownloadJob> {
-    const job = await localOrRemote<DownloadJob>(
-      "queue_download",
-      { url, adapter, title },
-      "/api/downloads",
-      {
-        method: "POST",
-        body: JSON.stringify({ url, adapter, title }),
-      },
-    );
-    // Centralized haptic feedback for all queue-download paths (Q38/Q39).
-    vibrateTick(10);
-    return job;
+  async queueDownload(
+    url: string,
+    adapter?: string,
+    title?: string,
+    opts?: { bypassOutbox?: boolean },
+  ): Promise<DownloadJob> {
+    try {
+      const job = await localOrRemote<DownloadJob>(
+        "queue_download",
+        { url, adapter, title },
+        "/api/downloads",
+        {
+          method: "POST",
+          body: JSON.stringify({ url, adapter, title }),
+        },
+      );
+      // Centralized haptic feedback for all queue-download paths (Q38/Q39).
+      vibrateTick(10);
+      return job;
+    } catch (e) {
+      // R12: when Remote LAN is selected and the host is unreachable, park the
+      // URL in the local outbox so reconnect can flush it.
+      if (!opts?.bypassOutbox && shouldUseRemoteApi()) {
+        const stored = appendOfflineOutbox({ url, adapter });
+        if (stored) {
+          throw new OfflineQueuedError(url, countPendingOfflineOutbox());
+        }
+      }
+      throw e;
+    }
   },
 
   async queueDownloads(urls: string[]): Promise<DownloadJob[]> {
@@ -360,15 +383,20 @@ export const api = {
       return jobs;
     }
     const jobs: DownloadJob[] = [];
+    let offlineQueued = 0;
     for (const url of urls) {
       try {
         jobs.push(await this.queueDownload(url));
       } catch (e) {
+        if (isOfflineQueuedError(e)) {
+          offlineQueued += 1;
+          continue;
+        }
         console.error("queue failed", url, e);
       }
     }
-    // Vibrate once for the whole batch (non-desktop path).
-    if (jobs.length > 0) vibrateTick(10);
+    // Vibrate once for the whole batch (non-desktop path), including offline park.
+    if (jobs.length > 0 || offlineQueued > 0) vibrateTick(10);
     return jobs;
   },
 

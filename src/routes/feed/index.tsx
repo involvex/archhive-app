@@ -1,6 +1,7 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { getPluginBrowseSites } from "@/lib/plugins/loader";
 import { mergeSiteLists } from "@/lib/sites/catalog";
 import { useSettingsStore } from "@/lib/stores/settings";
@@ -414,7 +415,9 @@ function FeedPage() {
                             key={item.id}
                             item={item}
                             onDownload={(m) => {
-                              void api.queueDownload(m.url, m.site_id);
+                              void api.queueDownload(m.url, m.site_id).catch((e) => {
+                                if (!isOfflineQueuedError(e)) console.error(e);
+                              });
                             }}
                             onClick={() => {
                               navigate({

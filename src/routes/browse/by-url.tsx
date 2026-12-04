@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api/client";
+import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import type { MediaItem } from "@/lib/types";
 import { SceneCard } from "@/components/SceneCard";
 import { BrowseItemDetailsDialog } from "@/components/BrowseItemDetailsDialog";
@@ -91,7 +92,11 @@ function CustomBrowsePage() {
   });
 
   async function handleDownload(item: MediaItem) {
-    await api.queueDownload(item.url, "custom", item.title);
+    try {
+      await api.queueDownload(item.url, "custom", item.title);
+    } catch (e) {
+      if (!isOfflineQueuedError(e)) throw e;
+    }
   }
 
   return (
