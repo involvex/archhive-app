@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "GET `/api/scenes` query aliases: `page`/`per_page` pagination plus `min_duration`, `tag`, `performer`, `min_rating`, and `hide_watched` (same filters as POST `/api/library/filter`)",
+      },
+      {
+        type: "added",
         text: "Data-saver thumbnails: import/probe writes a `{stem}.lq.jpg` sidecar sized by Thumb quality; when Data saver is on, the library grid requests `?quality=low` (falls back to the original)",
       },
       {
