@@ -13,6 +13,7 @@ pub mod backup;
 pub mod duplicates;
 pub mod hashing;
 pub mod import;
+pub mod organize;
 pub mod thumbnail;
 pub mod watch;
 

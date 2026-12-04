@@ -10,7 +10,7 @@ use crate::sites::yt_dlp::{enrich_metadata_from_ytdlp_json, SidecarRunner};
 use crate::vault::CookieVault;
 use parking_lot::Mutex;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -864,11 +864,40 @@ async fn run_job_with_plan(
                     enriched_duration,
                     enriched_channel.as_deref(),
                 )?;
+                // R19: optional move/copy into naming-template path (before hashes/storyboard).
+                let process_path = if settings.auto_organize_enabled {
+                    match crate::library::organize::organize_scene_files(
+                        &db,
+                        &scene_id,
+                        &settings.library_path,
+                        &settings,
+                        Some(plan_title.as_str()),
+                    ) {
+                        Ok(r) => {
+                            if r.moved {
+                                tracing::info!(
+                                    "[auto-organize] {} → {}",
+                                    output_path,
+                                    r.path
+                                );
+                            }
+                            PathBuf::from(r.path)
+                        }
+                        Err(e) => {
+                            tracing::warn!(
+                                "[auto-organize] skipped for {scene_id}: {e}"
+                            );
+                            PathBuf::from(output_path)
+                        }
+                    }
+                } else {
+                    PathBuf::from(output_path)
+                };
                 let _ = LibraryScanner::post_process_file(
                     &db,
                     app.clone(),
                     &scene_id,
-                    Path::new(output_path),
+                    &process_path,
                 )
                 .await;
             }

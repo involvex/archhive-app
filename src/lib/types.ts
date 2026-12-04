@@ -323,6 +323,12 @@ export interface AppSettings {
   watch_folder_path?: string | null;
   /** Video extensions without dots (default mp4/mkv/webm/mov/avi/m4v). */
   watch_folder_extensions?: string[];
+  /** After download import, move/copy into the naming-template path (R19). */
+  auto_organize_enabled?: boolean;
+  /** Move (default) or copy when auto-organizing. */
+  auto_organize_mode?: AutoOrganizeMode;
+  /** Optional organize template; empty/null uses naming_template. */
+  auto_organize_template?: string | null;
   /** Media vault: enables the Vault tab + biometric lock. Off by default. */
   vault_enabled?: boolean;
   /** Minutes of inactivity before the vault re-locks (0 = never). */
@@ -348,6 +354,9 @@ export interface AppSettings {
   /** RFC3339 timestamp of the last successful scheduled backup. */
   scheduled_backup_last_at?: string | null;
 }
+
+/** Post-download organize mode (R19). */
+export type AutoOrganizeMode = "move" | "copy";
 
 /** Desktop watch-folder auto-import status (in-memory on the host). */
 export interface WatchFolderStatus {

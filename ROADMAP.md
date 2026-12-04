@@ -8,16 +8,17 @@
 
 ## Now
 
-- [ ] R19 Post-download auto-organize (move/copy)
+- [ ] R20 Fuzzy alias suggestions + studio from URL
 
 ## Later
 
-- [ ] R19–R30 Wave 1 items (see table below)
+- [ ] R20–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R19 Post-download auto-organize (move/copy) — `render_naming_template` + move/copy sidecars
 - [x] R18 Performance dashboard subset — library / duplicates / download-queue / storage cards on Diagnostics
 - [x] R17 Scheduled backup with retention — interval/retention settings + prune under `{data_dir}/backups`
 - [x] R15 Storyboard thumbnails + hover scrub — `{stem}.storyboard.jpg` + SceneCard CSS sprite scrub
@@ -83,7 +84,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R16 | ~~GET `/api/scenes` query-param aliases~~ **done**    | #25        | S      | —                                                                                                          | `page`/`per_page` + `min_duration`/`tag`/`performer`/`min_rating`/`hide_watched` on GET `/api/scenes`            |
 | R17 | ~~Scheduled backup with retention~~ **done**          | #22/#32    | M      | —                                                                                                          | Configurable interval/retention; old backups pruned under `{data_dir}/backups`; no new dependency                |
 | R18 | ~~Performance dashboard subset~~ **done**             | #23        | S      | —                                                                                                          | Settings → Diagnostics shows library, duplicate, download-queue and storage cards                                |
-| R19 | Post-download auto-organize (move/copy)               | #13        | M      | `update_scene(rename_file)` + naming tokens + import pipeline exist                                        | Shared `render_naming_template(scene)`; optional move/copy into `{performer}/{title}.{ext}` with sidecars        |
+| R19 | ~~Post-download auto-organize (move/copy)~~ **done**  | #13        | M      | —                                                                                                          | Shared `render_naming_template(scene)`; optional move/copy into `{performer}/{title}.{ext}` with sidecars        |
 | R20 | Fuzzy alias suggestions + studio from URL             | #1/#7      | M      | Performer aliases, `source_url`, `SiteRegistry.base_url()` all stored/exposed                              | Suggestions match normalized aliases; completion pipeline fills studio from domain with aggregate-site allowlist |
 | R21 | Studio editing + browse-side studio browser           | #7         | S      | `upsert_studio`/`list_studios` + site catalog exist; `UpdateSceneRequest` has no studio field              | Studio editable in Scene Edit; Browse has a studio browser                                                       |
 | R22 | Per-site naming template overrides                    | #9         | M      | `AppSettings` is serde-defaulted JSON; `manager.rs:288` already has `job.adapter`                          | Override per site in Settings; download uses that site's template                                                |

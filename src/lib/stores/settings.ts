@@ -48,6 +48,9 @@ const defaultSettings: AppSettings = {
   watch_folder_enabled: false,
   watch_folder_path: null,
   watch_folder_extensions: ["mp4", "mkv", "webm", "mov", "avi", "m4v"],
+  auto_organize_enabled: false,
+  auto_organize_mode: "move",
+  auto_organize_template: null,
 };
 
 export const useSettingsStore = create<SettingsState>()(
