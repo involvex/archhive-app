@@ -14,6 +14,7 @@ pub mod duplicates;
 pub mod hashing;
 pub mod import;
 pub mod organize;
+pub mod studio_from_url;
 pub mod thumbnail;
 pub mod watch;
 

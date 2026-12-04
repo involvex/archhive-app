@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Fuzzy performer alias suggestions and studio-from-URL on download (skips YouTube/Reddit/TikTok and other aggregate sites)",
+      },
+      {
+        type: "added",
         text: "Post-download auto-organize (Settings → Library): optional move/copy into the naming-template path with thumb/LQ/storyboard sidecars",
       },
       {
