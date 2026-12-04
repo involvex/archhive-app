@@ -142,6 +142,57 @@ export function sceneThumbUrl(scene: Scene): string | undefined {
   return dataSaverLocalThumbPath(scene.thumb);
 }
 
+/** Local path of the `{stem}.storyboard.jpg` contact sheet beside a video/thumb. */
+export function storyboardPathBeside(filePath: string): string {
+  return (
+    filePath
+      .replace(/\.storyboard\.jpe?g$/i, "")
+      .replace(/\.lq\.jpe?g$/i, "")
+      .replace(/\.[^.\\/]+$/i, "") + ".storyboard.jpg"
+  );
+}
+
+/**
+ * Contact-sheet URL for SceneCard hover scrub (R15).
+ * Returns undefined when the scene has no id, vault is locked, or we cannot
+ * resolve a media URL (browse MediaItems never call this).
+ */
+export function sceneStoryboardUrl(scene: Scene): string | undefined {
+  if (!scene.id) return undefined;
+  const { settings } = useSettingsStore.getState();
+
+  if (shouldUseRemoteApi()) {
+    return remoteMediaUrl(`/api/scenes/${scene.id}/storyboard`, tokenQuery(remoteAuthToken()));
+  }
+
+  const localPath = scene.path
+    ? storyboardPathBeside(scene.path)
+    : scene.thumb
+      ? storyboardPathBeside(scene.thumb)
+      : undefined;
+
+  if (localPath && isVaultMediaPath(localPath)) {
+    if (!vaultUnlocked) return undefined;
+    if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/storyboard${tokenQuery(lanAuthToken())}`;
+    }
+    return convertFileSrc(localPath);
+  }
+
+  if (getAppRuntime() === "desktop-tauri") {
+    if (settings.lan_enabled) {
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/storyboard${tokenQuery(lanAuthToken())}`;
+    }
+    return localPath ? convertFileSrc(localPath) : undefined;
+  }
+
+  if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
+    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/storyboard${tokenQuery(lanAuthToken())}`;
+  }
+
+  return localPath;
+}
+
 /** Resolve playable media URL for a library scene (video/audio).
  *  On the phone the 127.0.0.1 loopback server always runs, so it does not
  *  depend on `lan_enabled` (which can still read false while it starts). */

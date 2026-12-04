@@ -241,6 +241,9 @@ When Data saver is active, `sceneThumbUrl()` requests `/api/scenes/{id}/thumb?qu
 (falls back to the original if the sidecar is missing).
 Custom thumbs: `set_scene_thumb_from_url` / `set_scene_thumb_from_image` (Scene Details
 URL field or file upload) write the same `{stem}.jpg` (+ LQ) sidecars.
+Import/probe/download also soft-write a 5×5 contact sheet `{stem}.storyboard.jpg`
+(`FfmpegProcessor::extract_storyboard`); `GET /api/scenes/{id}/storyboard` +
+`sceneStoryboardUrl()` feed SceneCard CSS-sprite hover scrub.
 
 #### LAN Streaming Architecture
 

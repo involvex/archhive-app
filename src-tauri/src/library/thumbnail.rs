@@ -318,6 +318,26 @@ pub fn thumb_path_for_video(video_path: &Path) -> PathBuf {
     video_path.with_file_name(format!("{stem}.jpg"))
 }
 
+/// Contact-sheet sidecar for hover scrub (`clip.mp4` → `clip.storyboard.jpg`).
+pub fn storyboard_path_for_video(video_path: &Path) -> PathBuf {
+    let stem = video_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("thumb");
+    video_path.with_file_name(format!("{stem}.storyboard.jpg"))
+}
+
+/// Derive storyboard path from a thumb sidecar (`clip.jpg` / `clip.lq.jpg`).
+pub fn storyboard_path_from_thumb(thumb_path: &Path) -> PathBuf {
+    let stem = thumb_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("thumb");
+    let stem = stem.strip_suffix(".lq").unwrap_or(stem);
+    let stem = stem.strip_suffix(".storyboard").unwrap_or(stem);
+    thumb_path.with_file_name(format!("{stem}.storyboard.jpg"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -399,6 +419,23 @@ mod tests {
     fn decode_image_payload_rejects_garbage() {
         assert!(decode_image_payload("not-base64!!!").is_err());
         assert!(decode_image_payload("data:image/jpeg;base64,").is_err());
+    }
+
+    #[test]
+    fn storyboard_paths_from_video_and_thumb() {
+        let video = PathBuf::from(r"C:\lib\clip.mp4");
+        assert_eq!(
+            storyboard_path_for_video(&video),
+            PathBuf::from(r"C:\lib\clip.storyboard.jpg")
+        );
+        assert_eq!(
+            storyboard_path_from_thumb(&PathBuf::from(r"C:\lib\clip.jpg")),
+            PathBuf::from(r"C:\lib\clip.storyboard.jpg")
+        );
+        assert_eq!(
+            storyboard_path_from_thumb(&PathBuf::from(r"C:\lib\clip.lq.jpg")),
+            PathBuf::from(r"C:\lib\clip.storyboard.jpg")
+        );
     }
 
     #[tokio::test]

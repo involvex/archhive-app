@@ -194,6 +194,8 @@ impl LibraryScanner {
                 // Always re-extract thumbnail (don't rely on potentially stale sidecar).
                 match ffmpeg.extract_thumbnail(&video_path, thumb_quality).await {
                     Ok(thumb) => {
+                        // Soft-fail storyboard (R15) — hover scrub is optional.
+                        let _ = ffmpeg.extract_storyboard(&video_path, 5, 5).await;
                         let thumb_str = thumb.to_string_lossy().to_string();
                         if db.set_scene_thumb(&scene_id, &thumb_str).is_ok() {
                             // Offload blocking hash computations to the blocking thread pool.
@@ -348,6 +350,8 @@ impl LibraryScanner {
             .extract_thumbnail(video_path, thumb_quality)
             .await
             .ok();
+        // Soft-fail storyboard contact sheet for SceneCard hover scrub (R15).
+        let _ = ffmpeg.extract_storyboard(video_path, 5, 5).await;
         let remuxed = if video_path.extension().and_then(|e| e.to_str()) == Some("mp4") {
             ffmpeg.remux_faststart(video_path).await.ok()
         } else {

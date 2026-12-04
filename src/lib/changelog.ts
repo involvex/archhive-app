@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Storyboard contact sheets (`{stem}.storyboard.jpg`, 5×5) on import/probe/download; SceneCard hover scrub uses the CSS sprite",
+      },
+      {
+        type: "added",
         text: "Custom scene thumbnail from URL or image upload in Scene Details — writes `{stem}.jpg` (+ data-saver LQ) beside the video",
       },
       {

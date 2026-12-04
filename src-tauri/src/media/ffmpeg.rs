@@ -123,6 +123,52 @@ impl FfmpegProcessor {
         Ok(thumb_path)
     }
 
+    /// Build a contact-sheet storyboard (`{stem}.storyboard.jpg`) for hover scrub (R15).
+    ///
+    /// Evenly samples `cols * rows` frames (default 5×5), scales each cell to
+    /// 160×90, and tiles them. Soft failures are expected for corrupt/short
+    /// files — callers should ignore errors.
+    pub async fn extract_storyboard(
+        &self,
+        video_path: &Path,
+        cols: u32,
+        rows: u32,
+    ) -> AppResult<PathBuf> {
+        let cols = cols.clamp(1, 8);
+        let rows = rows.clamp(1, 8);
+        let n = cols * rows;
+        let out = crate::library::thumbnail::storyboard_path_for_video(video_path);
+        let duration = self.probe_duration(video_path).await.unwrap_or(0.0);
+        // Spread `n` frames across the timeline (fallback fps for tiny clips).
+        let fps = if duration > 1.0 {
+            (n as f64) / duration
+        } else {
+            (n as f64).max(1.0)
+        };
+        let vf = format!(
+            "fps={fps:.6},scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1,tile={cols}x{rows}"
+        );
+        let args = vec![
+            "-y".to_string(),
+            "-i".to_string(),
+            video_path.to_string_lossy().to_string(),
+            "-vf".to_string(),
+            vf,
+            "-frames:v".to_string(),
+            "1".to_string(),
+            "-q:v".to_string(),
+            "5".to_string(),
+            out.to_string_lossy().to_string(),
+        ];
+        self.runner.spawn_ffmpeg(&args, |_| {}).await?;
+        if !out.is_file() {
+            return Err(crate::error::AppError::Other(
+                "storyboard output missing after ffmpeg".into(),
+            ));
+        }
+        Ok(out)
+    }
+
     /// Download an HLS (`.m3u8`) stream to `out_path` via stream copy.
     ///
     /// Sends `Referer` (+ optional `Cookie`) headers, required by gated CDNs

@@ -8,16 +8,17 @@
 
 ## Now
 
-- [ ] R15 Storyboard thumbnails + hover scrub
+- [ ] R17 Scheduled backup with retention
 
 ## Later
 
-- [ ] R15–R30 Wave 1 items (see table below)
+- [ ] R17–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R15 Storyboard thumbnails + hover scrub — `{stem}.storyboard.jpg` + SceneCard CSS sprite scrub
 - [x] R14 Custom thumbnail from URL / image upload — `set_scene_thumb_from_url` + upload → `{stem}.jpg`
 - [x] R16 GET `/api/scenes` query-param aliases — `page`/`per_page` + filter aliases on GET
 - [x] R09 Data-saver-aware thumbnails — `{stem}.lq.jpg` sidecar + `?quality=low` + `sceneThumbUrl`
@@ -76,7 +77,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | ID  | Item                                                  | Source     | Effort | Evidence (why doable)                                                                                      | Done when                                                                                                        |
 | --- | ----------------------------------------------------- | ---------- | ------ | ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | R14 | ~~Custom thumbnail from URL / image upload~~ **done** | #16        | S      | —                                                                                                          | URL + data-URL upload write `{stem}.jpg` (+ LQ); Scene Details UI                                                |
-| R15 | Storyboard thumbnails + hover scrub                   | #31        | M      | `FfmpegProcessor` + `spawn_ffmpeg` progress exist; no `tile` method yet                                    | Contact-sheet sidecar on import/probe; `SceneCard` hover shows scrub preview                                     |
+| R15 | ~~Storyboard thumbnails + hover scrub~~ **done**      | #31        | M      | —                                                                                                          | `{stem}.storyboard.jpg` (5×5) on import/probe/download; `GET /storyboard`; SceneCard hover CSS sprite            |
 | R16 | ~~GET `/api/scenes` query-param aliases~~ **done**    | #25        | S      | —                                                                                                          | `page`/`per_page` + `min_duration`/`tag`/`performer`/`min_rating`/`hide_watched` on GET `/api/scenes`            |
 | R17 | Scheduled backup with retention                       | #22/#32    | M      | `export_library_backup`/dry-run/restore complete; only settings + tokio task + Settings card missing       | Configurable interval/retention; old backups pruned; no new dependency                                           |
 | R18 | Performance dashboard subset                          | #23        | S      | `get_library_stats`, `/api/duplicates`, `/api/downloads`, `/api/library/*` already expose the data         | Settings → Diagnostics shows library, duplicate, download-queue and storage cards                                |

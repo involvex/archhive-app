@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { dataSaverLocalThumbPath, sceneThumbUrl, wantsDataSaverThumbs } from "@/lib/mediaUrl";
+import {
+  dataSaverLocalThumbPath,
+  sceneStoryboardUrl,
+  sceneThumbUrl,
+  storyboardPathBeside,
+  wantsDataSaverThumbs,
+} from "@/lib/mediaUrl";
 import { useSettingsStore } from "@/lib/stores/settings";
 import type { Scene } from "@/lib/types";
 
@@ -87,5 +93,43 @@ describe("data-saver thumbs (R09)", () => {
     });
     const url = sceneThumbUrl(scene());
     expect(url).toContain(encodeURIComponent("C:\\lib\\clip.lq.jpg"));
+  });
+});
+
+describe("storyboard thumbs (R15)", () => {
+  beforeEach(() => {
+    useSettingsStore.setState({
+      settings: {
+        ...useSettingsStore.getState().settings,
+        lan_enabled: false,
+        lan_port: 8787,
+        lan_token: "tok",
+      },
+    });
+  });
+
+  it("storyboardPathBeside maps video/thumb/lq paths to .storyboard.jpg", () => {
+    expect(storyboardPathBeside("C:\\lib\\clip.mp4")).toBe("C:\\lib\\clip.storyboard.jpg");
+    expect(storyboardPathBeside("C:\\lib\\clip.jpg")).toBe("C:\\lib\\clip.storyboard.jpg");
+    expect(storyboardPathBeside("C:\\lib\\clip.lq.jpg")).toBe("C:\\lib\\clip.storyboard.jpg");
+  });
+
+  it("sceneStoryboardUrl uses LAN storyboard route when lan_enabled", () => {
+    useSettingsStore.setState({
+      settings: {
+        ...useSettingsStore.getState().settings,
+        lan_enabled: true,
+        lan_port: 8787,
+        lan_token: "tok",
+      },
+    });
+    const url = sceneStoryboardUrl(scene());
+    expect(url).toContain("/api/scenes/s1/storyboard");
+    expect(url).toContain("token=tok");
+  });
+
+  it("sceneStoryboardUrl uses convertFileSrc of local storyboard when LAN is off", () => {
+    const url = sceneStoryboardUrl(scene());
+    expect(url).toContain(encodeURIComponent("C:\\lib\\clip.storyboard.jpg"));
   });
 });

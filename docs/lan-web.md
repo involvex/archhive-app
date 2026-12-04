@@ -73,7 +73,7 @@ Supported in-browser formats depend on the device codec (MP4/WebM usually work; 
 Scenes in the **media vault** live outside the library root in app-private storage, so
 the LAN server treats them as invisible by default:
 
-| Condition                                                        | `GET /api/scenes/{id}`, `/thumb`, `/media`                  |
+| Condition                                                        | `GET /api/scenes/{id}`, `/thumb`, `/storyboard`, `/media`   |
 | ---------------------------------------------------------------- | ----------------------------------------------------------- |
 | Vault locked                                                     | `404` (a locked vault must not confirm that a scene exists) |
 | Vault unlocked, **Expose vaulted items over the LAN server** off | `404`                                                       |

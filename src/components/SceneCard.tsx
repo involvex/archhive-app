@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaItem, Scene } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { getAppRuntime } from "@/lib/runtime";
+import { sceneStoryboardUrl } from "@/lib/mediaUrl";
 import { useSettingsStore } from "@/lib/stores/settings";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +18,16 @@ import {
   Star,
   WifiOff,
 } from "lucide-react";
+
+/** Contact-sheet grid size written by `FfmpegProcessor::extract_storyboard` (R15). */
+const STORYBOARD_COLS = 5;
+const STORYBOARD_ROWS = 5;
+const STORYBOARD_FRAMES = STORYBOARD_COLS * STORYBOARD_ROWS;
+
+function canHoverScrub(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
 
 export interface CardWatchState {
   position: number;
@@ -130,6 +141,111 @@ function getItemRating(item: CardItem): number | undefined {
   return undefined;
 }
 
+/** Thumbnail with optional CSS-sprite hover scrub from `{stem}.storyboard.jpg`. */
+function ThumbWithScrub({
+  thumb,
+  title,
+  privateMode,
+  storyboardSrc,
+  className,
+}: {
+  thumb?: string;
+  title: string;
+  privateMode: boolean;
+  storyboardSrc?: string;
+  className?: string;
+}) {
+  const [scrubFrame, setScrubFrame] = useState<number | null>(null);
+  const [readySrc, setReadySrc] = useState<string | null>(null);
+  const [hoverCapable] = useState(() => canHoverScrub());
+  const rootRef = useRef<HTMLDivElement>(null);
+  const sheetReady = Boolean(storyboardSrc) && readySrc === storyboardSrc;
+
+  useEffect(() => {
+    if (!storyboardSrc || !hoverCapable || privateMode) return;
+    const img = new Image();
+    let cancelled = false;
+    img.onload = () => {
+      if (!cancelled) setReadySrc(storyboardSrc);
+    };
+    img.onerror = () => {
+      if (!cancelled) setReadySrc(null);
+    };
+    img.src = storyboardSrc;
+    return () => {
+      cancelled = true;
+      img.onload = null;
+      img.onerror = null;
+    };
+  }, [storyboardSrc, hoverCapable, privateMode]);
+
+  const onMove = useCallback(
+    (e: React.MouseEvent) => {
+      if (!sheetReady || !storyboardSrc || privateMode) return;
+      const el = rootRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+      const frame = Math.min(STORYBOARD_FRAMES - 1, Math.floor(x * STORYBOARD_FRAMES));
+      setScrubFrame(frame);
+    },
+    [sheetReady, storyboardSrc, privateMode],
+  );
+
+  const onLeave = useCallback(() => setScrubFrame(null), []);
+
+  const scrubbing = scrubFrame != null && sheetReady && Boolean(storyboardSrc);
+  const col = scrubFrame != null ? scrubFrame % STORYBOARD_COLS : 0;
+  const row = scrubFrame != null ? Math.floor(scrubFrame / STORYBOARD_COLS) : 0;
+  const posX = STORYBOARD_COLS <= 1 ? 0 : (col / (STORYBOARD_COLS - 1)) * 100;
+  const posY = STORYBOARD_ROWS <= 1 ? 0 : (row / (STORYBOARD_ROWS - 1)) * 100;
+
+  const thumbClass = cn(
+    "h-full w-full object-cover transition-transform duration-300",
+    !scrubbing && "group-hover:scale-105",
+    privateMode && "scale-110 blur-xl",
+    className,
+  );
+
+  return (
+    <div
+      ref={rootRef}
+      className="absolute inset-0"
+      onMouseMove={hoverCapable ? onMove : undefined}
+      onMouseLeave={hoverCapable ? onLeave : undefined}
+    >
+      {thumb ? (
+        <img
+          src={thumb}
+          alt={privateMode ? "" : title}
+          className={cn(thumbClass, scrubbing && "opacity-0")}
+          loading="lazy"
+          onError={(e) => {
+            (e.target as HTMLImageElement).style.display = "none";
+          }}
+        />
+      ) : (
+        <div className="flex h-full items-center justify-center text-[var(--color-muted-foreground)] text-xs">
+          No preview
+        </div>
+      )}
+      {scrubbing && storyboardSrc && (
+        <div
+          aria-hidden
+          className="absolute inset-0"
+          style={{
+            backgroundImage: `url("${storyboardSrc.replace(/\\/g, "/").replace(/"/g, "%22")}")`,
+            backgroundSize: `${STORYBOARD_COLS * 100}% ${STORYBOARD_ROWS * 100}%`,
+            backgroundPosition: `${posX}% ${posY}%`,
+            backgroundRepeat: "no-repeat",
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 export function SceneCard({
   item,
   onDownload,
@@ -174,10 +290,8 @@ export function SceneCard({
     offline ?? (!isMediaItem(item) && Boolean((item as Scene).path) && onDeviceBackend);
   const thumb = getItemThumb(item, thumbSrc);
   const description = getItemDescription(item);
-  const thumbClass = cn(
-    "h-full w-full object-cover transition-transform duration-300 group-hover:scale-105",
-    privateMode && "scale-110 blur-xl",
-  );
+  const storyboardSrc =
+    !isMediaItem(item) && !privateMode ? sceneStoryboardUrl(item as Scene) : undefined;
 
   const [swipeX, setSwipeX] = useState(0);
   const [swiping, setSwiping] = useState(false);
@@ -247,21 +361,12 @@ export function SceneCard({
         }}
       >
         <div className="w-40 shrink-0 aspect-video bg-[var(--color-muted)] relative overflow-hidden">
-          {thumb ? (
-            <img
-              src={thumb}
-              alt={privateMode ? "" : title}
-              className={thumbClass}
-              loading="lazy"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = "none";
-              }}
-            />
-          ) : (
-            <div className="flex h-full items-center justify-center text-[var(--color-muted-foreground)] text-xs">
-              No preview
-            </div>
-          )}
+          <ThumbWithScrub
+            thumb={thumb}
+            title={title}
+            privateMode={privateMode}
+            storyboardSrc={storyboardSrc}
+          />
           {duration != null && duration > 0 && (
             <span className="absolute bottom-1 right-1 rounded bg-black/70 px-1.5 py-0.5 text-xs flex items-center gap-1">
               <Clock className="h-3 w-3" />
@@ -431,21 +536,12 @@ export function SceneCard({
             <input type="checkbox" checked={selected} readOnly className="h-4 w-4" />
           </label>
         )}
-        {thumb ? (
-          <img
-            src={thumb}
-            alt={privateMode ? "" : title}
-            className={thumbClass}
-            loading="lazy"
-            onError={(e) => {
-              (e.target as HTMLImageElement).style.display = "none";
-            }}
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center text-[var(--color-muted-foreground)] text-xs">
-            No preview
-          </div>
-        )}
+        <ThumbWithScrub
+          thumb={thumb}
+          title={title}
+          privateMode={privateMode}
+          storyboardSrc={storyboardSrc}
+        />
 
         {showOverlay && (
           <div className="absolute top-1 right-1 z-10 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 md:opacity-0 [@media(hover:none)]:hidden">
