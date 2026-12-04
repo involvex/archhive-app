@@ -333,8 +333,20 @@ pub fn storyboard_path_from_thumb(thumb_path: &Path) -> PathBuf {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("thumb");
-    let stem = stem.strip_suffix(".lq").unwrap_or(stem);
-    let stem = stem.strip_suffix(".storyboard").unwrap_or(stem);
+    // Strip known sidecar suffixes in either order (`.lq` / `.storyboard`).
+    let mut stem = stem.to_string();
+    loop {
+        let before = stem.len();
+        if let Some(s) = stem.strip_suffix(".lq") {
+            stem = s.to_string();
+        }
+        if let Some(s) = stem.strip_suffix(".storyboard") {
+            stem = s.to_string();
+        }
+        if stem.len() == before {
+            break;
+        }
+    }
     thumb_path.with_file_name(format!("{stem}.storyboard.jpg"))
 }
 
@@ -434,6 +446,14 @@ mod tests {
         );
         assert_eq!(
             storyboard_path_from_thumb(&PathBuf::from(r"C:\lib\clip.lq.jpg")),
+            PathBuf::from(r"C:\lib\clip.storyboard.jpg")
+        );
+        assert_eq!(
+            storyboard_path_from_thumb(&PathBuf::from(r"C:\lib\clip.storyboard.jpg")),
+            PathBuf::from(r"C:\lib\clip.storyboard.jpg")
+        );
+        assert_eq!(
+            storyboard_path_from_thumb(&PathBuf::from(r"C:\lib\clip.storyboard.lq.jpg")),
             PathBuf::from(r"C:\lib\clip.storyboard.jpg")
         );
     }

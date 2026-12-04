@@ -245,7 +245,9 @@ function ThumbWithScrub({
           aria-hidden
           className="absolute inset-0"
           style={{
-            backgroundImage: `url("${storyboardSrc.replace(/\\/g, "/").replace(/"/g, "%22")}")`,
+            // JSON.stringify quotes + escapes so a poisoned path can't break
+            // out of CSS url("...") (XSS via background-image).
+            backgroundImage: `url(${JSON.stringify(storyboardSrc.replace(/\\/g, "/"))})`,
             backgroundSize: `${STORYBOARD_COLS * 100}% ${STORYBOARD_ROWS * 100}%`,
             backgroundPosition: `${posX}% ${posY}%`,
             backgroundRepeat: "no-repeat",
