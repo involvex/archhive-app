@@ -236,6 +236,9 @@ Thumbnails follow a three-tier priority:
 3. **Missing** (empty state): Library Scenes page shows a "Generate now" banner when any scenes lack thumbnails.
 
 Thumbnails are stored as sidecar files (`{stem}.jpg`) next to the video, not in the database.
+Import/probe also writes a data-saver `{stem}.lq.jpg` sized by `AppSettings.thumb_quality`.
+When Data saver is active, `sceneThumbUrl()` requests `/api/scenes/{id}/thumb?quality=low`
+(falls back to the original if the sidecar is missing).
 
 #### LAN Streaming Architecture
 

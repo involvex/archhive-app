@@ -74,6 +74,12 @@ struct GetLogsQuery {
 }
 
 #[derive(Deserialize)]
+struct SceneThumbQuery {
+    /// When `low`, prefer `{stem}.lq.jpg` (data-saver, R09). Falls back to original.
+    quality: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CookieBody {
     cookies: String,
 }
@@ -223,7 +229,10 @@ impl LanServer {
             .route("/api/library/ffmpeg-status", get(ffmpeg_status))
             .route("/api/scenes/{id}/probe", post(probe_scene_metadata))
             .route("/api/scenes/{id}/thumb", delete(clear_scene_thumb))
-            .route("/api/scenes/{id}/thumb/frame", post(set_scene_thumb_from_frame))
+            .route(
+                "/api/scenes/{id}/thumb/frame",
+                post(set_scene_thumb_from_frame),
+            )
             .route(
                 "/api/scenes/{id}/watch",
                 post(record_watch_progress).get(get_watch_progress),
@@ -529,13 +538,10 @@ async fn reorder_downloads_lan(
         .get("job_ids")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
         .ok_or(StatusCode::BAD_REQUEST)?;
-    state
-        .app
-        .reorder_downloads(&job_ids)
-        .map_err(|e| match e {
-            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
-        })?;
+    state.app.reorder_downloads(&job_ids).map_err(|e| match e {
+        crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -731,6 +737,7 @@ async fn update_scene(
 async fn scene_thumb(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(q): Query<SceneThumbQuery>,
 ) -> Result<Response, StatusCode> {
     let scene = state
         .app
@@ -748,18 +755,24 @@ async fn scene_thumb(
     {
         return Err(StatusCode::NOT_FOUND);
     }
-    let path = std::path::Path::new(&thumb_path);
+    let want_low = q
+        .quality
+        .as_deref()
+        .is_some_and(|v| v.eq_ignore_ascii_case("low"));
+    let path =
+        crate::library::thumbnail::pick_thumb_path(std::path::PathBuf::from(&thumb_path), want_low);
     if !path.is_file() {
         return Err(StatusCode::NOT_FOUND);
     }
-    let bytes = tokio::fs::read(path)
+    let serve_lower = path.to_string_lossy().to_lowercase();
+    let bytes = tokio::fs::read(&path)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
-    let content_type = if lower.ends_with(".png") {
+    let content_type = if serve_lower.ends_with(".png") {
         "image/png"
-    } else if lower.ends_with(".webp") {
+    } else if serve_lower.ends_with(".webp") {
         "image/webp"
-    } else if lower.ends_with(".gif") {
+    } else if serve_lower.ends_with(".gif") {
         "image/gif"
     } else {
         "image/jpeg"
@@ -1655,7 +1668,9 @@ async fn suggest_scene_tags_lan(
         .app
         .suggest_scene_tags(&id)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(serde_json::json!({ "performers": performers, "tags": tags })))
+    Ok(Json(
+        serde_json::json!({ "performers": performers, "tags": tags }),
+    ))
 }
 
 async fn list_studios_lan(
@@ -1674,13 +1689,10 @@ async fn list_studio_scenes_lan(
     State(state): State<ApiState>,
     Path(id): Path<String>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    let scenes = state
-        .app
-        .list_scenes_for_studio(&id)
-        .map_err(|e| match e {
-            crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
-            _ => StatusCode::INTERNAL_SERVER_ERROR,
-        })?;
+    let scenes = state.app.list_scenes_for_studio(&id).map_err(|e| match e {
+        crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
     Ok(Json(serde_json::json!(scenes)))
 }
 

@@ -2072,7 +2072,8 @@ function SettingsPage() {
                 <div>
                   <p className="text-sm font-medium">Thumb quality</p>
                   <p className="text-xs text-[var(--color-muted-foreground)]">
-                    Thumbnail resolution for the library grid. Lower values save bandwidth.
+                    Controls the data-saver {"{stem}"}.lq.jpg sidecar written on import/probe. When
+                    Data saver is on, the library grid loads that smaller copy.
                   </p>
                 </div>
                 <select

@@ -8,7 +8,6 @@
 
 ## Now
 
-- [ ] R09 Data-saver-aware thumbnails (Wave 1)
 - [ ] R14 GET `/api/scenes` query-param aliases
 
 ## Later
@@ -19,6 +18,7 @@
 
 ## Done
 
+- [x] R09 Data-saver-aware thumbnails — `{stem}.lq.jpg` sidecar + `?quality=low` + `sceneThumbUrl`
 - [x] R13 Player "select frame" scrubber UI — dedicated scrubber writes `{stem}.jpg`
 - [x] R12 Offline outbox for Remote LAN — localStorage queue + flush on reconnect
 - [x] R11 App Lock / Private Mode — PIN gate + blur
@@ -90,9 +90,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R28 | LAN scoped read-only tokens                   | #37 core   | M      | `ApiState` + loopback read-only allowlist is a template; `AppSettings` serde defaults avoid migration      | `read`/`admin` tokens with labels + revoke list in Settings → LAN                                                |
 | R29 | Migration runner + integrity check            | #21        | M      | `MIGRATION_001`–`022` + `column_exists` guards exist; no CLI/bin today                                     | Extract `run_migrations(conn)`; `src/bin` runner with `integrity_check`; pending ledger                          |
 | R30 | Embedded per-site cookie import in wizard     | #40        | M      | Inline import UI at `settings/index.tsx:2822–2930`; `api.listSites`/`saveSiteCookies` exist                | Wizard step imports cookies without linking out                                                                  |
-| R09 | Data-saver-aware thumbnails                   | #54 rem.   | M      | `data_saver` shipped, but `thumb_quality` is a **no-op setting** — never read by `library/thumbnail.rs`    | Backend generates a low-quality sidecar using `thumb_quality`; `sceneThumbUrl()` requests it when data-saver on  |
-
-> **R09 note:** the pre-verification assumption that this was frontend-only was wrong. `src-tauri/src/library/thumbnail.rs` writes the downloaded bytes verbatim and `extract_thumbnail` has no quality parameter, so a real low-quality rendition needs backend work. The roadmap has been corrected accordingly.
+| R09 | ~~Data-saver-aware thumbnails~~ **done**      | #54 rem.   | M      | —                                                                                                          | `{stem}.lq.jpg` via `thumb_quality`; `/thumb?quality=low`; `sceneThumbUrl` when data-saver on                    |
 
 ---
 

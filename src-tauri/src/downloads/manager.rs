@@ -22,7 +22,10 @@ const MAX_CONCURRENT_DOWNLOADS: usize = 4;
 
 fn download_concurrency_limit(db: &Database) -> usize {
     db.get_settings()
-        .map(|s| s.download_max_concurrent.clamp(1, MAX_CONCURRENT_DOWNLOADS as u32) as usize)
+        .map(|s| {
+            s.download_max_concurrent
+                .clamp(1, MAX_CONCURRENT_DOWNLOADS as u32) as usize
+        })
         .unwrap_or(2)
 }
 
@@ -803,8 +806,11 @@ async fn run_job_with_plan(
                     .file_stem()
                     .and_then(|s| s.to_str())
                     .unwrap_or(&plan_title);
+                let settings = db.get_settings().unwrap_or_default();
+                let thumb_quality = settings.thumb_quality;
                 let downloaded_thumb = if let Some(ref thumb_url) = enriched_thumb_url {
-                    download_remote_thumbnail(thumb_url, Path::new(output_path)).await
+                    download_remote_thumbnail(thumb_url, Path::new(output_path), thumb_quality)
+                        .await
                 } else {
                     None
                 };
@@ -813,7 +819,10 @@ async fn run_job_with_plan(
                     Some(p) => Some(p.to_string_lossy().to_string()),
                     None => {
                         let ffmpeg = FfmpegProcessor::new(app.clone());
-                        match ffmpeg.extract_thumbnail(Path::new(output_path)).await {
+                        match ffmpeg
+                            .extract_thumbnail(Path::new(output_path), thumb_quality)
+                            .await
+                        {
                             Ok(p) => Some(p.to_string_lossy().to_string()),
                             Err(_) => None,
                         }
@@ -821,7 +830,6 @@ async fn run_job_with_plan(
                 };
                 let thumb_str = thumb_path.as_deref();
 
-                let settings = db.get_settings().unwrap_or_default();
                 let rules = &settings.auto_tag_rules;
                 let stem = Path::new(output_path)
                     .file_stem()
@@ -1023,10 +1031,22 @@ mod tests {
         let dir = tempdir().unwrap();
         let db = Database::new(dir.path().to_path_buf()).unwrap();
         let older = db
-            .insert_download_job("https://example.com/a", "generic_ytdlp", Some("older"), None, None)
+            .insert_download_job(
+                "https://example.com/a",
+                "generic_ytdlp",
+                Some("older"),
+                None,
+                None,
+            )
             .unwrap();
         let newer = db
-            .insert_download_job("https://example.com/b", "generic_ytdlp", Some("newer"), None, None)
+            .insert_download_job(
+                "https://example.com/b",
+                "generic_ytdlp",
+                Some("newer"),
+                None,
+                None,
+            )
             .unwrap();
         assert!(older.sort_order < newer.sort_order);
 
@@ -1035,7 +1055,10 @@ mod tests {
             .unwrap();
 
         let claimed = db.claim_next_pending_download().unwrap().unwrap();
-        assert_eq!(claimed.id, newer.id, "reordered job must start before older");
+        assert_eq!(
+            claimed.id, newer.id,
+            "reordered job must start before older"
+        );
         assert_eq!(claimed.status, DownloadStatus::Active);
 
         let claimed2 = db.claim_next_pending_download().unwrap().unwrap();

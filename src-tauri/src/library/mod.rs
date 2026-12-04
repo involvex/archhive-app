@@ -166,6 +166,10 @@ impl LibraryScanner {
         let mut handles = Vec::new();
         let generated = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let errors = Arc::new(std::sync::atomic::AtomicU32::new(0));
+        let thumb_quality = db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
 
         for (scene_id, path_str) in missing {
             let permit = sem
@@ -188,7 +192,7 @@ impl LibraryScanner {
                 let ffmpeg = FfmpegProcessor::new(app);
 
                 // Always re-extract thumbnail (don't rely on potentially stale sidecar).
-                match ffmpeg.extract_thumbnail(&video_path).await {
+                match ffmpeg.extract_thumbnail(&video_path, thumb_quality).await {
                     Ok(thumb) => {
                         let thumb_str = thumb.to_string_lossy().to_string();
                         if db.set_scene_thumb(&scene_id, &thumb_str).is_ok() {
@@ -308,10 +312,11 @@ impl LibraryScanner {
                     let _ = db.update_scene_resolution(&scene_id, width, height);
                 }
                 match ffmpeg.probe_duration(&video_path).await {
-                    Some(dur) if dur > 0.0
-                        && db.update_scene_duration(&scene_id, dur as u32).is_ok() => {
-                            probed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        }
+                    Some(dur)
+                        if dur > 0.0 && db.update_scene_duration(&scene_id, dur as u32).is_ok() =>
+                    {
+                        probed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    }
                     _ => {
                         errors.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -335,7 +340,14 @@ impl LibraryScanner {
         video_path: &Path,
     ) -> AppResult<(Option<String>, Option<String>, Option<String>)> {
         let ffmpeg = FfmpegProcessor::new(app.clone());
-        let thumb = ffmpeg.extract_thumbnail(video_path).await.ok();
+        let thumb_quality = db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
+        let thumb = ffmpeg
+            .extract_thumbnail(video_path, thumb_quality)
+            .await
+            .ok();
         let remuxed = if video_path.extension().and_then(|e| e.to_str()) == Some("mp4") {
             ffmpeg.remux_faststart(video_path).await.ok()
         } else {
