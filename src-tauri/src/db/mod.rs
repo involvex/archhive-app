@@ -206,9 +206,8 @@ impl Database {
         if !column_exists(&conn, "download_jobs", "sort_order") {
             conn.execute_batch(MIGRATION_022)?;
             // Oldest first = front of the queue (matches pre-migration FIFO).
-            let mut stmt = conn.prepare(
-                "SELECT id FROM download_jobs ORDER BY created_at ASC, id ASC",
-            )?;
+            let mut stmt =
+                conn.prepare("SELECT id FROM download_jobs ORDER BY created_at ASC, id ASC")?;
             let ids: Vec<String> = stmt
                 .query_map([], |row| row.get(0))?
                 .collect::<Result<Vec<_>, _>>()?;
@@ -677,8 +676,7 @@ impl Database {
             )
             .optional()?;
         let Some(id) = next_id else {
-            tx.commit()
-                .map_err(|e| AppError::Other(e.to_string()))?;
+            tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
             return Ok(None);
         };
         let changed = tx.execute(
@@ -687,8 +685,7 @@ impl Database {
             params![id],
         )?;
         if changed != 1 {
-            tx.commit()
-                .map_err(|e| AppError::Other(e.to_string()))?;
+            tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
             return Ok(None);
         }
         let job = tx.query_row(
@@ -697,8 +694,7 @@ impl Database {
             params![id],
             map_download_job_row,
         )?;
-        tx.commit()
-            .map_err(|e| AppError::Other(e.to_string()))?;
+        tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
         Ok(Some(job))
     }
 
@@ -740,8 +736,7 @@ impl Database {
                 params![(idx as i64) + 1, id],
             )?;
         }
-        tx.commit()
-            .map_err(|e| AppError::Other(e.to_string()))?;
+        tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
         Ok(())
     }
 
@@ -2311,8 +2306,11 @@ impl Database {
         let mut conditions: Vec<String> = Vec::new();
         let mut params: Vec<String> = Vec::new();
         if let Some(q) = query.filter(|s| !s.is_empty()) {
-            conditions.push("p.name LIKE ?".to_string());
-            params.push(format!("%{q}%"));
+            // Name or aliases JSON blob (R20): aliases stay a TEXT JSON array.
+            conditions.push("(p.name LIKE ? OR p.aliases LIKE ?)".to_string());
+            let like = format!("%{q}%");
+            params.push(like.clone());
+            params.push(like);
         }
         if let Some(c) = cup {
             conditions.push("p.cup_size = ?".to_string());
@@ -2516,8 +2514,7 @@ impl Database {
             "UPDATE collections SET updated_at = ?1 WHERE id = ?2",
             params![now, collection_id],
         )?;
-        tx.commit()
-            .map_err(|e| AppError::Other(e.to_string()))?;
+        tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
         Ok(())
     }
 
@@ -2916,7 +2913,9 @@ impl Database {
             let scene_count: i64 = row.get(1)?;
             Ok((name, scene_count))
         })?;
-        let q = query.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+        let q = query
+            .map(|s| s.trim().to_lowercase())
+            .filter(|s| !s.is_empty());
         let mut out = Vec::new();
         for row in rows {
             let (name, scene_count) = row?;
@@ -2971,8 +2970,19 @@ impl Database {
             .collect::<Result<Vec<_>, _>>()?;
         drop(stmt);
         let mut scenes = Vec::with_capacity(rows.len());
-        for (id, title, path, thumb, source_url, duration, channel, file_size, width, height, rating) in
-            rows
+        for (
+            id,
+            title,
+            path,
+            thumb,
+            source_url,
+            duration,
+            channel,
+            file_size,
+            width,
+            height,
+            rating,
+        ) in rows
         {
             let performers = self.scene_performers(&conn, &id)?;
             let tags = self.scene_tags(&conn, &id)?;
@@ -3060,6 +3070,42 @@ impl Database {
             |row| row.get(0),
         )?;
         Ok(count.max(0) as u32)
+    }
+
+    /// Set `studio_name` only when both studio_name and channel are empty (R20).
+    pub fn set_scene_studio_if_empty(&self, scene_id: &str, studio: &str) -> AppResult<bool> {
+        let studio = studio.trim();
+        if studio.is_empty() {
+            return Ok(false);
+        }
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let changed = conn.execute(
+            "UPDATE scenes SET studio_name = ?2
+             WHERE id = ?1
+               AND (studio_name IS NULL OR TRIM(studio_name) = '')
+               AND (channel IS NULL OR TRIM(channel) = '')",
+            params![scene_id, studio],
+        )?;
+        Ok(changed > 0)
+    }
+
+    /// Lightweight catalog for alias-aware suggestions (no scene_count / limit).
+    pub fn list_performer_alias_catalog(&self) -> AppResult<Vec<(String, Vec<String>)>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let mut stmt = conn.prepare("SELECT name, aliases FROM performers ORDER BY name")?;
+        let rows = stmt.query_map([], |row| {
+            let name: String = row.get(0)?;
+            let aliases_json: String = row.get(1)?;
+            let aliases: Vec<String> = serde_json::from_str(&aliases_json).unwrap_or_default();
+            Ok((name, aliases))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
     }
 
     /// Record a StashDB match on a scene (id + denormalized studio/date).
@@ -3211,9 +3257,8 @@ impl Database {
         };
 
         let scenes_reassigned: u32 = {
-            let mut stmt = conn.prepare(
-                "SELECT scene_id FROM scene_performers WHERE performer_id = ?1",
-            )?;
+            let mut stmt =
+                conn.prepare("SELECT scene_id FROM scene_performers WHERE performer_id = ?1")?;
             let scene_ids: Vec<String> = stmt
                 .query_map(params![source_id], |row| row.get(0))?
                 .collect::<Result<Vec<_>, _>>()?;
@@ -3601,8 +3646,7 @@ impl Database {
             if let Some(ref p) = path {
                 let video = std::path::Path::new(p);
                 let _ = std::fs::remove_file(video);
-                let storyboard =
-                    crate::library::thumbnail::storyboard_path_for_video(video);
+                let storyboard = crate::library::thumbnail::storyboard_path_for_video(video);
                 let _ = std::fs::remove_file(storyboard);
             }
             if let Some(ref t) = thumb {
@@ -3611,8 +3655,7 @@ impl Database {
                 // Also clear LQ + storyboard derived from the thumb sidecar.
                 let lq = crate::library::thumbnail::lq_path_for_thumb(thumb_path);
                 let _ = std::fs::remove_file(lq);
-                let storyboard =
-                    crate::library::thumbnail::storyboard_path_from_thumb(thumb_path);
+                let storyboard = crate::library::thumbnail::storyboard_path_from_thumb(thumb_path);
                 let _ = std::fs::remove_file(storyboard);
             }
         }
@@ -4368,18 +4411,15 @@ mod tests {
         let remove = vec!["BOB".to_string(), "missing".to_string()];
         let tags_remove = vec!["taga".to_string()];
         assert_eq!(
-            db.batch_update_scenes(
-                &[id.clone()],
-                None,
-                None,
-                Some(&remove),
-                Some(&tags_remove),
-            )
-            .unwrap(),
+            db.batch_update_scenes(&[id.clone()], None, None, Some(&remove), Some(&tags_remove),)
+                .unwrap(),
             1
         );
         let scene = db.get_scene(&id).unwrap();
-        assert!(!scene.performers.iter().any(|p| p.eq_ignore_ascii_case("bob")));
+        assert!(!scene
+            .performers
+            .iter()
+            .any(|p| p.eq_ignore_ascii_case("bob")));
         assert!(scene.performers.iter().any(|p| p == "Alice"));
         assert!(scene.performers.iter().any(|p| p == "Carol"));
         assert!(!scene.tags.iter().any(|t| t.eq_ignore_ascii_case("taga")));
@@ -4387,14 +4427,8 @@ mod tests {
 
         // Second remove is a no-op (idempotent).
         assert_eq!(
-            db.batch_update_scenes(
-                &[id.clone()],
-                None,
-                None,
-                Some(&remove),
-                Some(&tags_remove),
-            )
-            .unwrap(),
+            db.batch_update_scenes(&[id.clone()], None, None, Some(&remove), Some(&tags_remove),)
+                .unwrap(),
             1
         );
         let again = db.get_scene(&id).unwrap();

@@ -1864,12 +1864,19 @@ impl AppState {
     pub fn suggest_scene_tags(&self, scene_id: &str) -> AppResult<(Vec<String>, Vec<String>)> {
         let scene = self.db.get_scene(scene_id)?;
         let settings = self.db.get_settings().unwrap_or_default();
+        let catalog: Vec<crate::library::auto_tag::PerformerAliasEntry> = self
+            .db
+            .list_performer_alias_catalog()?
+            .into_iter()
+            .map(|(name, aliases)| crate::library::auto_tag::PerformerAliasEntry { name, aliases })
+            .collect();
         Ok(crate::library::auto_tag::suggest_from_title_and_path(
             &scene.title,
             scene.path.as_deref(),
             &settings.auto_tag_rules,
             &scene.tags,
             &scene.performers,
+            &catalog,
         ))
     }
 

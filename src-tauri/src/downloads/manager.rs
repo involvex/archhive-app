@@ -851,6 +851,23 @@ async fn run_job_with_plan(
                     }
                 }
 
+                // R20: resolve filename/yt-dlp performer tokens through aliases.
+                let alias_catalog: Vec<crate::library::auto_tag::PerformerAliasEntry> = db
+                    .list_performer_alias_catalog()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(
+                        |(name, aliases)| crate::library::auto_tag::PerformerAliasEntry {
+                            name,
+                            aliases,
+                        },
+                    )
+                    .collect();
+                let merged_performers = crate::library::auto_tag::resolve_performer_names(
+                    &alias_catalog,
+                    &merged_performers,
+                );
+
                 let scene_id = import_download(
                     &db,
                     file_title,
@@ -864,6 +881,24 @@ async fn run_job_with_plan(
                     enriched_duration,
                     enriched_channel.as_deref(),
                 )?;
+
+                // R20: fill studio_name from source domain when channel/studio empty.
+                if enriched_channel
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_none()
+                {
+                    let registry = crate::sites::registry::SiteRegistry::new();
+                    if let Some(studio) =
+                        crate::library::studio_from_url::studio_from_source_url(&job.url, &registry)
+                    {
+                        if let Err(e) = db.set_scene_studio_if_empty(&scene_id, &studio) {
+                            tracing::warn!("[studio-from-url] {scene_id}: {e}");
+                        }
+                    }
+                }
+
                 // R19: optional move/copy into naming-template path (before hashes/storyboard).
                 let process_path = if settings.auto_organize_enabled {
                     match crate::library::organize::organize_scene_files(
@@ -875,31 +910,21 @@ async fn run_job_with_plan(
                     ) {
                         Ok(r) => {
                             if r.moved {
-                                tracing::info!(
-                                    "[auto-organize] {} → {}",
-                                    output_path,
-                                    r.path
-                                );
+                                tracing::info!("[auto-organize] {} → {}", output_path, r.path);
                             }
                             PathBuf::from(r.path)
                         }
                         Err(e) => {
-                            tracing::warn!(
-                                "[auto-organize] skipped for {scene_id}: {e}"
-                            );
+                            tracing::warn!("[auto-organize] skipped for {scene_id}: {e}");
                             PathBuf::from(output_path)
                         }
                     }
                 } else {
                     PathBuf::from(output_path)
                 };
-                let _ = LibraryScanner::post_process_file(
-                    &db,
-                    app.clone(),
-                    &scene_id,
-                    &process_path,
-                )
-                .await;
+                let _ =
+                    LibraryScanner::post_process_file(&db, app.clone(), &scene_id, &process_path)
+                        .await;
             }
         }
         Err(e) => {
