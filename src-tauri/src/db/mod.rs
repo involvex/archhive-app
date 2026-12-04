@@ -998,31 +998,39 @@ impl Database {
 
     /// Non-vaulted scenes whose `{stem}.storyboard.jpg` sidecar is missing (R15 backfill).
     pub fn list_scenes_missing_storyboards(&self) -> AppResult<Vec<(String, String)>> {
-        let conn = self
-            .conn
-            .lock()
-            .map_err(|e| AppError::Other(e.to_string()))?;
-        let mut stmt = conn.prepare(
-            "SELECT id, path FROM scenes
-             WHERE path IS NOT NULL AND path != ''
-             AND COALESCE(is_vaulted, 0) = 0",
-        )?;
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        let mut out = Vec::new();
-        for row in rows {
-            let (id, path): (String, String) = row?;
+        // Collect rows under the DB lock, then stat files outside it so a large
+        // library doesn't stall UI queries on filesystem I/O.
+        let candidates: Vec<(String, String)> = {
+            let conn = self
+                .conn
+                .lock()
+                .map_err(|e| AppError::Other(e.to_string()))?;
+            let mut stmt = conn.prepare(
+                "SELECT id, path FROM scenes
+                 WHERE path IS NOT NULL AND path != ''
+                 AND COALESCE(is_vaulted, 0) = 0",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            out
+        };
+        let mut missing = Vec::new();
+        for (id, path) in candidates {
             let video = std::path::Path::new(&path);
             if !video.is_file() {
                 continue;
             }
             let storyboard = crate::library::thumbnail::storyboard_path_for_video(video);
             if !storyboard.is_file() {
-                out.push((id, path));
+                missing.push((id, path));
             }
         }
-        Ok(out)
+        Ok(missing)
     }
 
     /// Scenes with a video path but no duration set.

@@ -143,14 +143,15 @@ impl FfmpegProcessor {
         let duration = self.probe_duration(video_path).await.ok_or_else(|| {
             crate::error::AppError::Other("storyboard skipped: duration probe failed".into())
         })?;
-        // Spread frames across the timeline; cap fps so sub-second clips don't
-        // ask ffmpeg for dozens of samples in a few hundred ms.
+        // Spread `n` frames across the full timeline. Cap only the *upper*
+        // bound so sub-second clips don't request dozens of samples; never
+        // floor fps — that would truncate long videos to the opening minutes.
         if duration <= 0.05 {
             return Err(crate::error::AppError::Other(
                 "storyboard skipped: clip too short".into(),
             ));
         }
-        let fps = ((n as f64) / duration).clamp(0.1, 24.0);
+        let fps = ((n as f64) / duration).min(24.0);
         let vf = format!(
             "fps={fps:.6},scale=160:90:force_original_aspect_ratio=decrease,pad=160:90:(ow-iw)/2:(oh-ih)/2,setsar=1,tile={cols}x{rows}"
         );
