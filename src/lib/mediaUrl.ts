@@ -26,6 +26,54 @@ function tokenAmp(token: string | undefined): string {
   return token ? `&token=${encodeURIComponent(token)}` : "";
 }
 
+/** Client-side metered detection (mirrors useNetworkMonitor heuristics). */
+function isClientMetered(): boolean {
+  if (typeof navigator === "undefined" || !navigator.onLine) return true;
+  const nav = navigator as Navigator & {
+    connection?: { type?: string; effectiveType?: string; saveData?: boolean };
+    mozConnection?: { type?: string; effectiveType?: string; saveData?: boolean };
+  };
+  const conn = nav.connection ?? nav.mozConnection;
+  if (!conn) {
+    // Desktop without Network Information API → treat as unmetered.
+    return false;
+  }
+  const rawType = (conn.type || conn.effectiveType || "unknown").toLowerCase();
+  const cellular =
+    rawType === "cellular" ||
+    rawType === "wimax" ||
+    rawType.startsWith("2g") ||
+    rawType.startsWith("3g") ||
+    rawType.startsWith("4g") ||
+    rawType.startsWith("5g") ||
+    rawType === "slow-2g";
+  return Boolean(conn.saveData) || cellular || rawType === "none" || rawType === "unknown";
+}
+
+/** True when library thumbs should prefer the data-saver `{stem}.lq.jpg` sidecar (R09). */
+export function wantsDataSaverThumbs(): boolean {
+  const { settings } = useSettingsStore.getState();
+  const mode = settings.data_saver ?? "off";
+  if (mode === "always") return true;
+  if (mode === "on_metered") return isClientMetered();
+  return false;
+}
+
+/** Query string for `/api/scenes/{id}/thumb` (token + optional `quality=low`). */
+function thumbApiQuery(token: string | undefined): string {
+  const parts: string[] = [];
+  if (token) parts.push(`token=${encodeURIComponent(token)}`);
+  if (wantsDataSaverThumbs()) parts.push("quality=low");
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
+/** Rewrite a local thumb path to the `.lq.jpg` sidecar when data-saver is active. */
+export function dataSaverLocalThumbPath(thumb: string): string {
+  if (!wantsDataSaverThumbs()) return thumb;
+  if (/\.lq\.jpe?g$/i.test(thumb)) return thumb;
+  return thumb.replace(/\.[^.\\/]+$/, ".lq.jpg");
+}
+
 function remoteMediaUrl(path: string, tokenQs: string): string | undefined {
   const { settings } = useSettingsStore.getState();
   const base = settings.remote_host?.replace(/\/$/, "");
@@ -67,7 +115,7 @@ export function sceneThumbUrl(scene: Scene): string | undefined {
   const { settings } = useSettingsStore.getState();
 
   if (shouldUseRemoteApi()) {
-    return remoteMediaUrl(`/api/scenes/${scene.id}/thumb`, tokenQuery(remoteAuthToken()));
+    return remoteMediaUrl(`/api/scenes/${scene.id}/thumb`, thumbApiQuery(remoteAuthToken()));
   }
 
   if (isVaultMediaPath(scene.thumb)) {
@@ -75,23 +123,23 @@ export function sceneThumbUrl(scene: Scene): string | undefined {
     // stale list that still holds the row.
     if (!vaultUnlocked) return undefined;
     if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
-      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${tokenQuery(lanAuthToken())}`;
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${thumbApiQuery(lanAuthToken())}`;
     }
-    return convertFileSrc(scene.thumb);
+    return convertFileSrc(dataSaverLocalThumbPath(scene.thumb));
   }
 
   if (getAppRuntime() === "desktop-tauri") {
     if (settings.lan_enabled) {
-      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${tokenQuery(lanAuthToken())}`;
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${thumbApiQuery(lanAuthToken())}`;
     }
-    return convertFileSrc(scene.thumb);
+    return convertFileSrc(dataSaverLocalThumbPath(scene.thumb));
   }
 
   if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
-    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${tokenQuery(lanAuthToken())}`;
+    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/thumb${thumbApiQuery(lanAuthToken())}`;
   }
 
-  return scene.thumb;
+  return dataSaverLocalThumbPath(scene.thumb);
 }
 
 /** Resolve playable media URL for a library scene (video/audio).
@@ -143,9 +191,9 @@ export function vaultThumbUrl(item: VaultScene): string | undefined {
   if (!vaultUnlocked) return undefined;
   const { settings } = useSettingsStore.getState();
   if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
-    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${item.id}/thumb${tokenQuery(lanAuthToken())}`;
+    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${item.id}/thumb${thumbApiQuery(lanAuthToken())}`;
   }
-  return convertFileSrc(item.thumb);
+  return convertFileSrc(dataSaverLocalThumbPath(item.thumb));
 }
 
 export function isVideoScene(scene: Scene): boolean {

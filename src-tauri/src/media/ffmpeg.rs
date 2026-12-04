@@ -62,7 +62,11 @@ impl FfmpegProcessor {
     /// 3. If the probe fails, fall back to `-ss 0` (first frame) so we never
     ///    skip a video entirely.
     /// 4. If the primary pass fails, retry with `-ss 0` as a last resort.
-    pub async fn extract_thumbnail(&self, video_path: &Path) -> AppResult<PathBuf> {
+    pub async fn extract_thumbnail(
+        &self,
+        video_path: &Path,
+        quality: crate::models::ThumbnailQuality,
+    ) -> AppResult<PathBuf> {
         let seek_pos = match self.probe_duration(video_path).await {
             Some(dur) if dur > 0.0 => {
                 let t = dur.min(30.0) * 0.1;
@@ -70,15 +74,18 @@ impl FfmpegProcessor {
             }
             _ => "0".to_string(),
         };
-        self.extract_thumbnail_at(video_path, &seek_pos).await
+        self.extract_thumbnail_at(video_path, &seek_pos, quality)
+            .await
     }
 
     /// Extract a JPEG thumbnail at an explicit seek position (seconds as `"12.34"`).
-    /// Writes `{stem}.jpg` next to the video. Retries at `0` if the seek fails.
+    /// Writes `{stem}.jpg` next to the video, plus `{stem}.lq.jpg` for data-saver (R09).
+    /// Retries at `0` if the seek fails.
     pub async fn extract_thumbnail_at(
         &self,
         video_path: &Path,
         seek_secs: &str,
+        quality: crate::models::ThumbnailQuality,
     ) -> AppResult<PathBuf> {
         let thumb_path = video_path.with_extension("jpg");
         let video_str = video_path.to_string_lossy().to_string();
@@ -101,13 +108,18 @@ impl FfmpegProcessor {
             thumb_path.to_string_lossy().to_string(),
         ];
 
-        if self.runner.spawn_ffmpeg(&args, |_| {}).await.is_ok() {
-            return Ok(thumb_path);
-        }
+        let ok = if self.runner.spawn_ffmpeg(&args, |_| {}).await.is_ok() {
+            true
+        } else {
+            // Retry with first frame if seek position was invalid.
+            args[2] = "0".to_string();
+            self.runner.spawn_ffmpeg(&args, |_| {}).await?;
+            true
+        };
 
-        // Retry with first frame if seek position was invalid.
-        args[2] = "0".to_string();
-        self.runner.spawn_ffmpeg(&args, |_| {}).await?;
+        if ok {
+            let _ = crate::library::thumbnail::write_quality_variant(&thumb_path, quality);
+        }
         Ok(thumb_path)
     }
 

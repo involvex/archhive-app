@@ -428,6 +428,29 @@ pub enum ThumbnailQuality {
     High,
 }
 
+impl ThumbnailQuality {
+    /// Max edge (px) for the data-saver `{stem}.lq.jpg` sidecar (R09).
+    pub fn lq_max_edge(self) -> u32 {
+        match self {
+            Self::Low => 240,
+            Self::Medium => 480,
+            Self::High => 720,
+            // Still emit a milder data-saver copy when "original" is selected.
+            Self::Original => 960,
+        }
+    }
+
+    /// JPEG quality (1–100) for the data-saver `{stem}.lq.jpg` sidecar (R09).
+    pub fn lq_jpeg_quality(self) -> u8 {
+        match self {
+            Self::Low => 40,
+            Self::Medium => 60,
+            Self::High => 75,
+            Self::Original => 80,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum DownloadQuality {

@@ -55,9 +55,8 @@ impl AppState {
     ) -> AppResult<Self> {
         let vault = Arc::new(CookieVault::new(data_dir.clone(), db.connection())?);
         #[cfg(target_os = "android")]
-        let media_vault = Arc::new(
-            crate::secure_vault::MediaVault::new(&data_dir)?.with_app_handle(app.clone()),
-        );
+        let media_vault =
+            Arc::new(crate::secure_vault::MediaVault::new(&data_dir)?.with_app_handle(app.clone()));
         #[cfg(not(target_os = "android"))]
         let media_vault = Arc::new(crate::secure_vault::MediaVault::new(&data_dir)?);
         let sites = Arc::new(SiteRegistry::new());
@@ -161,9 +160,7 @@ impl AppState {
             let pin = pin
                 .map(str::trim)
                 .filter(|p| !p.is_empty())
-                .ok_or_else(|| {
-                    crate::error::AppError::Forbidden("Vault PIN required.".into())
-                })?;
+                .ok_or_else(|| crate::error::AppError::Forbidden("Vault PIN required.".into()))?;
             if !verify_vault_pin(pin, hash) {
                 return Err(crate::error::AppError::Forbidden(
                     "Incorrect vault PIN.".into(),
@@ -261,10 +258,7 @@ impl AppState {
         leftover.dedup();
         let pending = vaulted.pending_delete_consent || delete_status.pending_user_consent;
         let warning = if pending {
-            Some(
-                "Approve the system delete prompt so the original leaves the gallery."
-                    .to_string(),
-            )
+            Some("Approve the system delete prompt so the original leaves the gallery.".to_string())
         } else if !leftover.is_empty() {
             Some(
                 "Original file may still appear in the gallery — approve delete if prompted, or remove it manually."
@@ -335,10 +329,7 @@ impl AppState {
         leftover_paths.dedup();
         let pending = pending_delete_consent || delete_status.pending_user_consent;
         let warning = if pending {
-            Some(
-                "Approve the system delete prompt so originals leave the gallery."
-                    .to_string(),
-            )
+            Some("Approve the system delete prompt so originals leave the gallery.".to_string())
         } else if !leftover_paths.is_empty() {
             Some(
                 "Some originals may still appear in the gallery — approve delete if prompted."
@@ -359,11 +350,9 @@ impl AppState {
         self.media_vault.assert_unlocked()?;
         let scene = self.db.get_scene(scene_id)?;
         let library_root = self.cached_library_root()?;
-        let restored = self.media_vault.restore_scene(
-            &self.db,
-            &scene,
-            &library_root.to_string_lossy(),
-        )?;
+        let restored =
+            self.media_vault
+                .restore_scene(&self.db, &scene, &library_root.to_string_lossy())?;
         // The file is back on the shared volume - index video and thumb again.
         let mut to_scan = Vec::new();
         if let Some(ref path) = restored.path {
@@ -754,9 +743,10 @@ impl AppState {
                         expanded += 1;
                         for (_, _, video_url, _) in entries {
                             if (is_likely_video_url(&video_url) || import_all)
-                                && self.queue_download(&video_url, None, None).await.is_ok() {
-                                    queued += 1;
-                                }
+                                && self.queue_download(&video_url, None, None).await.is_ok()
+                            {
+                                queued += 1;
+                            }
                         }
                     }
                     Err(e) => {
@@ -1258,10 +1248,9 @@ impl AppState {
         }
         let mut next = settings.clone();
         next.download_max_concurrent = next.download_max_concurrent.clamp(1, 4);
-        next.download_rate_limit = crate::downloads::rate_limit::normalize_rate_limit(
-            next.download_rate_limit.as_deref(),
-        )
-        .map_err(crate::error::AppError::InvalidInput)?;
+        next.download_rate_limit =
+            crate::downloads::rate_limit::normalize_rate_limit(next.download_rate_limit.as_deref())
+                .map_err(crate::error::AppError::InvalidInput)?;
         next.watch_folder_extensions =
             crate::library::watch::normalize_extensions(&next.watch_folder_extensions);
         if next.watch_folder_enabled {
@@ -1359,23 +1348,14 @@ impl AppState {
             let last_message = self.watch_folder_last_message.clone();
             let library_root = lib.clone();
             let handle = crate::library::watch::start_watcher(watch_root.clone(), move |path| {
-                Self::handle_watch_path_inner(
-                    &db,
-                    &app,
-                    &last_message,
-                    library_root.clone(),
-                    path,
-                );
+                Self::handle_watch_path_inner(&db, &app, &last_message, library_root.clone(), path);
             });
             match handle {
                 Ok(h) => {
                     *self.watch_folder_last_message.lock() =
                         Some(format!("Watching {}", watch_root.to_string_lossy()));
                     *self.watch_folder.lock() = Some(h);
-                    tracing::info!(
-                        "[watch-folder] watching {}",
-                        watch_root.to_string_lossy()
-                    );
+                    tracing::info!("[watch-folder] watching {}", watch_root.to_string_lossy());
                 }
                 Err(e) => {
                     *self.watch_folder_last_message.lock() = Some(format!("Watch failed: {e}"));
@@ -1449,16 +1429,10 @@ impl AppState {
                 }
             }
             crate::library::watch::ImportAttempt::Skipped(reason) => {
-                tracing::debug!(
-                    "[watch-folder] skip {}: {reason}",
-                    path.to_string_lossy()
-                );
+                tracing::debug!("[watch-folder] skip {}: {reason}", path.to_string_lossy());
             }
             crate::library::watch::ImportAttempt::Failed(err) => {
-                tracing::debug!(
-                    "[watch-folder] defer {}: {err}",
-                    path.to_string_lossy()
-                );
+                tracing::debug!("[watch-folder] defer {}: {err}", path.to_string_lossy());
             }
         }
     }
@@ -1500,14 +1474,19 @@ impl AppState {
             let canonical = Self::validate_library_path(remap, &self.data_dir)?;
             opts.library_path_remap = Some(canonical);
         }
-        let result =
-            crate::library::backup::restore_library_backup(&self.db, std::path::Path::new(zip_path), &opts)?;
+        let result = crate::library::backup::restore_library_backup(
+            &self.db,
+            std::path::Path::new(zip_path),
+            &opts,
+        )?;
         self.invalidate_library_cache();
         Ok(result)
     }
 
     pub fn export_library_metadata(&self) -> AppResult<crate::models::LibraryMetadataExport> {
-        let scenes = self.db.list_scenes(None, crate::models::SceneSort::Newest, None, None)?;
+        let scenes = self
+            .db
+            .list_scenes(None, crate::models::SceneSort::Newest, None, None)?;
         let performers = self.db.list_performers(None, None, None)?;
         let tags = self.db.list_tags()?;
         Ok(crate::models::LibraryMetadataExport {
@@ -1760,10 +1739,7 @@ impl AppState {
         Ok(crate::models::BatchUpdateScenesResult { updated })
     }
 
-    pub fn suggest_scene_tags(
-        &self,
-        scene_id: &str,
-    ) -> AppResult<(Vec<String>, Vec<String>)> {
+    pub fn suggest_scene_tags(&self, scene_id: &str) -> AppResult<(Vec<String>, Vec<String>)> {
         let scene = self.db.get_scene(scene_id)?;
         let settings = self.db.get_settings().unwrap_or_default();
         Ok(crate::library::auto_tag::suggest_from_title_and_path(
@@ -2265,7 +2241,12 @@ impl AppState {
             .as_deref()
             .is_none_or(|t| t.is_empty() || !std::path::Path::new(t).is_file())
         {
-            if let Ok(thumb) = ffmpeg.extract_thumbnail(path).await {
+            let quality = self
+                .db
+                .get_settings()
+                .map(|s| s.thumb_quality)
+                .unwrap_or_default();
+            if let Ok(thumb) = ffmpeg.extract_thumbnail(path, quality).await {
                 let thumb_str = thumb.to_string_lossy().to_string();
                 let _ = self.db.set_scene_thumb(scene_id, &thumb_str);
             }
@@ -2292,8 +2273,13 @@ impl AppState {
             )));
         }
         let seek = format!("{:.2}", position_secs.max(0.0));
+        let quality = self
+            .db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
         let ffmpeg = crate::media::FfmpegProcessor::new(self.site_ctx.app().clone());
-        let thumb = ffmpeg.extract_thumbnail_at(path, &seek).await?;
+        let thumb = ffmpeg.extract_thumbnail_at(path, &seek, quality).await?;
         let thumb_str = thumb.to_string_lossy().to_string();
         self.db.set_scene_thumb(scene_id, &thumb_str)?;
         self.db.get_scene(scene_id)
@@ -2508,10 +2494,7 @@ impl AppState {
             m3u.push('\n');
         }
 
-        let filename = format!(
-            "{}.m3u",
-            collection.name.replace(['/', '\\'], "_")
-        );
+        let filename = format!("{}.m3u", collection.name.replace(['/', '\\'], "_"));
 
         Ok(crate::models::ExportCollectionResult {
             content: m3u,

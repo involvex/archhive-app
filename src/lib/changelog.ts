@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Data-saver thumbnails: import/probe writes a `{stem}.lq.jpg` sidecar sized by Thumb quality; when Data saver is on, the library grid requests `?quality=low` (falls back to the original)",
+      },
+      {
+        type: "added",
         text: "Player Select frame scrubber — pause, scrub to any position, and save that frame as the scene thumbnail sidecar",
       },
       {
