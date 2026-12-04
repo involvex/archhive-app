@@ -8,17 +8,18 @@
 
 ## Now
 
-- [ ] R13 Player "select frame" scrubber UI
+- [ ] R09 Data-saver-aware thumbnails (Wave 1)
+- [ ] R14 GET `/api/scenes` query-param aliases
 
 ## Later
 
-- [ ] R09 Data-saver-aware thumbnails (Wave 1)
 - [ ] R14–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R13 Player "select frame" scrubber UI — dedicated scrubber writes `{stem}.jpg`
 - [x] R12 Offline outbox for Remote LAN — localStorage queue + flush on reconnect
 - [x] R11 App Lock / Private Mode — PIN gate + blur
 - [x] R08 Auto-suggest landscape on rotate + 44px player targets
@@ -50,21 +51,21 @@ Effort is a rough guide: **S** (< 1 day), **M** (1–3 days), **L** (> 3 days / 
 
 No DB migration, no native code, no new dependency. Each of these can ship independently.
 
-| ID  | Item                                    | Source  | Effort | Evidence (why doable)                                           | Done when                                                 |
-| --- | --------------------------------------- | ------- | ------ | --------------------------------------------------------------- | --------------------------------------------------------- |
-| R01 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R02 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R03 | _(shipped — see appendix)_              |         |        |                                                                 |                                                           |
-| R04 | _(shipped — see appendix)_              |         |        |                                                                 |                                                           |
-| R05 | _(shipped — see appendix)_              |         |        |                                                                 |                                                           |
-| R06 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R07 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R08 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R09 | _(moved to Wave 1 — see note below)_    |         |        |                                                                 |                                                           |
-| R10 | _(already shipped — moved to appendix)_ |         |        |                                                                 |                                                           |
-| R11 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R12 | _(shipped — see Done)_                  |         |        |                                                                 |                                                           |
-| R13 | Player "select frame" scrubber UI       | #16/#31 | M      | `setSceneThumbFromFrame` + "Use this frame" button already work | Scrubber picks an arbitrary frame and writes `{stem}.jpg` |
+| ID  | Item                                    | Source | Effort | Evidence (why doable) | Done when |
+| --- | --------------------------------------- | ------ | ------ | --------------------- | --------- |
+| R01 | _(shipped — see Done)_                  |        |        |                       |           |
+| R02 | _(shipped — see Done)_                  |        |        |                       |           |
+| R03 | _(shipped — see appendix)_              |        |        |                       |           |
+| R04 | _(shipped — see appendix)_              |        |        |                       |           |
+| R05 | _(shipped — see appendix)_              |        |        |                       |           |
+| R06 | _(shipped — see Done)_                  |        |        |                       |           |
+| R07 | _(shipped — see Done)_                  |        |        |                       |           |
+| R08 | _(shipped — see Done)_                  |        |        |                       |           |
+| R09 | _(moved to Wave 1 — see note below)_    |        |        |                       |           |
+| R10 | _(already shipped — moved to appendix)_ |        |        |                       |           |
+| R11 | _(shipped — see Done)_                  |        |        |                       |           |
+| R12 | _(shipped — see Done)_                  |        |        |                       |           |
+| R13 | _(shipped — see Done)_                  |        |        |                       |           |
 
 ---
 
@@ -131,7 +132,7 @@ Recorded here so planning stops re-litigating them. Evidence lives in code and t
 - PiP, gestures, wake-lock, fullscreen (#44 core), duplicate count badge (#23 partial)
 - Pagination base + thumb quality (#25 base, #49 Phase 1)
 - Wi-Fi-only / battery-aware downloads (#45), LAN history + QR pairing (#46, Q35/Q36)
-- **Shipped from this roadmap (v0.9.4 dev):** R01 backup manifest `022`, R02 naming-template presets + token chips (`NamingTemplateEditor.tsx`), R03 bulk suggest-and-apply tags (`SceneBulkEditBar.tsx` + test), R04 re-queue failed URLs (`downloads/index.tsx`), R05 copy/Open HLS stream URL (`live/$site/$slug.tsx`), R06 saved-search JSON export/import (`savedSearchBackup.ts` + Diagnostics Backup card), R12 offline outbox for Remote LAN (`offlineOutbox.ts` + ConnectionStatusChip badge + flush on reconnect)
+- **Shipped from this roadmap (v0.9.4 dev):** R01 backup manifest `022`, R02 naming-template presets + token chips (`NamingTemplateEditor.tsx`), R03 bulk suggest-and-apply tags (`SceneBulkEditBar.tsx` + test), R04 re-queue failed URLs (`downloads/index.tsx`), R05 copy/Open HLS stream URL (`live/$site/$slug.tsx`), R06 saved-search JSON export/import (`savedSearchBackup.ts` + Diagnostics Backup card), R12 offline outbox for Remote LAN (`offlineOutbox.ts` + ConnectionStatusChip badge + flush on reconnect), R13 player select-frame scrubber (`FrameThumbScrubber.tsx`)
 
 ---
 
