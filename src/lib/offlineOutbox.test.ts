@@ -145,4 +145,24 @@ describe("offlineOutbox (R12)", () => {
     await a;
     expect(queueDownload).toHaveBeenCalledTimes(1);
   });
+
+  it("preserves URLs appended while a flush is in flight", async () => {
+    appendOfflineOutbox({ url: "https://flush.example/a" });
+    let resolveList!: (jobs: DownloadJob[]) => void;
+    const listDownloads = () =>
+      new Promise<DownloadJob[]>((resolve) => {
+        resolveList = resolve;
+      });
+    const queueDownload = vi.fn(async (url: string) => job({ id: "1", url }));
+
+    const flushPromise = flushOfflineOutbox({ listDownloads, queueDownload });
+
+    // Mid-flush append (while awaiting listDownloads) must survive final persist.
+    appendOfflineOutbox({ url: "https://flush.example/new" });
+    resolveList([]);
+    await flushPromise;
+
+    expect(countPendingOfflineOutbox()).toBe(1);
+    expect(loadOfflineOutbox().map((i) => i.url)).toEqual(["https://flush.example/new"]);
+  });
 });

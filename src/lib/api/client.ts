@@ -130,6 +130,18 @@ function remoteHeaders(includeToken = true): HeadersInit {
   return headers;
 }
 
+/** True when Remote LAN failed because the host was unreachable (not HTTP 4xx/5xx). */
+export function isRemoteHostUnreachable(e: unknown): boolean {
+  if (!(e instanceof Error)) return false;
+  const cause = e.cause;
+  if (cause instanceof TypeError) return true;
+  if (cause instanceof DOMException && cause.name === "AbortError") return true;
+  // remoteFetch message shapes when cause is preserved across rethrows
+  return (
+    /timed out\. Check PC IP/i.test(e.message) || /^Cannot reach .+\. Check PC IP/i.test(e.message)
+  );
+}
+
 async function remoteFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const base = getRemoteBase();
   if (!base) {
@@ -363,9 +375,9 @@ export const api = {
       vibrateTick(10);
       return job;
     } catch (e) {
-      // R12: when Remote LAN is selected and the host is unreachable, park the
-      // URL in the local outbox so reconnect can flush it.
-      if (!opts?.bypassOutbox && shouldUseRemoteApi()) {
+      // R12: park only when the Remote LAN host is unreachable (timeout /
+      // network), not on HTTP 4xx/5xx from a reachable host.
+      if (!opts?.bypassOutbox && shouldUseRemoteApi() && isRemoteHostUnreachable(e)) {
         const stored = appendOfflineOutbox({ url, adapter });
         if (stored) {
           throw new OfflineQueuedError(url, countPendingOfflineOutbox());
@@ -375,12 +387,12 @@ export const api = {
     }
   },
 
-  async queueDownloads(urls: string[]): Promise<DownloadJob[]> {
+  async queueDownloads(urls: string[]): Promise<{ jobs: DownloadJob[]; offlineQueued: number }> {
     if (isDesktopTauri() && !shouldUseRemoteApi()) {
       const jobs = await invoke<DownloadJob[]>("queue_downloads", { urls });
       // Single vibrate per batch call (not per URL).
       vibrateTick(10);
-      return jobs;
+      return { jobs, offlineQueued: 0 };
     }
     const jobs: DownloadJob[] = [];
     let offlineQueued = 0;
@@ -397,7 +409,7 @@ export const api = {
     }
     // Vibrate once for the whole batch (non-desktop path), including offline park.
     if (jobs.length > 0 || offlineQueued > 0) vibrateTick(10);
-    return jobs;
+    return { jobs, offlineQueued };
   },
 
   async listDownloads(): Promise<DownloadJob[]> {

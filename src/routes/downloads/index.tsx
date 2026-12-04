@@ -244,8 +244,7 @@ function DownloadsPage() {
       }
       void api
         .queueDownloads(urls)
-        .then((queued) => {
-          const parked = urls.length - queued.length;
+        .then(({ jobs: queued, offlineQueued: parked }) => {
           if (queued.length > 0 && parked > 0) {
             toast.success(
               `Queued ${queued.length} · ${parked} parked offline until LAN reconnects`,

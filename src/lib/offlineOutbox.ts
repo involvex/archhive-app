@@ -254,7 +254,8 @@ export function flushOfflineOutbox(deps: {
     );
 
     const receipts: FlushReceipt[] = [];
-    const remaining = loadOfflineOutbox().filter((i) => i.status !== "sending");
+    const flushedIds = new Set(items.map((i) => i.id));
+    const failed: OfflineOutboxItem[] = [];
 
     for (const item of items) {
       if (activeUrls.has(urlKey(item.url))) {
@@ -279,11 +280,22 @@ export function flushOfflineOutbox(deps: {
           kind: "failed",
           message: e instanceof Error ? e.message : "Queue failed",
         });
-        remaining.push({ ...item, status: "pending" });
+        failed.push({ ...item, status: "pending" });
       }
     }
 
-    persist(remaining.sort((a, b) => a.createdAt - b.createdAt).slice(0, OFFLINE_OUTBOX_MAX));
+    // Re-read storage so URLs appended during this flush are not overwritten.
+    const latest = loadOfflineOutbox();
+    const preserved = latest.filter((i) => !flushedIds.has(i.id));
+    const failedUrls = new Set(failed.map((i) => urlKey(i.url)));
+    const preservedWithoutFailedDup = preserved.filter(
+      (i) => !(i.status === "pending" && failedUrls.has(urlKey(i.url))),
+    );
+    persist(
+      [...preservedWithoutFailedDup, ...failed]
+        .sort((a, b) => a.createdAt - b.createdAt)
+        .slice(0, OFFLINE_OUTBOX_MAX),
+    );
     setLastFlushReceipts(receipts);
     return receipts;
   })().finally(() => {
