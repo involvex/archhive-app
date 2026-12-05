@@ -470,6 +470,7 @@ bun run test
 - `build:apk` uses `--target aarch64` with a typecheck prebuild; `build:apk:fast` skips lint/format and only runs `tsc && vite build` before the APK build
 - Explore tab (`/explore`) uses the CamGirlFinder API (name/face/random/similar); custom URL browse route is `/browse/by-url`
 - Desktop system tray (`src-tauri/src/desktop/tray.rs`): close-to-tray and minimize-to-tray default on, global show/hide hotkey default **Ctrl+Shift+A**, tray menu opens Settings; configure in Settings → **Desktop**
+- In-app shortcuts (`src/lib/shortcuts/`): localStorage prefs enable/disable + rebind; Settings → Desktop map; Ctrl+K palette fuzzy-jumps to scenes/performers/tags (client-side, scenes capped at 200)
 - Windows Android helpers: `bun run android:dev` / `tauri:android:dev` (AVD + `TAURI_DEV_HOST` LAN IP + `CARGO_TARGET_DIR=*-android`); `bun run android:dev:lan` when a :8787 host is needed; `bun run android:regen` after identifier/icon changes or when `src-tauri/gen/android` is missing
 - Frontend plugins: Bun + TypeScript only, clone into `plugins/`, run `bun run plugins:generate` after changes (`predev`/`prebuild` run it automatically); scrape/download backends still need Rust site adapters
 - Ship cadence: `ROADMAP.md` (`## Now` / `## Later` / `## Done`) drives `/ship-roadmap`; release cuts use `bun run version:bump <version>`

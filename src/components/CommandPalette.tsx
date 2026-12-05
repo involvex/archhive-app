@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { getAllShortcuts, type Shortcut } from "@/lib/shortcuts/registry";
+import { fuzzyFilter } from "@/lib/shortcuts/fuzzy";
 import { ShortcutBadge } from "@/components/ui/shortcut-badge";
 import { api } from "@/lib/api/client";
+import type { Performer, Scene, Tag } from "@/lib/types";
 import {
   Search,
   Home,
@@ -13,6 +15,9 @@ import {
   Copy,
   Settings,
   Folder,
+  User,
+  Tag as TagIcon,
+  Clapperboard,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -23,6 +28,8 @@ interface PaletteItem {
   shortcut?: string;
   action: () => void;
 }
+
+type ListEntry = PaletteItem | Shortcut;
 
 const NAV_LINKS = [
   {
@@ -76,15 +83,23 @@ const NAV_LINKS = [
   },
 ];
 
+function isShortcut(item: ListEntry): item is Shortcut {
+  return "keys" in item && typeof (item as Shortcut).keys === "string";
+}
+
 export function CommandPalette() {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [scenes, setScenes] = useState<Scene[]>([]);
+  const [performers, setPerformers] = useState<Performer[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [libraryReady, setLibraryReady] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
 
-  const shortcuts = useMemo(() => getAllShortcuts(), []);
+  const shortcuts = useMemo(() => (open ? getAllShortcuts() : []), [open]);
 
   const navItems: PaletteItem[] = useMemo(
     () =>
@@ -128,21 +143,105 @@ export function CommandPalette() {
     [navigate],
   );
 
-  const allItems = useMemo(() => [...navItems, ...actionItems], [navItems, actionItems]);
-
-  const filtered = useMemo(() => {
-    const q = query.toLowerCase().trim();
-    if (!q) {
-      return [...shortcuts, ...allItems];
-    }
-    return allItems.filter(
-      (item) => item.label.toLowerCase().includes(q) || item.category.toLowerCase().includes(q),
-    );
-  }, [shortcuts, allItems, query]);
+  const commandItems = useMemo(() => [...navItems, ...actionItems], [navItems, actionItems]);
 
   useEffect(() => {
     if (!open) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    let cancelled = false;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset cache flag when palette opens
+    setLibraryReady(false);
+    void (async () => {
+      try {
+        const [s, p, t] = await Promise.all([
+          api.listScenes(undefined, "name", 200),
+          api.listPerformers(),
+          api.listTags(),
+        ]);
+        if (cancelled) return;
+        setScenes(s);
+        setPerformers(p);
+        setTags(t);
+        setLibraryReady(true);
+      } catch {
+        if (!cancelled) {
+          setScenes([]);
+          setPerformers([]);
+          setTags([]);
+          setLibraryReady(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
+  const libraryItems: PaletteItem[] = useMemo(() => {
+    const q = query.trim();
+    if (!q || !libraryReady) return [];
+
+    const sceneHits = fuzzyFilter(scenes, q, (s) => s.title, 6).map((s) => ({
+      id: `scene-${s.id}`,
+      label: s.title,
+      category: "Scenes",
+      icon: <Clapperboard className="h-4 w-4" />,
+      action: () => {
+        setOpen(false);
+        setTimeout(() => navigate({ to: "/library/scenes", search: { q: s.title } }), 10);
+      },
+    }));
+
+    const performerHits = fuzzyFilter(
+      performers,
+      q,
+      (p) => [p.name, ...(p.aliases ?? [])].join(" "),
+      4,
+    ).map((p) => ({
+      id: `performer-${p.id}`,
+      label: p.name,
+      category: "Performers",
+      icon: <User className="h-4 w-4" />,
+      action: () => {
+        setOpen(false);
+        setTimeout(
+          () =>
+            navigate({
+              to: "/library/performers/$performerId",
+              params: { performerId: p.id },
+            }),
+          10,
+        );
+      },
+    }));
+
+    const tagHits = fuzzyFilter(tags, q, (t) => t.name, 4).map((t) => ({
+      id: `tag-${t.id}`,
+      label: t.name,
+      category: "Tags",
+      icon: <TagIcon className="h-4 w-4" />,
+      action: () => {
+        setOpen(false);
+        setTimeout(() => navigate({ to: "/library/tags/$tagId", params: { tagId: t.id } }), 10);
+      },
+    }));
+
+    return [...sceneHits, ...performerHits, ...tagHits];
+  }, [query, libraryReady, scenes, performers, tags, navigate]);
+
+  const filtered: ListEntry[] = useMemo(() => {
+    const q = query.toLowerCase().trim();
+    if (!q) {
+      // Empty query: unique command list (shortcuts already cover nav/actions).
+      return shortcuts;
+    }
+    const cmdHits = fuzzyFilter(commandItems, q, (item) => `${item.label} ${item.category}`, 12);
+    const shortcutHits = fuzzyFilter(shortcuts, q, (s) => `${s.label} ${s.category}`, 8);
+    return [...libraryItems, ...cmdHits, ...shortcutHits];
+  }, [shortcuts, commandItems, libraryItems, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset selection when palette opens
     setSelectedIdx(0);
     setQuery("");
     setTimeout(() => inputRef.current?.focus(), 50);
@@ -173,16 +272,16 @@ export function CommandPalette() {
     }
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(i + 1, filtered.length - 1));
+      setSelectedIdx((i) => Math.min(i + 1, Math.max(filtered.length - 1, 0)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter" && filtered[selectedIdx]) {
       const item = filtered[selectedIdx];
-      if ("keys" in item) {
-        executeShortcut(item as Shortcut);
+      if (isShortcut(item)) {
+        executeShortcut(item);
       } else {
-        execute(item as PaletteItem);
+        execute(item);
       }
     }
   }
@@ -209,26 +308,26 @@ export function CommandPalette() {
               setSelectedIdx(0);
             }}
             onKeyDown={handleKeyDown}
-            placeholder="Type a command, search, or route..."
+            placeholder="Jump to scene, performer, tag, or command…"
             className="flex-1 bg-transparent py-3 px-2 text-sm outline-none placeholder:text-[var(--color-muted-foreground)]"
           />
         </div>
         <div ref={listRef} className="max-h-72 overflow-y-auto p-1">
           {filtered.length === 0 && (
             <p className="py-6 text-center text-sm text-[var(--color-muted-foreground)]">
-              No commands found
+              {query.trim() && !libraryReady ? "Searching library…" : "No matches"}
             </p>
           )}
           {filtered.map((item, i) => {
-            const isShortcut = "keys" in item;
-            const icon = (item as PaletteItem).icon;
+            const shortcut = isShortcut(item);
+            const icon = shortcut ? undefined : item.icon;
+            const category = shortcut ? item.category : item.category;
+            const label = shortcut ? item.label : item.label;
             return (
               <button
                 key={item.id}
                 type="button"
-                onClick={() =>
-                  isShortcut ? executeShortcut(item as Shortcut) : execute(item as PaletteItem)
-                }
+                onClick={() => (shortcut ? executeShortcut(item) : execute(item))}
                 onMouseEnter={() => setSelectedIdx(i)}
                 className={`flex w-full items-center justify-between rounded-md px-3 py-2 text-sm transition-colors ${
                   i === selectedIdx
@@ -236,14 +335,14 @@ export function CommandPalette() {
                     : "text-[var(--color-foreground)]"
                 }`}
               >
-                <span className="flex items-center gap-2">
+                <span className="flex min-w-0 items-center gap-2">
                   {icon}
-                  <span className="text-xs text-[var(--color-muted-foreground)]">
-                    {(item as PaletteItem).category}
+                  <span className="shrink-0 text-xs text-[var(--color-muted-foreground)]">
+                    {category}
                   </span>
-                  {(item as PaletteItem).label}
+                  <span className="truncate">{label}</span>
                 </span>
-                {isShortcut && <ShortcutBadge keys={(item as Shortcut).keys} />}
+                {shortcut && <ShortcutBadge keys={item.keys} />}
               </button>
             );
           })}
