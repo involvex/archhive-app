@@ -25,10 +25,10 @@ Replace `<lan-ip>` with the host machine's Wi-Fi address (e.g. `192.168.178.69`)
 
 When **Require authentication** is on, every `/api/*` route (except `/api/health`) needs a bearer token (`Authorization: Bearer …` or `?token=`).
 
-| Scope | Who | Can |
-| ----- | --- | --- |
-| **admin** (primary host token + labeled admin tokens) | Mobile Remote LAN, full web UI | All API routes |
-| **read** (labeled tokens in Settings → LAN) | Players / kiosks / third-party clients | `GET`/`HEAD` browse, library lists, and media/stream only |
+| Scope                                                 | Who                                    | Can                                                       |
+| ----------------------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
+| **admin** (primary host token + labeled admin tokens) | Mobile Remote LAN, full web UI         | All API routes                                            |
+| **read** (labeled tokens in Settings → LAN)           | Players / kiosks / third-party clients | `GET`/`HEAD` browse, library lists, and media/stream only |
 
 Read tokens receive **403 insufficient scope** on mutations (queue downloads, settings, cookies, scan, etc.) and on sensitive reads such as `GET /api/settings` and `GET /api/cookies`.
 
