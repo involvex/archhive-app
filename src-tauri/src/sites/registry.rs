@@ -113,3 +113,33 @@ impl SiteRegistry {
         Some("generic_ytdlp".to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_adapter_reports_non_empty_base_url() {
+        let registry = SiteRegistry::new();
+        let sites = registry.list();
+        assert!(!sites.is_empty(), "SiteRegistry should register adapters");
+        for site in &sites {
+            assert!(
+                !site.id.trim().is_empty(),
+                "adapter missing id: {:?}",
+                site.display_name
+            );
+            assert!(
+                !site.display_name.trim().is_empty(),
+                "adapter {} missing display_name",
+                site.id
+            );
+            assert!(
+                !site.base_url.trim().is_empty(),
+                "adapter {} ({}) has empty base_url",
+                site.id,
+                site.display_name
+            );
+        }
+    }
+}

@@ -27,6 +27,8 @@ function SceneEditForm({
   const [title, setTitle] = useState(scene.title);
   const [performers, setPerformers] = useState(scene.performers.join(", "));
   const [tags, setTags] = useState(scene.tags.join(", "));
+  const [studioName, setStudioName] = useState((scene.studio_name ?? scene.channel ?? "").trim());
+  const [studioOptions, setStudioOptions] = useState<string[]>([]);
   const [renameFile, setRenameFile] = useState(false);
   const [notes, setNotes] = useState(scene.notes ?? "");
   const [rating, setRating] = useState(scene.rating ?? 0);
@@ -51,6 +53,14 @@ function SceneEditForm({
           setSuggestedTags([]);
           setSuggestedPerformers([]);
         }
+      });
+    api
+      .listStudios()
+      .then((rows) => {
+        if (!cancelled) setStudioOptions(rows.map((r) => r.name).filter(Boolean));
+      })
+      .catch(() => {
+        if (!cancelled) setStudioOptions([]);
       });
     return () => {
       cancelled = true;
@@ -96,6 +106,7 @@ function SceneEditForm({
         rename_file: renameFile,
         notes: notes.trim() || undefined,
         rating,
+        studio_name: studioName.trim(),
       });
       onSaved(updated);
       onClose();
@@ -177,6 +188,20 @@ function SceneEditForm({
               </div>
             </div>
           )}
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-[var(--color-muted-foreground)]">Studio</label>
+          <Input
+            value={studioName}
+            onChange={(e) => setStudioName(e.target.value)}
+            list="scene-edit-studio-options"
+            placeholder="Studio or channel brand"
+          />
+          <datalist id="scene-edit-studio-options">
+            {studioOptions.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
         </div>
         <div>
           <label className="mb-1 block text-xs text-[var(--color-muted-foreground)]">Notes</label>

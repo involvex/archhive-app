@@ -1082,8 +1082,16 @@ impl AppState {
             crate::error::AppError::NotFound(format!("stash scene {}", req.stash_id))
         })?;
         if req.apply_title && !m.title.trim().is_empty() {
-            self.db
-                .update_scene(&req.scene_id, Some(&m.title), None, None, false, None, None)?;
+            self.db.update_scene(
+                &req.scene_id,
+                Some(&m.title),
+                None,
+                None,
+                false,
+                None,
+                None,
+                None,
+            )?;
         }
         if req.apply_performers {
             let mut performer_names = self.db.get_scene(&req.scene_id)?.performers;
@@ -1837,10 +1845,19 @@ impl AppState {
         rename_file: bool,
         notes: Option<&str>,
         rating: Option<u8>,
+        studio_name: Option<&str>,
     ) -> AppResult<Scene> {
         let rating = rating.map(|r| r.min(5));
-        self.db
-            .update_scene(id, title, performers, tags, rename_file, notes, rating)
+        self.db.update_scene(
+            id,
+            title,
+            performers,
+            tags,
+            rename_file,
+            notes,
+            rating,
+            studio_name,
+        )
     }
 
     pub fn batch_update_scenes(

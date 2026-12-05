@@ -729,6 +729,7 @@ pub fn update_scene(
         body.rename_file.unwrap_or(false),
         body.notes.as_deref(),
         body.rating,
+        body.studio_name.as_deref(),
     ))
 }
 

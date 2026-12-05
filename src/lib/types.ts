@@ -160,6 +160,8 @@ export interface UpdateSceneRequest {
   rename_file?: boolean;
   notes?: string;
   rating?: number;
+  /** Omit to leave unchanged; empty string clears; otherwise sets the studio name. */
+  studio_name?: string;
 }
 
 export interface BatchUpdateScenesRequest {
@@ -209,12 +211,6 @@ export interface Tag {
   name: string;
   parent_id?: string;
   scene_count: number;
-}
-
-export interface Studio {
-  id: string;
-  name: string;
-  url?: string;
 }
 
 export type EngineMode = "local" | "remote_lan" | "standalone";

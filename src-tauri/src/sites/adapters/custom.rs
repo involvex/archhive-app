@@ -28,7 +28,9 @@ impl SiteAdapter for CustomUrlAdapter {
     }
 
     fn base_url(&self) -> &str {
-        ""
+        // Non-empty placeholder: Custom URL has no fixed origin, but SiteRegistry
+        // and studio-from-URL guards expect every adapter to report a base_url.
+        "custom://"
     }
 
     fn supported_kinds(&self) -> Vec<BrowseKind> {

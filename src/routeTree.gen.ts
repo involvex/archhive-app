@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as BrowseIndexRouteImport } from './routes/browse/index'
 import { Route as BrowseBodyMatchRouteImport } from './routes/browse/body-match'
 import { Route as BrowseByUrlRouteImport } from './routes/browse/by-url'
+import { Route as BrowseStudiosRouteImport } from './routes/browse/studios'
 import { Route as DownloadsIndexRouteImport } from './routes/downloads/index'
 import { Route as DuplicatesIndexRouteImport } from './routes/duplicates/index'
 import { Route as ExploreIndexRouteImport } from './routes/explore/index'
@@ -55,6 +56,11 @@ const BrowseBodyMatchRoute = BrowseBodyMatchRouteImport.update({
 const BrowseByUrlRoute = BrowseByUrlRouteImport.update({
   id: '/browse/by-url',
   path: '/browse/by-url',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BrowseStudiosRoute = BrowseStudiosRouteImport.update({
+  id: '/browse/studios',
+  path: '/browse/studios',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DownloadsIndexRoute = DownloadsIndexRouteImport.update({
@@ -179,6 +185,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/browse/body-match': typeof BrowseBodyMatchRoute
   '/browse/by-url': typeof BrowseByUrlRoute
+  '/browse/studios': typeof BrowseStudiosRoute
   '/library/vault': typeof LibraryVaultRoute
   '/browse/': typeof BrowseIndexRoute
   '/downloads/': typeof DownloadsIndexRoute
@@ -208,6 +215,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/browse/body-match': typeof BrowseBodyMatchRoute
   '/browse/by-url': typeof BrowseByUrlRoute
+  '/browse/studios': typeof BrowseStudiosRoute
   '/library/vault': typeof LibraryVaultRoute
   '/browse': typeof BrowseIndexRoute
   '/downloads': typeof DownloadsIndexRoute
@@ -238,6 +246,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/browse/body-match': typeof BrowseBodyMatchRoute
   '/browse/by-url': typeof BrowseByUrlRoute
+  '/browse/studios': typeof BrowseStudiosRoute
   '/library/vault': typeof LibraryVaultRoute
   '/browse/': typeof BrowseIndexRoute
   '/downloads/': typeof DownloadsIndexRoute
@@ -269,6 +278,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse/body-match'
     | '/browse/by-url'
+    | '/browse/studios'
     | '/library/vault'
     | '/browse/'
     | '/downloads/'
@@ -298,6 +308,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse/body-match'
     | '/browse/by-url'
+    | '/browse/studios'
     | '/library/vault'
     | '/browse'
     | '/downloads'
@@ -327,6 +338,7 @@ export interface FileRouteTypes {
     | '/'
     | '/browse/body-match'
     | '/browse/by-url'
+    | '/browse/studios'
     | '/library/vault'
     | '/browse/'
     | '/downloads/'
@@ -357,6 +369,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   BrowseBodyMatchRoute: typeof BrowseBodyMatchRoute
   BrowseByUrlRoute: typeof BrowseByUrlRoute
+  BrowseStudiosRoute: typeof BrowseStudiosRoute
   LibraryVaultRoute: typeof LibraryVaultRoute
   BrowseIndexRoute: typeof BrowseIndexRoute
   DownloadsIndexRoute: typeof DownloadsIndexRoute
@@ -411,6 +424,13 @@ declare module '@tanstack/react-router' {
       path: '/browse/by-url'
       fullPath: '/browse/by-url'
       preLoaderRoute: typeof BrowseByUrlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/browse/studios': {
+      id: '/browse/studios'
+      path: '/browse/studios'
+      fullPath: '/browse/studios'
+      preLoaderRoute: typeof BrowseStudiosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/downloads/': {
@@ -581,6 +601,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   BrowseBodyMatchRoute: BrowseBodyMatchRoute,
   BrowseByUrlRoute: BrowseByUrlRoute,
+  BrowseStudiosRoute: BrowseStudiosRoute,
   LibraryVaultRoute: LibraryVaultRoute,
   BrowseIndexRoute: BrowseIndexRoute,
   DownloadsIndexRoute: DownloadsIndexRoute,

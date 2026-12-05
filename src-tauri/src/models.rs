@@ -994,6 +994,9 @@ pub struct UpdateSceneRequest {
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<u8>,
+    /// `None` leaves `studio_name` unchanged; `Some("")` clears it; otherwise sets trimmed name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub studio_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

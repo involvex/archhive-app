@@ -3495,7 +3495,16 @@ impl Database {
                         .any(|r| !r.trim().is_empty() && t.eq_ignore_ascii_case(r.trim()))
                 });
             }
-            self.update_scene(id, None, Some(&performers), Some(&tags), false, None, None)?;
+            self.update_scene(
+                id,
+                None,
+                Some(&performers),
+                Some(&tags),
+                false,
+                None,
+                None,
+                None,
+            )?;
             updated += 1;
         }
         Ok(updated)
@@ -3510,10 +3519,22 @@ impl Database {
         rename_file: bool,
         notes: Option<&str>,
         rating: Option<u8>,
+        studio_name: Option<&str>,
     ) -> AppResult<Scene> {
         let existing = self.get_scene(id)?;
         let new_title = title.unwrap_or(&existing.title);
         let new_notes = notes.unwrap_or(existing.notes.as_deref().unwrap_or(""));
+        let new_studio_name = match studio_name {
+            None => existing.studio_name.clone(),
+            Some(s) => {
+                let trimmed = s.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            }
+        };
         let mut new_path = existing.path.clone();
 
         let mut new_thumb: Option<String> = None;
@@ -3562,8 +3583,16 @@ impl Database {
             .lock()
             .map_err(|e| AppError::Other(e.to_string()))?;
         conn.execute(
-            "UPDATE scenes SET title = ?2, path = COALESCE(?3, path), notes = ?4, rating = COALESCE(?5, rating), thumb = COALESCE(?6, thumb) WHERE id = ?1",
-            params![id, new_title, new_path, new_notes, rating, new_thumb],
+            "UPDATE scenes SET title = ?2, path = COALESCE(?3, path), notes = ?4, rating = COALESCE(?5, rating), thumb = COALESCE(?6, thumb), studio_name = ?7 WHERE id = ?1",
+            params![
+                id,
+                new_title,
+                new_path,
+                new_notes,
+                rating,
+                new_thumb,
+                new_studio_name
+            ],
         )?;
         drop(conn);
 
@@ -3936,7 +3965,7 @@ mod tests {
             .unwrap();
 
         let scene = db
-            .update_scene(&id, Some("My Clip!"), None, None, true, None, None)
+            .update_scene(&id, Some("My Clip!"), None, None, true, None, None, None)
             .unwrap();
         let renamed = dir.path().join("My_Clip_.mp4");
         assert_eq!(scene.path.as_deref(), renamed.to_str());
@@ -3962,7 +3991,7 @@ mod tests {
             )
             .unwrap();
         let err = db
-            .update_scene(&id2, Some("My Clip!"), None, None, true, None, None)
+            .update_scene(&id2, Some("My Clip!"), None, None, true, None, None, None)
             .unwrap_err();
         assert!(err.to_string().contains("already exists"));
         assert_eq!(std::fs::read(&renamed).unwrap(), b"v");
@@ -4119,6 +4148,7 @@ mod tests {
             false,
             Some("custom notes here"),
             None,
+            None,
         )
         .unwrap();
 
@@ -4150,7 +4180,7 @@ mod tests {
         let db = Database::new(dir.path().to_path_buf()).unwrap();
 
         let id = test_scene(&db, "Scene B", None);
-        db.update_scene(&id, None, None, None, false, Some("alpha note"), None)
+        db.update_scene(&id, None, None, None, false, Some("alpha note"), None, None)
             .unwrap();
 
         let found = db
@@ -4158,7 +4188,7 @@ mod tests {
             .unwrap();
         assert_eq!(found.len(), 1);
 
-        db.update_scene(&id, None, None, None, false, Some("beta note"), None)
+        db.update_scene(&id, None, None, None, false, Some("beta note"), None, None)
             .unwrap();
 
         let found = db
@@ -4170,6 +4200,59 @@ mod tests {
             .list_scenes(Some("beta"), crate::models::SceneSort::Newest, None, None)
             .unwrap();
         assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn update_scene_studio_name_set_and_clear() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let id = test_scene(&db, "Studio Clip", None);
+
+        let set = db
+            .update_scene(
+                &id,
+                None,
+                None,
+                None,
+                false,
+                None,
+                None,
+                Some("  Brazzers  "),
+            )
+            .unwrap();
+        assert_eq!(set.studio_name.as_deref(), Some("Brazzers"));
+
+        let studios = db.list_studios(None).unwrap();
+        assert!(
+            studios.iter().any(|s| s.name == "Brazzers"),
+            "virtual studios should include set studio_name"
+        );
+
+        // None leaves studio_name unchanged.
+        let left = db
+            .update_scene(
+                &id,
+                Some("Studio Clip Renamed"),
+                None,
+                None,
+                false,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(left.studio_name.as_deref(), Some("Brazzers"));
+
+        // Empty / whitespace clears.
+        let cleared = db
+            .update_scene(&id, None, None, None, false, None, None, Some("   "))
+            .unwrap();
+        assert!(cleared.studio_name.is_none());
+        assert!(!db
+            .list_studios(None)
+            .unwrap()
+            .iter()
+            .any(|s| s.name == "Brazzers"));
     }
 
     #[test]
