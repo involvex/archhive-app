@@ -230,7 +230,7 @@ CREATE INDEX IF NOT EXISTS idx_browse_cache_fetched ON browse_cache(fetched_at);
 /// V2 BodyMatch: performer body attributes (cup size + hair color).
 /// Values are validated in Rust (see `normalize_cup_size` / `normalize_hair_color`);
 /// `NULL` means "unset". Old DBs get the columns via `column_exists` gating in
-/// `Database::new` (bundled SQLite may not support `ADD COLUMN IF NOT EXISTS`).
+/// `db::migrate::run_migrations` (bundled SQLite may not support `ADD COLUMN IF NOT EXISTS`).
 pub const MIGRATION_017: &str = r#"
 ALTER TABLE performers ADD COLUMN cup_size TEXT;
 ALTER TABLE performers ADD COLUMN hair_color TEXT;
@@ -297,7 +297,7 @@ CREATE INDEX IF NOT EXISTS idx_scenes_vaulted ON scenes(is_vaulted);
 
 /// Persisted download queue order. New jobs get max(sort_order)+1; the
 /// scheduler claims the lowest pending sort_order next. Backfill of existing
-/// rows (by created_at) runs in `Database::new` after this ALTER.
+/// rows (by created_at) runs in `run_migrations` after this ALTER.
 pub const MIGRATION_022: &str = r#"
 ALTER TABLE download_jobs ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_download_jobs_queue

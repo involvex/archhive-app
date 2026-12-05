@@ -56,6 +56,9 @@ bun run format:check         # Prettier check (CI-friendly)
 cd src-tauri && cargo test   # Run Rust unit/integration tests
 cd src-tauri && cargo clippy # Lint Rust code
 cd src-tauri && cargo fmt    # Format Rust code
+cd src-tauri && cargo run --bin archhive-db -- status --db <path/to/archhive.db>
+cd src-tauri && cargo run --bin archhive-db -- migrate --data-dir <app-data-dir>
+cd src-tauri && cargo run --bin archhive-db -- check --db <path/to/archhive.db>
 ```
 
 ### Binary Setup
@@ -410,18 +413,12 @@ bun run test
 ### Modifying the database schema
 
 1. Add migration SQL in `src-tauri/src/db/migrations.rs` as a new `MIGRATION_00X` constant.
-2. Check for column/table existence in `Database::new()` before running the migration — the bundled SQLite may not support `IF NOT EXISTS` on `ALTER TABLE`:
-   ```rust
-   // db/mod.rs — Database::new()
-   if !column_exists(&conn, "table_name", "column_name") {
-       conn.execute_batch(MIGRATION_00X)?;
-   }
-   ```
-   The `column_exists()` helper uses `PRAGMA table_info()` to check for column existence in Rust rather than relying on SQLite version-specific syntax.
-3. Update `Database` methods in the same module.
-4. Update or add Rust models in `models.rs`.
-5. Mirror changes in `src/lib/types.ts`.
-6. Add any new commands in `commands.rs`.
+2. Register it in the `migrations()` array in `src-tauri/src/db/migrate.rs` with an `AppliedIf` heuristic (`TableExists` or `ColumnExists`). Bump `CURRENT_MIGRATION_ID` there (backup manifests import it).
+3. Prefer `run_migrations(&conn)` — `Database::new` and `archhive-db migrate` both call it. Do not re-inline gated `execute_batch` in `Database::new`. The bundled SQLite may not support `IF NOT EXISTS` on `ALTER TABLE`; `AppliedIf::ColumnExists` replaces the old `column_exists` guards.
+4. Update `Database` methods in the same module.
+5. Update or add Rust models in `models.rs`.
+6. Mirror changes in `src/lib/types.ts`.
+7. Add any new commands in `commands.rs`.
 
 ---
 
@@ -477,4 +474,5 @@ bun run test
 - Windows Android helpers: `bun run android:dev` / `tauri:android:dev` (AVD + `TAURI_DEV_HOST` LAN IP + `CARGO_TARGET_DIR=*-android`); `bun run android:dev:lan` when a :8787 host is needed; `bun run android:regen` after identifier/icon changes or when `src-tauri/gen/android` is missing
 - Frontend plugins: Bun + TypeScript only, clone into `plugins/`, run `bun run plugins:generate` after changes (`predev`/`prebuild` run it automatically); scrape/download backends still need Rust site adapters
 - Ship cadence: `ROADMAP.md` (`## Now` / `## Later` / `## Done`) drives `/ship-roadmap`; release cuts use `bun run version:bump <version>`
+- DB migrations: `db::migrate::run_migrations` + `schema_migrations` ledger; CLI `cargo run --bin archhive-db -- status|migrate|check --db <path>`; `CURRENT_MIGRATION_ID` lives in `db/migrate.rs` (backup re-exports it)
 - `scripts/` AI/ComfyUI helpers (`migrate-models-supercopy.ps1`, `lib/supercopy-migrate.ps1`, `stop-agent-io-storm.ps1`, `AI-SETUP-README.md`); canonical AI models on `I:\Models`, Stability Matrix on `I:\StabilityMatrix-win-x64`

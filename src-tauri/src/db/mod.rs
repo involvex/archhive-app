@@ -1,11 +1,11 @@
+mod migrate;
 mod migrations;
 
-use crate::db::migrations::{
-    MIGRATION_001, MIGRATION_002, MIGRATION_003, MIGRATION_004, MIGRATION_005, MIGRATION_006,
-    MIGRATION_007, MIGRATION_008, MIGRATION_009, MIGRATION_010, MIGRATION_011, MIGRATION_012,
-    MIGRATION_013, MIGRATION_014, MIGRATION_015, MIGRATION_016, MIGRATION_017, MIGRATION_018,
-    MIGRATION_019, MIGRATION_020, MIGRATION_021, MIGRATION_022,
+pub use migrate::{
+    integrity_check, migration_status, migrations, run_migrations, MigrationReport,
+    MigrationStatus, CURRENT_MIGRATION_ID,
 };
+
 use crate::error::{AppError, AppResult};
 use crate::models::{
     AppSettings, Collection, CollectionType, DownloadJob, DownloadStatus, DuplicateGroup,
@@ -16,19 +16,6 @@ use rusqlite::{params, Connection, OptionalExtension};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
-
-fn column_exists(conn: &Connection, table: &str, column: &str) -> bool {
-    let sql = format!("PRAGMA table_info('{table}')");
-    let mut stmt = match conn.prepare(&sql) {
-        Ok(s) => s,
-        Err(_) => return false,
-    };
-    let names: Vec<String> = match stmt.query_map([], |row| row.get::<_, String>(1)) {
-        Ok(rows) => rows.filter_map(|r| r.ok()).collect(),
-        Err(_) => return false,
-    };
-    names.iter().any(|name| name == column)
-}
 
 /// URL-safe studio id derived from the display name (stable across list/detail).
 fn studio_slug(name: &str) -> String {
@@ -146,103 +133,7 @@ impl Database {
         std::fs::create_dir_all(&data_dir)?;
         let db_path = data_dir.join("archhive.db");
         let conn = Connection::open(&db_path)?;
-        conn.execute_batch(MIGRATION_001)?;
-        conn.execute_batch(MIGRATION_002)?;
-        if !column_exists(&conn, "download_jobs", "metadata") {
-            conn.execute_batch(MIGRATION_003)?;
-        }
-        if !column_exists(&conn, "scenes", "channel") {
-            conn.execute_batch(MIGRATION_004)?;
-        }
-        if !column_exists(&conn, "scenes", "file_size") {
-            conn.execute_batch(MIGRATION_005)?;
-        }
-        if !column_exists(&conn, "scenes", "notes") {
-            conn.execute_batch(MIGRATION_006)?;
-        }
-        if !column_exists(&conn, "download_jobs", "retry_count") {
-            conn.execute_batch(MIGRATION_007)?;
-        }
-        if !column_exists(&conn, "scenes", "width") {
-            conn.execute_batch(MIGRATION_008)?;
-        }
-        conn.execute_batch(MIGRATION_009)?;
-        conn.execute_batch(MIGRATION_010)?;
-        if !column_exists(&conn, "saved_searches", "auto_queue") {
-            conn.execute_batch(MIGRATION_011)?;
-        }
-        conn.execute_batch(MIGRATION_012)?;
-        if !column_exists(&conn, "scenes_fts", "notes") {
-            conn.execute_batch(MIGRATION_013)?;
-        }
-        // Collections must not be gated on FTS notes — older DBs may already have notes
-        // without collections, which would make MIGRATION_015 fail and abort startup.
-        conn.execute_batch(MIGRATION_014)?;
-        if !column_exists(&conn, "collections", "filter_json") {
-            conn.execute_batch(MIGRATION_015)?;
-        }
-        conn.execute_batch(MIGRATION_016)?;
-        if !column_exists(&conn, "performers", "cup_size") {
-            conn.execute_batch(MIGRATION_017)?;
-        }
-        // StashDB ids are additive; gate on the new column so old DBs migrate
-        // without failing on re-runs. vault_secrets + studios use IF NOT EXISTS.
-        if !column_exists(&conn, "scenes", "stash_id") {
-            conn.execute_batch(MIGRATION_018)?;
-        }
-        // MD5 fingerprints + purge of SHA-256 junk previously stored as oshash.
-        if !column_exists(&conn, "scenes", "md5") {
-            conn.execute_batch(MIGRATION_019)?;
-        }
-        if !column_exists(&conn, "saved_searches", "filters") {
-            conn.execute_batch(MIGRATION_020)?;
-        }
-        // Media vault columns (lock + hide). Additive only; vaulting never
-        // deletes scene rows.
-        if !column_exists(&conn, "scenes", "is_vaulted") {
-            conn.execute_batch(MIGRATION_021)?;
-        }
-        // Persisted download queue order (reorder + claim-next scheduler).
-        if !column_exists(&conn, "download_jobs", "sort_order") {
-            conn.execute_batch(MIGRATION_022)?;
-            // Oldest first = front of the queue (matches pre-migration FIFO).
-            let mut stmt =
-                conn.prepare("SELECT id FROM download_jobs ORDER BY created_at ASC, id ASC")?;
-            let ids: Vec<String> = stmt
-                .query_map([], |row| row.get(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            for (idx, id) in ids.into_iter().enumerate() {
-                conn.execute(
-                    "UPDATE download_jobs SET sort_order = ?1 WHERE id = ?2",
-                    params![(idx as i64) + 1, id],
-                )?;
-            }
-        }
-        // Backfill the default StashDB endpoint for DBs created before it
-        // existed (fresh DBs get it via AppSettings::default).
-        {
-            let raw: Option<String> = conn
-                .query_row(
-                    "SELECT value FROM app_settings WHERE key = 'settings'",
-                    [],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            let mut settings: crate::models::AppSettings = match raw {
-                Some(json) => serde_json::from_str(&json).unwrap_or_default(),
-                None => crate::models::AppSettings::default(),
-            };
-            if settings.stashbox_endpoints.is_empty() {
-                settings.stashbox_endpoints = crate::models::default_stashbox_endpoints();
-                let json = serde_json::to_string(&settings)
-                    .map_err(|e| AppError::Other(format!("settings serialize: {e}")))?;
-                conn.execute(
-                    "INSERT INTO app_settings (key, value) VALUES ('settings', ?1)
-                     ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                    params![json],
-                )?;
-            }
-        }
+        run_migrations(&conn)?;
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
             db_path,
