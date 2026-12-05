@@ -51,6 +51,9 @@ import type {
   PornhubCategoryEntry,
   SceneSort,
   ThumbGenResult,
+  TranscodeProgress,
+  TranscodeScenesRequest,
+  TranscodeScenesResult,
   WatchProgress,
   DiagnosticsData,
   LogEntry,
@@ -654,6 +657,16 @@ export const api = {
       return remoteFetch<Scene>(`/api/scenes/${sceneId}/probe`, { method: "POST" });
     }
     return localInvoke<Scene>("probe_scene_metadata", { sceneId });
+  },
+
+  async transcodeScenes(request: TranscodeScenesRequest): Promise<TranscodeScenesResult> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetch<TranscodeScenesResult>("/api/scenes/transcode", {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+    }
+    return localInvoke<TranscodeScenesResult>("transcode_scenes", { request });
   },
 
   async probeLibraryDurations(concurrency = 2): Promise<DurationProbeResult> {
@@ -1498,6 +1511,21 @@ export const api = {
       return () => {};
     }
     const unlisten = await listen<ScanProgress>("library:scan-progress", (event) => {
+      onProgress(event.payload);
+    });
+    return unlisten;
+  },
+
+  async subscribeTranscodeProgress(
+    onProgress: (progress: TranscodeProgress) => void,
+  ): Promise<() => void> {
+    if (shouldUseRemoteApi()) {
+      return () => {};
+    }
+    if (getAppRuntime() === "browser") {
+      return () => {};
+    }
+    const unlisten = await listen<TranscodeProgress>("library:transcode-progress", (event) => {
       onProgress(event.payload);
     });
     return unlisten;

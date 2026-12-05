@@ -406,6 +406,7 @@ pub fn run() {
             commands::camgirlfinder_get_model,
             commands::camgirlfinder_similar,
             commands::probe_scene_metadata,
+            commands::transcode_scenes,
             commands::probe_library_durations,
             commands::ffmpeg_status,
             commands::list_scenes_with_filter,

@@ -15,6 +15,8 @@ interface SceneBulkEditBarProps {
   onMoveToVault?: () => Promise<boolean>;
   /** Opens the collection picker for the current selection. */
   onAddToCollection?: () => void;
+  /** R25: open Optimize / transcode for the selection. */
+  onOptimize?: () => void;
 }
 
 type EditMode = "add" | "remove";
@@ -26,6 +28,7 @@ export function SceneBulkEditBar({
   canVault = false,
   onMoveToVault,
   onAddToCollection,
+  onOptimize,
 }: SceneBulkEditBarProps) {
   const [mode, setMode] = useState<EditMode>("add");
   const [performers, setPerformers] = useState("");
@@ -213,6 +216,11 @@ export function SceneBulkEditBar({
         {canVault && onMoveToVault && (
           <Button variant="outline" onClick={() => void handleVault()} disabled={saving}>
             Move to vault
+          </Button>
+        )}
+        {onOptimize && (
+          <Button variant="outline" onClick={onOptimize} disabled={saving}>
+            Optimize…
           </Button>
         )}
         <Button onClick={() => void handleApply()} disabled={saving}>

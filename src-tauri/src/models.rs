@@ -1445,6 +1445,53 @@ pub struct ThumbGenResult {
     pub errors: u32,
 }
 
+/// H.264+AAC re-encode preset for Optimize / transcode (R25).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum TranscodePreset {
+    #[default]
+    #[serde(rename = "720")]
+    Height720,
+    #[serde(rename = "480")]
+    Height480,
+}
+
+impl TranscodePreset {
+    pub fn max_height(self) -> u32 {
+        match self {
+            Self::Height720 => 720,
+            Self::Height480 => 480,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscodeScenesRequest {
+    pub scene_ids: Vec<String>,
+    #[serde(default)]
+    pub preset: TranscodePreset,
+    #[serde(default)]
+    pub keep_original: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscodeProgress {
+    pub scene_id: String,
+    pub index: u32,
+    pub total: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fraction: Option<f32>,
+    pub phase: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TranscodeScenesResult {
+    pub succeeded: u32,
+    pub failed: u32,
+    pub errors: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DurationProbeResult {
     pub probed: u32,

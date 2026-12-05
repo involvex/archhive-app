@@ -61,6 +61,22 @@ describe("SceneBulkEditBar — suggest tags (R03)", () => {
   });
 });
 
+describe("SceneBulkEditBar — Optimize (R25)", () => {
+  it("calls onOptimize when Optimize is clicked", () => {
+    const onOptimize = vi.fn();
+    render(
+      <SceneBulkEditBar
+        selectedIds={["s1", "s2"]}
+        onClear={vi.fn()}
+        onApplied={vi.fn()}
+        onOptimize={onOptimize}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /optimize/i }));
+    expect(onOptimize).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("SceneBulkEditBar — apply tags (R24)", () => {
   it("sends tags_add on Apply in add mode", async () => {
     const batch = vi.spyOn(api, "batchUpdateScenes").mockResolvedValue({ updated: 2 });

@@ -2359,6 +2359,218 @@ impl AppState {
         .await
     }
 
+    /// Re-encode selected scenes to H.264+AAC MP4 (R25 Optimize / transcode).
+    pub async fn transcode_scenes(
+        &self,
+        request: crate::models::TranscodeScenesRequest,
+    ) -> AppResult<crate::models::TranscodeScenesResult> {
+        use crate::library::hashing::{compute_md5, compute_oshash, compute_phash_from_image};
+        use crate::media::ffmpeg::{
+            optimized_output_path, original_backup_path, transcode_temp_path,
+        };
+
+        let total = request.scene_ids.len() as u32;
+        let mut succeeded = 0u32;
+        let mut failed = 0u32;
+        let mut errors = Vec::new();
+        let max_height = request.preset.max_height();
+        let ffmpeg = crate::media::FfmpegProcessor::new(self.site_ctx.app().clone());
+        let quality = self
+            .db
+            .get_settings()
+            .map(|s| s.thumb_quality)
+            .unwrap_or_default();
+
+        for (i, scene_id) in request.scene_ids.iter().enumerate() {
+            let index = i as u32;
+            let emit = |phase: &str, fraction: Option<f32>, message: Option<String>| {
+                let _ = self.app.emit(
+                    "library:transcode-progress",
+                    &crate::models::TranscodeProgress {
+                        scene_id: scene_id.clone(),
+                        index,
+                        total,
+                        fraction,
+                        phase: phase.to_string(),
+                        message,
+                    },
+                );
+            };
+
+            emit("encoding", Some(0.0), None);
+
+            let result = async {
+                let scene = self.db.get_scene(scene_id)?;
+                let video_path = scene
+                    .path
+                    .as_deref()
+                    .ok_or_else(|| crate::error::AppError::NotFound("scene has no path".into()))?;
+                let path = std::path::PathBuf::from(video_path);
+                if !path.is_file() {
+                    return Err(crate::error::AppError::NotFound(format!(
+                        "file not found: {video_path}"
+                    )));
+                }
+
+                let duration_secs = ffmpeg
+                    .probe_duration(&path)
+                    .await
+                    .filter(|d| *d > 0.0)
+                    .map(|d| d as u32)
+                    .or(scene.duration);
+
+                let temp = transcode_temp_path(&path);
+                let final_path = optimized_output_path(&path);
+                let _ = tokio::fs::remove_file(&temp).await;
+
+                let app = self.app.clone();
+                let sid = scene_id.clone();
+                ffmpeg
+                    .transcode(
+                        &path,
+                        &temp,
+                        max_height,
+                        duration_secs,
+                        Some(|fraction: Option<f32>| {
+                            let _ = app.emit(
+                                "library:transcode-progress",
+                                &crate::models::TranscodeProgress {
+                                    scene_id: sid.clone(),
+                                    index,
+                                    total,
+                                    fraction,
+                                    phase: "encoding".to_string(),
+                                    message: None,
+                                },
+                            );
+                        }),
+                    )
+                    .await?;
+
+                if !temp.is_file() {
+                    return Err(crate::error::AppError::Other(
+                        "transcode output missing after ffmpeg".into(),
+                    ));
+                }
+
+                emit("finalizing", Some(1.0), None);
+
+                if request.keep_original {
+                    let mut backup = original_backup_path(&path);
+                    if backup.exists() {
+                        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("video");
+                        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+                        let mut n = 2u32;
+                        loop {
+                            let candidate = path.with_file_name(format!("{stem}.orig.{n}.{ext}"));
+                            if !candidate.exists() {
+                                backup = candidate;
+                                break;
+                            }
+                            n += 1;
+                        }
+                    }
+                    tokio::fs::rename(&path, &backup).await.map_err(|e| {
+                        crate::error::AppError::Other(format!("keep-original rename failed: {e}"))
+                    })?;
+                } else if path != final_path {
+                    let _ = tokio::fs::remove_file(&path).await;
+                } else {
+                    // Same path (.mp4 → .mp4): free the name before renaming temp.
+                    let swap = path.with_extension("transcode.prev.mp4");
+                    let _ = tokio::fs::remove_file(&swap).await;
+                    tokio::fs::rename(&path, &swap).await.map_err(|e| {
+                        crate::error::AppError::Other(format!("replace swap failed: {e}"))
+                    })?;
+                    let _ = tokio::fs::remove_file(&swap).await;
+                }
+
+                if final_path.exists() && final_path != temp {
+                    let _ = tokio::fs::remove_file(&final_path).await;
+                }
+                tokio::fs::rename(&temp, &final_path).await.map_err(|e| {
+                    crate::error::AppError::Other(format!("transcode finalize rename failed: {e}"))
+                })?;
+
+                let file_size = tokio::fs::metadata(&final_path)
+                    .await
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                let _ = self.db.update_scene_file_size(scene_id, file_size);
+
+                if let Some((w, h)) = ffmpeg.probe_resolution(&final_path).await {
+                    let _ = self.db.set_scene_resolution(scene_id, w, h);
+                }
+                if let Some(dur) = ffmpeg.probe_duration(&final_path).await {
+                    if dur > 0.0 {
+                        let _ = self.db.set_scene_duration(scene_id, dur as u32);
+                    }
+                }
+
+                let thumb = ffmpeg.extract_thumbnail(&final_path, quality).await.ok();
+                let thumb_str = thumb.as_ref().map(|p| p.to_string_lossy().to_string());
+                let path_str = final_path.to_string_lossy().to_string();
+                self.db
+                    .update_scene_path(scene_id, &path_str, thumb_str.as_deref())?;
+
+                let _ = ffmpeg.extract_storyboard(&final_path, 5, 5).await;
+
+                let oshash = {
+                    let p = final_path.clone();
+                    tokio::task::spawn_blocking(move || compute_oshash(&p).ok())
+                        .await
+                        .ok()
+                        .flatten()
+                };
+                let md5 = {
+                    let p = final_path.clone();
+                    tokio::task::spawn_blocking(move || compute_md5(&p).ok())
+                        .await
+                        .ok()
+                        .flatten()
+                };
+                let phash = {
+                    let t = thumb.clone();
+                    tokio::task::spawn_blocking(move || {
+                        t.as_ref().and_then(|p| compute_phash_from_image(p).ok())
+                    })
+                    .await
+                    .ok()
+                    .flatten()
+                };
+                let _ = self.db.update_scene_hashes(
+                    scene_id,
+                    phash.as_deref(),
+                    oshash.as_deref(),
+                    md5.as_deref(),
+                    thumb_str.as_deref(),
+                );
+
+                Ok::<(), crate::error::AppError>(())
+            }
+            .await;
+
+            match result {
+                Ok(()) => {
+                    succeeded += 1;
+                    emit("done", Some(1.0), None);
+                }
+                Err(e) => {
+                    failed += 1;
+                    let msg = e.to_string();
+                    errors.push(format!("{scene_id}: {msg}"));
+                    emit("error", None, Some(msg));
+                }
+            }
+        }
+
+        Ok(crate::models::TranscodeScenesResult {
+            succeeded,
+            failed,
+            errors,
+        })
+    }
+
     pub async fn probe_scene_metadata(&self, scene_id: &str) -> AppResult<crate::models::Scene> {
         let scene = self.db.get_scene(scene_id)?;
         let video_path = scene

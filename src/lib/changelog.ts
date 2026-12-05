@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Optimize / transcode action: H.264+AAC MP4 at 720p/480p with progress, keep-original option, per-scene and bulk (context menu, Scene Details, SceneBulkEditBar)",
+      },
+      {
+        type: "added",
         text: "Performer alias editor, drag-to-reparent on the Tags tree, and bulk retag from library selection (SceneBulkEditBar)",
       },
       {

@@ -703,6 +703,29 @@ export interface ThumbGenResult {
   errors: number;
 }
 
+export type TranscodePreset = "720" | "480";
+
+export interface TranscodeScenesRequest {
+  scene_ids: string[];
+  preset?: TranscodePreset;
+  keep_original?: boolean;
+}
+
+export interface TranscodeProgress {
+  scene_id: string;
+  index: number;
+  total: number;
+  fraction?: number;
+  phase: string;
+  message?: string;
+}
+
+export interface TranscodeScenesResult {
+  succeeded: number;
+  failed: number;
+  errors: string[];
+}
+
 export interface DurationProbeResult {
   probed: number;
   errors: number;

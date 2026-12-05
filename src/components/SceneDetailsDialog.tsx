@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { api } from "@/lib/api/client";
-import { sceneThumbUrl, sceneMediaUrl, isWebPlayableScene, isHttpMediaSrc } from "@/lib/mediaUrl";
+import {
+  sceneThumbUrl,
+  sceneMediaUrl,
+  isWebPlayableScene,
+  isHttpMediaSrc,
+  isVideoScene,
+} from "@/lib/mediaUrl";
 import { getAppRuntime } from "@/lib/runtime";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { ExtLink } from "@/components/ExtLink";
 import { EnrichDialog } from "@/components/EnrichDialog";
+import { OptimizeScenesDialog } from "@/components/OptimizeScenesDialog";
 import type { Scene } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -44,6 +51,7 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
   const [thumbUrl, setThumbUrl] = useState("");
   const [thumbBusy, setThumbBusy] = useState(false);
   const [thumbMsg, setThumbMsg] = useState<string | null>(null);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
   const thumbFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -383,6 +391,16 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
         <Button variant="outline" size="sm" onClick={() => void probeMetadata()} disabled={probing}>
           {probing ? "Probing…" : "Probe metadata"}
         </Button>
+        {data.path && isVideoScene(data) && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setOptimizeOpen(true)}
+            disabled={probing}
+          >
+            Optimize…
+          </Button>
+        )}
         <Button variant="outline" size="sm" onClick={() => setEnrichOpen(true)}>
           <Database className="h-3.5 w-3.5" />
           Enrich from StashDB
@@ -396,6 +414,17 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
         open={enrichOpen}
         onClose={() => setEnrichOpen(false)}
         onApplied={(updated) => setDetail(updated)}
+      />
+      <OptimizeScenesDialog
+        sceneIds={[scene.id]}
+        open={optimizeOpen}
+        onClose={() => setOptimizeOpen(false)}
+        onDone={() => {
+          void api
+            .getScene(scene.id)
+            .then(setDetail)
+            .catch(() => undefined);
+        }}
       />
     </>
   );

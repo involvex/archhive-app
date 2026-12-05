@@ -45,6 +45,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("SceneContextMenu — Optimize (R25)", () => {
+  it("shows Optimize when onOptimize is provided for a video with a path", () => {
+    setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    render(
+      <SceneContextMenu
+        menu={{ scene, x: 100, y: 100 }}
+        onClose={vi.fn()}
+        onEdit={vi.fn()}
+        onDetails={vi.fn()}
+        onOptimize={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Optimize…")).toBeTruthy();
+  });
+
+  it("hides Optimize when onOptimize is omitted", () => {
+    setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    renderMenu();
+    expect(screen.queryByText("Optimize…")).toBeNull();
+  });
+});
+
 describe("SceneContextMenu", () => {
   it("renders a bottom sheet on phones without the desktop-only Explorer item", () => {
     setUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile");

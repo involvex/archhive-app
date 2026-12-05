@@ -249,6 +249,7 @@ impl LanServer {
             .route("/api/scenes/{id}/storyboard", get(scene_storyboard))
             .route("/api/scenes/{id}/media", get(scene_media))
             .route("/api/scenes/batch", post(batch_update_scenes))
+            .route("/api/scenes/transcode", post(transcode_scenes))
             .route("/api/media/resolve", post(resolve_media_details))
             .route("/api/media/stream-url", post(resolve_stream_url))
             .route("/api/media/livestream", post(resolve_livestream))
@@ -1633,6 +1634,18 @@ async fn probe_scene_metadata(
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(scene)))
+}
+
+async fn transcode_scenes(
+    State(state): State<ApiState>,
+    Json(body): Json<crate::models::TranscodeScenesRequest>,
+) -> Result<Json<crate::models::TranscodeScenesResult>, StatusCode> {
+    let result = state
+        .app
+        .transcode_scenes(body)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(result))
 }
 
 async fn clear_scene_thumb(

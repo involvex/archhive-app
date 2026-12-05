@@ -21,6 +21,8 @@ interface SceneContextMenuProps {
   onOpenDefault?: (scene: Scene) => void;
   onRenameFile?: (scene: Scene) => void;
   onRegenThumb?: (scene: Scene) => void;
+  /** R25: open Optimize / transcode dialog for this scene. */
+  onOptimize?: (scene: Scene) => void;
   onDelete?: (scene: Scene) => void;
   /** #26: toggle watched state; `watched` is the scene's current state. */
   onMarkWatched?: (scene: Scene, watched: boolean) => void;
@@ -43,6 +45,7 @@ export function SceneContextMenu({
   onOpenDefault,
   onRenameFile,
   onRegenThumb,
+  onOptimize,
   onDelete,
   onMarkWatched,
   watched,
@@ -167,6 +170,14 @@ export function SceneContextMenu({
         onClose();
       },
       show: Boolean(menu.scene.path) && isVideoScene(menu.scene) && Boolean(onRegenThumb),
+    },
+    {
+      label: "Optimize…",
+      action: () => {
+        onOptimize?.(menu.scene);
+        onClose();
+      },
+      show: Boolean(menu.scene.path) && isVideoScene(menu.scene) && Boolean(onOptimize),
     },
     {
       label: "Open in Explorer",
