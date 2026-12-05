@@ -307,7 +307,7 @@ pub fn list_tags(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Tag>> {
 
 #[tauri::command]
 pub fn get_settings(state: State<'_, Arc<AppState>>) -> CmdResult<AppSettings> {
-    map_err(state.get_settings())
+    map_err(state.get_settings_public())
 }
 
 #[tauri::command]
@@ -713,6 +713,27 @@ pub async fn regenerate_lan_server(
 ) -> CmdResult<serde_json::Value> {
     let token = map_err(state.regenerate_lan_server(port).await)?;
     Ok(serde_json::json!({ "token": token, "port": port, "auth_required": !token.is_empty() }))
+}
+
+#[tauri::command]
+pub fn list_lan_tokens(
+    state: State<'_, Arc<AppState>>,
+) -> CmdResult<Vec<crate::models::LanTokenInfo>> {
+    map_err(state.list_lan_tokens())
+}
+
+#[tauri::command]
+pub async fn create_lan_token(
+    state: State<'_, Arc<AppState>>,
+    label: String,
+    scope: crate::models::LanTokenScope,
+) -> CmdResult<crate::models::LanTokenCreated> {
+    map_err(state.create_lan_token(&label, scope).await)
+}
+
+#[tauri::command]
+pub async fn revoke_lan_token(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<()> {
+    map_err(state.revoke_lan_token(&id).await)
 }
 
 #[tauri::command]

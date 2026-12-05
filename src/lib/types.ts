@@ -224,6 +224,22 @@ export type ThumbnailQuality = "original" | "low" | "medium" | "high";
 
 export type AppTheme = "dark" | "light" | "system" | "scheduled";
 
+export type LanTokenScope = "read" | "admin";
+
+export interface LanTokenInfo {
+  id: string;
+  label: string;
+  scope: LanTokenScope;
+  created_at: string;
+  revoked_at?: string | null;
+  token_prefix: string;
+}
+
+export interface LanTokenCreated {
+  info: LanTokenInfo;
+  token: string;
+}
+
 export interface AppSettings {
   engine_mode: EngineMode;
   library_path: string;
@@ -233,6 +249,8 @@ export interface AppSettings {
   lan_enabled: boolean;
   lan_port: number;
   lan_token?: string;
+  /** Extra labeled LAN API tokens (R28). Secrets omitted after create. */
+  lan_tokens?: LanTokenInfo[];
   remote_host?: string;
   remote_token?: string;
   phash_threshold?: number;

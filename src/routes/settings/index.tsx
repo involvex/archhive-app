@@ -55,6 +55,8 @@ import type {
   VaultStatus,
   WatchFolderStatus,
   ScheduledBackupStatus,
+  LanTokenInfo,
+  LanTokenScope,
 } from "@/lib/types";
 import { DuplicateGroupCard } from "@/components/DuplicateGroupCard";
 import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
@@ -261,6 +263,12 @@ function SettingsPage() {
   const [lanBaseUrl, setLanBaseUrl] = useState<string | null>(null);
   const [lanHealth, setLanHealth] = useState("");
   const [checkingLanHealth, setCheckingLanHealth] = useState(false);
+  // R28: labeled scoped LAN tokens
+  const [lanScopedTokens, setLanScopedTokens] = useState<LanTokenInfo[]>([]);
+  const [lanTokenLabel, setLanTokenLabel] = useState("");
+  const [lanTokenScope, setLanTokenScope] = useState<LanTokenScope>("read");
+  const [lanTokenCreating, setLanTokenCreating] = useState(false);
+  const [createdLanSecret, setCreatedLanSecret] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState("…");
   const { open: showChangelog, setOpen: setShowChangelog } = useChangelogDialog(appVersion);
   const [installingBinary, setInstallingBinary] = useState<string | null>(null);
@@ -482,6 +490,52 @@ function SettingsPage() {
     setRuntimeLanToken(result.token);
     updateSettings({ lan_enabled: true, lan_token: result.token || undefined });
     setTestStatus("LAN token regenerated. Update mobile clients with the new token.");
+  }
+
+  const refreshLanScopedTokens = useCallback(async () => {
+    if (!caps.lanServer) return;
+    try {
+      setLanScopedTokens(await api.listLanTokens());
+    } catch (e) {
+      console.error("[settings] listLanTokens failed:", e);
+    }
+  }, [caps.lanServer]);
+
+  useEffect(() => {
+    if (!settings.lan_enabled || !caps.lanServer) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- load token list when LAN is on
+    void refreshLanScopedTokens();
+  }, [settings.lan_enabled, caps.lanServer, refreshLanScopedTokens]);
+
+  async function createScopedLanToken() {
+    const label = lanTokenLabel.trim();
+    if (!label) {
+      setTestStatus("Enter a label for the new LAN token.");
+      return;
+    }
+    setLanTokenCreating(true);
+    try {
+      const created = await api.createLanToken(label, lanTokenScope);
+      setCreatedLanSecret(created.token);
+      setLanTokenLabel("");
+      await refreshLanScopedTokens();
+      setTestStatus(`Created ${created.info.scope} token “${created.info.label}” — copy it now.`);
+    } catch (e) {
+      setTestStatus(e instanceof Error ? e.message : "Failed to create LAN token");
+    } finally {
+      setLanTokenCreating(false);
+    }
+  }
+
+  async function revokeScopedLanToken(id: string, label: string) {
+    if (!window.confirm(`Revoke token “${label}”? Devices using it will lose access.`)) return;
+    try {
+      await api.revokeLanToken(id);
+      await refreshLanScopedTokens();
+      setTestStatus(`Revoked token “${label}”.`);
+    } catch (e) {
+      setTestStatus(e instanceof Error ? e.message : "Failed to revoke LAN token");
+    }
   }
 
   async function enableLan() {
@@ -3379,6 +3433,116 @@ function SettingsPage() {
                           ? "Other phones/PCs: open the copied web link on the same Wi-Fi. Keep the sharing notification until you turn this off."
                           : "Mobile app: Settings → Engine → paste token. Phone browser: use Copy web link (includes token in URL when required)."}
                       </p>
+                    </div>
+                  )}
+                  {settings.lan_enabled && !isAndroidTauri() && (
+                    <div className="space-y-3 border-t border-[var(--color-border)] pt-3">
+                      <div>
+                        <p className="text-sm font-medium">Scoped API tokens</p>
+                        <p className="text-xs text-[var(--color-muted-foreground)]">
+                          Create labeled <strong>read</strong> (browse/stream) or{" "}
+                          <strong>admin</strong> (full API) tokens for devices. Use an admin token
+                          for the mobile app; read tokens for players/kiosks. Primary token above
+                          remains admin for QR / web link.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-end gap-2">
+                        <div className="min-w-[10rem] flex-1 space-y-1">
+                          <label className="text-xs text-[var(--color-muted-foreground)]">
+                            Label
+                          </label>
+                          <Input
+                            value={lanTokenLabel}
+                            onChange={(e) => setLanTokenLabel(e.target.value)}
+                            placeholder="Living room TV"
+                            maxLength={64}
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs text-[var(--color-muted-foreground)]">
+                            Scope
+                          </label>
+                          <select
+                            className="h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 text-sm"
+                            value={lanTokenScope}
+                            onChange={(e) => setLanTokenScope(e.target.value as LanTokenScope)}
+                          >
+                            <option value="read">read</option>
+                            <option value="admin">admin</option>
+                          </select>
+                        </div>
+                        <Button
+                          size="sm"
+                          disabled={lanTokenCreating}
+                          onClick={() => void createScopedLanToken()}
+                        >
+                          {lanTokenCreating ? "Creating…" : "Create token"}
+                        </Button>
+                      </div>
+                      {createdLanSecret && (
+                        <div className="space-y-2 rounded-md border border-amber-400/40 bg-amber-400/10 p-3">
+                          <p className="text-xs font-medium text-amber-200">
+                            Copy this token now — it won&apos;t be shown again.
+                          </p>
+                          <code className="block break-all text-xs">{createdLanSecret}</code>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                void navigator.clipboard
+                                  ?.writeText(createdLanSecret)
+                                  .then(() => setTestStatus("Scoped token copied"))
+                                  .catch(() => setTestStatus("Clipboard unavailable"));
+                              }}
+                            >
+                              Copy
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setCreatedLanSecret(null)}
+                            >
+                              Dismiss
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                      {lanScopedTokens.length > 0 && (
+                        <ul className="space-y-2 text-sm">
+                          {lanScopedTokens.map((t) => (
+                            <li
+                              key={t.id}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--color-border)] px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <span
+                                  className={
+                                    t.revoked_at
+                                      ? "line-through text-[var(--color-muted-foreground)]"
+                                      : "font-medium"
+                                  }
+                                >
+                                  {t.label}
+                                </span>
+                                <span className="ml-2 text-xs text-[var(--color-muted-foreground)]">
+                                  {t.scope} · {t.token_prefix}… ·{" "}
+                                  {t.revoked_at ? "revoked" : "active"}
+                                </span>
+                              </div>
+                              {!t.revoked_at && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => void revokeScopedLanToken(t.id, t.label)}
+                                >
+                                  Revoke
+                                </Button>
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                     </div>
                   )}
                 </>

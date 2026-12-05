@@ -514,6 +514,9 @@ pub struct AppSettings {
     pub lan_enabled: bool,
     pub lan_port: u16,
     pub lan_token: Option<String>,
+    /// Extra labeled LAN API tokens (R28). Primary host secret stays in `lan_token`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub lan_tokens: Vec<LanTokenRecord>,
     pub remote_host: Option<String>,
     pub remote_token: Option<String>,
     #[serde(default = "default_phash_threshold")]
@@ -911,6 +914,7 @@ impl Default for AppSettings {
             lan_enabled: false,
             lan_port: 8787,
             lan_token: None,
+            lan_tokens: Vec::new(),
             remote_host,
             remote_token: None,
             phash_threshold: default_phash_threshold(),
@@ -1322,6 +1326,47 @@ pub struct DiagnosticsData {
     pub library_path_set: bool,
     pub cookies_configured: bool,
     pub recent_logs: Vec<LogEntry>,
+}
+
+/// LAN API token scope (R28 / suggestions #37).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum LanTokenScope {
+    Read,
+    Admin,
+}
+
+/// Labeled LAN bearer token stored in `AppSettings.lan_tokens` (no SQL migration).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanTokenRecord {
+    pub id: String,
+    pub label: String,
+    pub scope: LanTokenScope,
+    /// Plaintext secret (same threat model as `lan_token`).
+    pub token: String,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<String>,
+}
+
+/// Public list row — never includes the secret after create.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanTokenInfo {
+    pub id: String,
+    pub label: String,
+    pub scope: LanTokenScope,
+    pub created_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revoked_at: Option<String>,
+    /// First 4 chars of the secret for UI identification.
+    pub token_prefix: String,
+}
+
+/// One-time create response (secret shown once).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LanTokenCreated {
+    pub info: LanTokenInfo,
+    pub token: String,
 }
 
 /// One subdirectory entry for the in-app folder picker (mobile fallback
