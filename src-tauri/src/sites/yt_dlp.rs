@@ -239,7 +239,7 @@ impl SidecarRunner {
         name: &str,
         args: &[String],
         cancel: Arc<AtomicBool>,
-        on_line: impl FnMut(&str),
+        mut on_line: impl FnMut(&str),
         output_dir: Option<&str>,
     ) -> AppResult<String> {
         // On Android, use the youtubedl-android Kotlin plugin for yt-dlp downloads.

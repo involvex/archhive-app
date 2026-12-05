@@ -14,6 +14,7 @@ use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::Emitter;
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_shell::ShellExt;
 
 /// iOS (and other non-Android mobile) never expose the API on the network.
