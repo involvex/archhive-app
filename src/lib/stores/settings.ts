@@ -20,6 +20,7 @@ const defaultSettings: AppSettings = {
   engine_mode: "local",
   library_path: "",
   naming_template: "{performer}/{title}.{ext}",
+  naming_template_overrides: {},
   lan_enabled: false,
   lan_port: 8787,
   remote_host: undefined,

@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Per-site naming template overrides (Settings → Library): downloads use the site override when set; auto-organize falls back to it when its own template is empty",
+      },
+      {
+        type: "added",
         text: "Scene Edit studio field (set/clear `studio_name`) and Browse → Studios browser for tube site brands with a jump to Library studios",
       },
       {

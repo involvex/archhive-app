@@ -1,8 +1,38 @@
 //! ArcHive naming templates (`{performer}/{title}.{ext}`) ↔ yt-dlp `-o` and
-//! scene-based path rendering for post-download organize (R19).
+//! scene-based path rendering for post-download organize (R19 / R22).
 
-use crate::models::Scene;
+use crate::models::{AppSettings, Scene};
 use std::path::{Component, Path, PathBuf};
+
+/// Pick the effective naming template for a site/adapter.
+///
+/// Precedence for downloads: non-empty `naming_template_overrides[site_id]` →
+/// global `naming_template`. Blank override values are ignored.
+pub fn resolve_naming_template<'a>(settings: &'a AppSettings, site_id: Option<&str>) -> &'a str {
+    if let Some(id) = site_id.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(over) = settings.naming_template_overrides.get(id) {
+            let trimmed = over.trim();
+            if !trimmed.is_empty() {
+                return trimmed;
+            }
+        }
+    }
+    settings.naming_template.as_str()
+}
+
+/// Template used by post-download organize: explicit auto-organize template,
+/// else the site override, else the global naming template.
+pub fn resolve_organize_template<'a>(settings: &'a AppSettings, site_id: Option<&str>) -> &'a str {
+    if let Some(t) = settings
+        .auto_organize_template
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        return t;
+    }
+    resolve_naming_template(settings, site_id)
+}
 
 /// Convert ArcHive naming templates to yt-dlp `-o` templates.
 ///
@@ -91,10 +121,7 @@ fn site_from_url(url: Option<&str>) -> String {
         return "unknown".to_string();
     };
     // Best-effort host without pulling in url crate.
-    let without_scheme = raw
-        .split_once("://")
-        .map(|(_, rest)| rest)
-        .unwrap_or(raw);
+    let without_scheme = raw.split_once("://").map(|(_, rest)| rest).unwrap_or(raw);
     let host = without_scheme
         .split(['/', '?', '#'])
         .next()
@@ -191,7 +218,10 @@ pub fn render_naming_template(
 
 /// Resolve a rendered relative template under `library_root`, rejecting escapes.
 pub fn resolve_under_library(library_root: &Path, relative: &str) -> Option<PathBuf> {
-    let root = library_root.canonicalize().ok().unwrap_or_else(|| library_root.to_path_buf());
+    let root = library_root
+        .canonicalize()
+        .ok()
+        .unwrap_or_else(|| library_root.to_path_buf());
     let mut dest = root.clone();
     for part in Path::new(relative).components() {
         match part {
@@ -207,7 +237,10 @@ pub fn resolve_under_library(library_root: &Path, relative: &str) -> Option<Path
         // On Windows, compare case-insensitively for drive letters.
         #[cfg(windows)]
         {
-            if !dest_str.to_ascii_lowercase().starts_with(&root_str.to_ascii_lowercase()) {
+            if !dest_str
+                .to_ascii_lowercase()
+                .starts_with(&root_str.to_ascii_lowercase())
+            {
                 return None;
             }
         }
@@ -299,5 +332,52 @@ mod tests {
     #[test]
     fn sanitize_collapses_spaces() {
         assert_eq!(sanitize_path_segment("  a  b!! "), "a_b");
+    }
+
+    #[test]
+    fn resolve_naming_template_uses_site_override() {
+        let mut settings = AppSettings::default();
+        settings.naming_template = "{title}.{ext}".into();
+        settings
+            .naming_template_overrides
+            .insert("pornhub".into(), "{site}/{title}.{ext}".into());
+        settings
+            .naming_template_overrides
+            .insert("youtube".into(), "   ".into());
+
+        assert_eq!(
+            resolve_naming_template(&settings, Some("pornhub")),
+            "{site}/{title}.{ext}"
+        );
+        assert_eq!(
+            resolve_naming_template(&settings, Some("youtube")),
+            "{title}.{ext}"
+        );
+        assert_eq!(
+            resolve_naming_template(&settings, Some("xvideos")),
+            "{title}.{ext}"
+        );
+        assert_eq!(resolve_naming_template(&settings, None), "{title}.{ext}");
+    }
+
+    #[test]
+    fn resolve_organize_template_prefers_auto_organize() {
+        let mut settings = AppSettings::default();
+        settings.naming_template = "{title}.{ext}".into();
+        settings
+            .naming_template_overrides
+            .insert("pornhub".into(), "{site}/{title}.{ext}".into());
+        settings.auto_organize_template = Some("{performer}/{title}.{ext}".into());
+
+        assert_eq!(
+            resolve_organize_template(&settings, Some("pornhub")),
+            "{performer}/{title}.{ext}"
+        );
+
+        settings.auto_organize_template = Some("  ".into());
+        assert_eq!(
+            resolve_organize_template(&settings, Some("pornhub")),
+            "{site}/{title}.{ext}"
+        );
     }
 }

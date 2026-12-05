@@ -2,7 +2,9 @@
 //! naming-template path under the library root (R19).
 
 use crate::db::Database;
-use crate::downloads::naming::{render_naming_template, resolve_under_library};
+use crate::downloads::naming::{
+    render_naming_template, resolve_organize_template, resolve_under_library,
+};
 use crate::error::{AppError, AppResult};
 use crate::library::thumbnail::{lq_path_for_thumb, storyboard_path_for_video};
 use crate::models::{AppSettings, AutoOrganizeMode, Scene};
@@ -23,14 +25,12 @@ pub fn organize_scene_files(
     library_path: &str,
     settings: &AppSettings,
     title_override: Option<&str>,
+    site_id: Option<&str>,
 ) -> AppResult<OrganizeResult> {
     if !settings.auto_organize_enabled {
         let scene = db.get_scene(scene_id)?;
         let path = scene.path.unwrap_or_default();
-        return Ok(OrganizeResult {
-            moved: false,
-            path,
-        });
+        return Ok(OrganizeResult { moved: false, path });
     }
 
     let scene = db.get_scene(scene_id)?;
@@ -45,19 +45,12 @@ pub fn organize_scene_files(
         )));
     }
 
-    let template = settings
-        .auto_organize_template
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(settings.naming_template.as_str());
+    let template = resolve_organize_template(settings, site_id);
 
     let relative = render_naming_template(template, &scene, title_override);
     let library_root = Path::new(library_path);
     let dest = resolve_under_library(library_root, &relative).ok_or_else(|| {
-        AppError::InvalidInput(format!(
-            "organize path escapes library root: {relative}"
-        ))
+        AppError::InvalidInput(format!("organize path escapes library root: {relative}"))
     })?;
 
     // Idempotent: already organized.
@@ -250,6 +243,7 @@ mod tests {
             lib.to_str().unwrap(),
             &settings,
             Some("My Clip"),
+            None,
         )
         .unwrap();
         assert!(result.moved);
@@ -277,9 +271,15 @@ mod tests {
         settings.auto_organize_mode = AutoOrganizeMode::Copy;
         settings.naming_template = "{performer}/{title}.{ext}".into();
 
-        let result =
-            organize_scene_files(&db, &id, lib.to_str().unwrap(), &settings, Some("My Clip"))
-                .unwrap();
+        let result = organize_scene_files(
+            &db,
+            &id,
+            lib.to_str().unwrap(),
+            &settings,
+            Some("My Clip"),
+            None,
+        )
+        .unwrap();
         assert!(result.moved);
         assert!(src.is_file());
         assert!(PathBuf::from(&result.path).is_file());
@@ -294,8 +294,44 @@ mod tests {
         let (id, src) = seed_scene(&db, &lib, "clip.mp4");
         let settings = AppSettings::default();
         let result =
-            organize_scene_files(&db, &id, lib.to_str().unwrap(), &settings, None).unwrap();
+            organize_scene_files(&db, &id, lib.to_str().unwrap(), &settings, None, None).unwrap();
         assert!(!result.moved);
         assert!(src.is_file());
+    }
+
+    #[test]
+    fn site_override_used_when_auto_template_empty() {
+        let dir = tempdir().unwrap();
+        let lib = dir.path().join("library");
+        fs::create_dir_all(&lib).unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let (id, _src) = seed_scene(&db, &lib, "clip.mp4");
+
+        let mut settings = AppSettings::default();
+        settings.auto_organize_enabled = true;
+        settings.auto_organize_mode = AutoOrganizeMode::Move;
+        settings.naming_template = "{title}.{ext}".into();
+        settings
+            .naming_template_overrides
+            .insert("pornhub".into(), "{site}/{title}.{ext}".into());
+        settings.library_path = lib.to_string_lossy().to_string();
+
+        let result = organize_scene_files(
+            &db,
+            &id,
+            lib.to_str().unwrap(),
+            &settings,
+            Some("My Clip"),
+            Some("pornhub"),
+        )
+        .unwrap();
+        assert!(result.moved);
+        let dest = PathBuf::from(&result.path);
+        let rel = dest.strip_prefix(&lib).unwrap();
+        let rel_str = rel.to_string_lossy().replace('\\', "/");
+        assert!(
+            rel_str.contains('/'),
+            "site override should nest under {{site}}: {rel_str}"
+        );
     }
 }

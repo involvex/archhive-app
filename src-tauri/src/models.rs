@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -499,6 +500,9 @@ pub struct AppSettings {
     pub engine_mode: EngineMode,
     pub library_path: String,
     pub naming_template: String,
+    /// Optional per-site (adapter id) naming templates. Missing/blank → `naming_template`.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub naming_template_overrides: HashMap<String, String>,
     pub lan_enabled: bool,
     pub lan_port: u16,
     pub lan_token: Option<String>,
@@ -895,6 +899,7 @@ impl Default for AppSettings {
             engine_mode,
             library_path,
             naming_template: "{performer}/{title}.{ext}".to_string(),
+            naming_template_overrides: HashMap::new(),
             lan_enabled: false,
             lan_port: 8787,
             lan_token: None,
