@@ -179,9 +179,9 @@ impl FfmpegProcessor {
             }));
         }
         let _ = tokio::fs::remove_file(&out).await;
-        tokio::fs::rename(&tmp, &out).await.map_err(|e| {
-            crate::error::AppError::Other(format!("storyboard rename failed: {e}"))
-        })?;
+        tokio::fs::rename(&tmp, &out)
+            .await
+            .map_err(|e| crate::error::AppError::Other(format!("storyboard rename failed: {e}")))?;
         Ok(out)
     }
 
@@ -269,6 +269,71 @@ impl FfmpegProcessor {
         Ok(out_path)
     }
 
+    /// Re-encode to H.264+AAC MP4 capped at `max_height` (R25 Optimize).
+    ///
+    /// Progress mirrors `download_hls`: parse `time=` when `duration_secs` is set,
+    /// throttle callbacks to ~2% / 2s. Caller owns temp→final rename and DB updates.
+    pub async fn transcode(
+        &self,
+        input: &Path,
+        output: &Path,
+        max_height: u32,
+        duration_secs: Option<u32>,
+        mut on_progress: Option<impl FnMut(Option<f32>)>,
+    ) -> AppResult<()> {
+        let height = max_height.max(1);
+        let vf = scale_filter(height);
+        let args = vec![
+            "-y".to_string(),
+            "-hide_banner".to_string(),
+            "-loglevel".to_string(),
+            "info".to_string(),
+            "-i".to_string(),
+            input.to_string_lossy().to_string(),
+            "-vf".to_string(),
+            vf,
+            "-c:v".to_string(),
+            "libx264".to_string(),
+            "-preset".to_string(),
+            "medium".to_string(),
+            "-crf".to_string(),
+            "23".to_string(),
+            "-c:a".to_string(),
+            "aac".to_string(),
+            "-b:a".to_string(),
+            "128k".to_string(),
+            "-movflags".to_string(),
+            "+faststart".to_string(),
+            output.to_string_lossy().to_string(),
+        ];
+
+        let mut last_fraction = 0.0f32;
+        let mut last_emit = std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(10))
+            .unwrap_or_else(std::time::Instant::now);
+        self.runner
+            .spawn_ffmpeg(&args, |line| {
+                let Some(t) = parse_ffmpeg_time(line) else {
+                    return;
+                };
+                let fraction = duration_secs
+                    .filter(|d| *d > 0)
+                    .map(|d| (t / f64::from(d)).clamp(0.0, 1.0) as f32);
+                let advanced = fraction.is_some_and(|f| f >= last_fraction + 0.02);
+                if advanced || last_emit.elapsed() >= std::time::Duration::from_secs(2) {
+                    if let Some(f) = fraction {
+                        last_fraction = f;
+                    }
+                    last_emit = std::time::Instant::now();
+                    if let Some(cb) = on_progress.as_mut() {
+                        cb(fraction);
+                    }
+                }
+            })
+            .await?;
+        Ok(())
+    }
+
     /// Check whether ffmpeg/ffprobe binaries are reachable.
     /// Returns `Ok(())` if both are reachable, or an error message.
     #[allow(dead_code)]
@@ -304,9 +369,42 @@ fn parse_ffmpeg_time(line: &str) -> Option<f64> {
     Some(h * 3600.0 + m * 60.0 + s)
 }
 
+/// Scale filter that never upscales (`min(H,ih)`).
+pub fn scale_filter(max_height: u32) -> String {
+    format!("scale=-2:'min({max_height},ih)'")
+}
+
+/// Temp encode target next to the source video.
+pub fn transcode_temp_path(input: &Path) -> PathBuf {
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    input.with_file_name(format!("{stem}.transcode.tmp.mp4"))
+}
+
+/// Backup name for keep-original (`{stem}.orig.{ext}`).
+pub fn original_backup_path(input: &Path) -> PathBuf {
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    let ext = input.extension().and_then(|e| e.to_str()).unwrap_or("mp4");
+    input.with_file_name(format!("{stem}.orig.{ext}"))
+}
+
+/// Final optimized path is always `{stem}.mp4`.
+pub fn optimized_output_path(input: &Path) -> PathBuf {
+    input.with_extension("mp4")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_ffmpeg_time;
+    use super::{
+        optimized_output_path, original_backup_path, parse_ffmpeg_time, scale_filter,
+        transcode_temp_path,
+    };
+    use std::path::Path;
 
     #[test]
     fn parses_progress_timestamp() {
@@ -318,5 +416,25 @@ mod tests {
     fn rejects_missing_timestamp() {
         assert!(parse_ffmpeg_time("frame= 1 fps=0 q=-1.0 size= 0kB time=N/A speed=N/A").is_none());
         assert!(parse_ffmpeg_time("video:1234kB audio:0kB").is_none());
+    }
+
+    #[test]
+    fn scale_filter_caps_height() {
+        assert_eq!(scale_filter(720), "scale=-2:'min(720,ih)'");
+        assert_eq!(scale_filter(480), "scale=-2:'min(480,ih)'");
+    }
+
+    #[test]
+    fn path_helpers_use_stem() {
+        let input = Path::new("/lib/clip.webm");
+        assert_eq!(
+            transcode_temp_path(input),
+            Path::new("/lib/clip.transcode.tmp.mp4")
+        );
+        assert_eq!(
+            original_backup_path(input),
+            Path::new("/lib/clip.orig.webm")
+        );
+        assert_eq!(optimized_output_path(input), Path::new("/lib/clip.mp4"));
     }
 }

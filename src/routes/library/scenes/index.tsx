@@ -16,6 +16,7 @@ import { IdentifyDialog } from "@/components/IdentifyDialog";
 import { ScenePlayerDialog } from "@/components/ScenePlayerDialog";
 import { SceneBulkEditBar } from "@/components/SceneBulkEditBar";
 import { SceneContextMenu, type SceneContextMenuState } from "@/components/SceneContextMenu";
+import { OptimizeScenesDialog } from "@/components/OptimizeScenesDialog";
 import { SceneCard } from "@/components/SceneCard";
 import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { ErrorState } from "@/components/ErrorState";
@@ -187,6 +188,7 @@ function ScenesPage() {
   const [bulkCollectionOpen, setBulkCollectionOpen] = useState(false);
   const [collections, setCollections] = useState<Collection[]>([]);
   const [deleteTarget, setDeleteTarget] = useState<Scene | null>(null);
+  const [optimizeIds, setOptimizeIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   // Media vault: only offer "Move to vault" when the feature is enabled.
@@ -764,6 +766,7 @@ function ScenesPage() {
             .catch(() => setCollections([]))
             .finally(() => setBulkCollectionOpen(true));
         }}
+        onOptimize={() => setOptimizeIds([...selectedIds])}
       />
 
       <div className="flex items-center gap-2">
@@ -1221,8 +1224,19 @@ function ScenesPage() {
         }
         onRenameFile={(s) => void renameFileToTitle(s)}
         onRegenThumb={(s) => void regenerateThumb(s)}
+        onOptimize={(s) => setOptimizeIds([s.id])}
         onDelete={(s) => setDeleteTarget(s)}
         onMoveToVault={vaultEnabled ? (s) => void moveToVault(s) : undefined}
+      />
+
+      <OptimizeScenesDialog
+        sceneIds={optimizeIds}
+        open={optimizeIds.length > 0}
+        onClose={() => setOptimizeIds([])}
+        onDone={() => {
+          refresh();
+          setSelectedIds(new Set());
+        }}
       />
 
       {deleteTarget && (

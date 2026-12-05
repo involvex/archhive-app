@@ -816,6 +816,14 @@ pub async fn probe_scene_metadata(
 }
 
 #[tauri::command]
+pub async fn transcode_scenes(
+    state: State<'_, Arc<AppState>>,
+    request: crate::models::TranscodeScenesRequest,
+) -> CmdResult<crate::models::TranscodeScenesResult> {
+    map_err(state.transcode_scenes(request).await)
+}
+
+#[tauri::command]
 pub async fn probe_library_durations(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,

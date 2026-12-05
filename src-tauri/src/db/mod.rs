@@ -946,6 +946,32 @@ impl Database {
         Ok(())
     }
 
+    /// Force-set width/height after a transcode (fill-only `update_scene_resolution` skips).
+    pub fn set_scene_resolution(&self, id: &str, width: u32, height: u32) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        conn.execute(
+            "UPDATE scenes SET width = ?2, height = ?3 WHERE id = ?1",
+            params![id, width, height],
+        )?;
+        Ok(())
+    }
+
+    /// Force-set duration after a transcode (fill-only `update_scene_duration` skips).
+    pub fn set_scene_duration(&self, id: &str, duration_secs: u32) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        conn.execute(
+            "UPDATE scenes SET duration = ?2 WHERE id = ?1",
+            params![id, duration_secs],
+        )?;
+        Ok(())
+    }
+
     pub fn update_scene_file_size(&self, id: &str, file_size: u64) -> AppResult<()> {
         let conn = self
             .conn
@@ -4648,5 +4674,27 @@ mod tests {
             .set_performer_aliases("missing", &["x".into()])
             .unwrap_err();
         assert!(err.to_string().contains("missing"));
+    }
+
+    #[test]
+    fn set_scene_resolution_overwrites_existing() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let id = test_scene(&db, "Res clip", None);
+        db.set_scene_resolution(&id, 1920, 1080).unwrap();
+        let scene = db.get_scene(&id).unwrap();
+        assert_eq!(scene.width, Some(1920));
+        assert_eq!(scene.height, Some(1080));
+
+        db.set_scene_resolution(&id, 1280, 720).unwrap();
+        let updated = db.get_scene(&id).unwrap();
+        assert_eq!(updated.width, Some(1280));
+        assert_eq!(updated.height, Some(720));
+
+        // Fill-only helper must not clobber a downscale.
+        db.update_scene_resolution(&id, 640, 360).unwrap();
+        let still = db.get_scene(&id).unwrap();
+        assert_eq!(still.width, Some(1280));
+        assert_eq!(still.height, Some(720));
     }
 }
