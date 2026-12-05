@@ -1131,6 +1131,21 @@ export const api = {
     await localInvoke("update_performer_attributes", { id, ...body });
   },
 
+  /** Replace performer aliases (empty array clears). Returns the normalized list. */
+  async setPerformerAliases(id: string, aliases: string[]): Promise<string[]> {
+    if (shouldUseRemoteApi()) {
+      const res = await remoteFetch<{ aliases: string[] }>(
+        `/api/performers/${encodeURIComponent(id)}/aliases`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ aliases }),
+        },
+      );
+      return res.aliases ?? [];
+    }
+    return localInvoke<string[]>("set_performer_aliases", { id, aliases });
+  },
+
   async listTags(): Promise<Tag[]> {
     return localOrRemote("list_tags", undefined, "/api/tags");
   },

@@ -31,6 +31,9 @@ function PerformerDetailPage() {
   const [hairEdit, setHairEdit] = useState("");
   const [attrSaving, setAttrSaving] = useState(false);
   const [attrError, setAttrError] = useState("");
+  const [aliasDraft, setAliasDraft] = useState("");
+  const [aliasSaving, setAliasSaving] = useState(false);
+  const [aliasError, setAliasError] = useState("");
   // StashDB performer linking.
   const [stashMatches, setStashMatches] = useState<StashPerformerMatch[] | null>(null);
   const [stashSearching, setStashSearching] = useState(false);
@@ -55,6 +58,8 @@ function PerformerDetailPage() {
         setCupEdit(found?.cup_size ?? "");
         setHairEdit(found?.hair_color ?? "");
         setAttrError("");
+        setAliasDraft((found?.aliases ?? []).join(", "));
+        setAliasError("");
         setMergeTargetId("");
         setMergeError("");
         if (!found) {
@@ -157,6 +162,42 @@ function PerformerDetailPage() {
           Filter scenes
         </Button>
       </div>
+      <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-3 sm:flex-row sm:items-end">
+        <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-[var(--color-muted-foreground)]">
+          Aliases (comma-separated)
+          <input
+            className="h-9 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 text-sm text-[var(--color-foreground)]"
+            value={aliasDraft}
+            onChange={(e) => setAliasDraft(e.target.value)}
+            placeholder="Jane, JD, …"
+          />
+        </label>
+        <Button
+          size="sm"
+          disabled={aliasSaving}
+          onClick={() => {
+            const aliases = aliasDraft
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+            setAliasSaving(true);
+            setAliasError("");
+            void api
+              .setPerformerAliases(performer.id, aliases)
+              .then((saved) => {
+                setAliasDraft(saved.join(", "));
+                setPerformer((prev) => (prev ? { ...prev, aliases: saved } : prev));
+              })
+              .catch((e) =>
+                setAliasError(e instanceof Error ? e.message : String(e) || "Save failed"),
+              )
+              .finally(() => setAliasSaving(false));
+          }}
+        >
+          {aliasSaving ? "Saving…" : "Save aliases"}
+        </Button>
+      </div>
+      {aliasError && <p className="text-xs text-red-400">{aliasError}</p>}
       <div className="flex flex-col gap-2 rounded-lg border border-[var(--color-border)] bg-[var(--color-card)] p-3 sm:flex-row sm:items-end">
         <label className="flex flex-1 flex-col gap-1 text-xs font-medium text-[var(--color-muted-foreground)]">
           Cup size

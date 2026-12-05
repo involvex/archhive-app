@@ -1,5 +1,6 @@
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "react-hot-toast";
 import { api } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import type { Tag } from "@/lib/types";
@@ -50,6 +51,9 @@ function TagsPage() {
   const navigate = useNavigate();
   const [tags, setTags] = useState<Tag[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | "root" | null>(null);
+  const [reparenting, setReparenting] = useState(false);
 
   useEffect(() => {
     void api.listTags().then(setTags).catch(console.error);
@@ -77,10 +81,37 @@ function TagsPage() {
     });
   }
 
+  const reparent = useCallback(
+    async (childId: string, parentId: string | null) => {
+      if (reparenting) return;
+      if (parentId === childId) return;
+      const current = tags.find((t) => t.id === childId);
+      const currentParent = current?.parent_id ?? null;
+      if (currentParent === parentId) return;
+      setReparenting(true);
+      try {
+        const updated = await api.setTagParent(childId, parentId);
+        setTags((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+      } catch (e) {
+        toast.error(e instanceof Error ? e.message : "Could not reparent tag");
+      } finally {
+        setReparenting(false);
+        setDragId(null);
+        setDropTarget(null);
+      }
+    },
+    [reparenting, tags],
+  );
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h2 className="text-2xl font-bold">Tags</h2>
+        <div>
+          <h2 className="text-2xl font-bold">Tags</h2>
+          <p className="text-xs text-[var(--color-muted-foreground)]">
+            Drag a tag onto another to nest it, or onto Root to clear the parent.
+          </p>
+        </div>
         {selected.size > 0 && (
           <Button size="sm" onClick={applyFilter}>
             <Filter className="mr-1 h-3.5 w-3.5" />
@@ -88,17 +119,65 @@ function TagsPage() {
           </Button>
         )}
       </div>
+      <div
+        className={`rounded-md border border-dashed px-3 py-2 text-xs transition-colors ${
+          dropTarget === "root"
+            ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10 text-[var(--color-foreground)]"
+            : "border-[var(--color-border)] text-[var(--color-muted-foreground)]"
+        }`}
+        onDragOver={(e) => {
+          if (!dragId) return;
+          e.preventDefault();
+          setDropTarget("root");
+        }}
+        onDragLeave={() => {
+          if (dropTarget === "root") setDropTarget(null);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const id = dragId ?? e.dataTransfer.getData("text/tag-id");
+          if (id) void reparent(id, null);
+        }}
+      >
+        Drop here for root (no parent)
+      </div>
       <div className="flex flex-col gap-1.5">
         {rows.map((tag) => {
           const checked = selected.has(tag.name);
+          const isDrop = dropTarget === tag.id;
           return (
             <div
               key={tag.id}
+              draggable={!reparenting}
+              onDragStart={(e) => {
+                setDragId(tag.id);
+                e.dataTransfer.setData("text/tag-id", tag.id);
+                e.dataTransfer.effectAllowed = "move";
+              }}
+              onDragEnd={() => {
+                setDragId(null);
+                setDropTarget(null);
+              }}
+              onDragOver={(e) => {
+                if (!dragId || dragId === tag.id) return;
+                e.preventDefault();
+                setDropTarget(tag.id);
+              }}
+              onDragLeave={() => {
+                if (dropTarget === tag.id) setDropTarget(null);
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const id = dragId ?? e.dataTransfer.getData("text/tag-id");
+                if (id && id !== tag.id) void reparent(id, tag.id);
+              }}
               className={`inline-flex max-w-full items-center gap-1 rounded-full border pr-1 pl-3 py-1 text-sm transition-colors ${
-                checked
-                  ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10"
-                  : "border-[var(--color-border)] bg-[var(--color-card)] hover:border-[var(--color-primary)]"
-              }`}
+                isDrop
+                  ? "border-[var(--color-primary)] bg-[var(--color-primary)]/15"
+                  : checked
+                    ? "border-[var(--color-primary)] bg-[var(--color-primary)]/10"
+                    : "border-[var(--color-border)] bg-[var(--color-card)] hover:border-[var(--color-primary)]"
+              } ${dragId === tag.id ? "opacity-60" : ""}`}
               style={{ marginLeft: `${tag.depth * 16}px` }}
             >
               <button

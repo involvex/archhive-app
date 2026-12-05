@@ -827,6 +827,10 @@ impl AppState {
             .update_performer_attributes(id, cup_size, hair_color)
     }
 
+    pub fn set_performer_aliases(&self, id: &str, aliases: &[String]) -> AppResult<Vec<String>> {
+        self.db.set_performer_aliases(id, aliases)
+    }
+
     pub fn set_performer_image(&self, id: &str, image: Option<&str>) -> AppResult<()> {
         self.db.update_performer_image(id, image)
     }

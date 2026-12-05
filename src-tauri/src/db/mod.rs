@@ -3363,6 +3363,22 @@ impl Database {
             .ok_or_else(|| AppError::NotFound(format!("tag {tag_id}")))
     }
 
+    /// Normalize alias list: trim, drop empties, case-insensitive dedupe, cap 50.
+    fn normalize_alias_list(aliases: &[String]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for alias in aliases {
+            let alias = alias.trim();
+            if alias.is_empty() || out.iter().any(|e| e.eq_ignore_ascii_case(alias)) {
+                continue;
+            }
+            out.push(alias.to_string());
+            if out.len() >= 50 {
+                break;
+            }
+        }
+        out
+    }
+
     /// Union new aliases into a performer (case-insensitive, ordered, capped).
     pub fn merge_performer_aliases(&self, performer_id: &str, aliases: &[String]) -> AppResult<()> {
         let conn = self
@@ -3379,12 +3395,11 @@ impl Database {
             .flatten();
         let mut merged: Vec<String> =
             serde_json::from_str(current.as_deref().unwrap_or("[]")).unwrap_or_default();
-        for alias in aliases {
-            let alias = alias.trim();
-            if alias.is_empty() || merged.iter().any(|e| e.eq_ignore_ascii_case(alias)) {
+        for alias in Self::normalize_alias_list(aliases) {
+            if merged.iter().any(|e| e.eq_ignore_ascii_case(&alias)) {
                 continue;
             }
-            merged.push(alias.to_string());
+            merged.push(alias);
             if merged.len() >= 50 {
                 break;
             }
@@ -3396,6 +3411,37 @@ impl Database {
             params![performer_id, json],
         )?;
         Ok(())
+    }
+
+    /// Replace performer aliases (R24). Empty list clears. Missing performer → NotFound.
+    pub fn set_performer_aliases(
+        &self,
+        performer_id: &str,
+        aliases: &[String],
+    ) -> AppResult<Vec<String>> {
+        let cleaned = Self::normalize_alias_list(aliases);
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let exists: bool = conn
+            .query_row(
+                "SELECT 1 FROM performers WHERE id = ?1",
+                params![performer_id],
+                |_| Ok(true),
+            )
+            .optional()?
+            .unwrap_or(false);
+        if !exists {
+            return Err(AppError::NotFound(format!("performer {performer_id}")));
+        }
+        let json = serde_json::to_string(&cleaned)
+            .map_err(|e| AppError::Other(format!("aliases serialize: {e}")))?;
+        conn.execute(
+            "UPDATE performers SET aliases = ?2 WHERE id = ?1",
+            params![performer_id, json],
+        )?;
+        Ok(cleaned)
     }
 
     /// Scenes not yet enriched from StashDB that have matchable fingerprints
@@ -4570,5 +4616,37 @@ mod tests {
         assert_eq!(updated.parent_id.as_deref(), Some(parent.id.as_str()));
         let cleared = db.set_tag_parent(&child.id, None).unwrap();
         assert!(cleared.parent_id.is_none());
+    }
+
+    #[test]
+    fn set_performer_aliases_replaces_and_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let id = db.upsert_performer("Jane Doe").unwrap();
+
+        let set = db
+            .set_performer_aliases(
+                &id,
+                &[
+                    "  Jane  ".into(),
+                    "jane".into(),
+                    "JD".into(),
+                    "".into(),
+                    "  ".into(),
+                ],
+            )
+            .unwrap();
+        assert_eq!(set, vec!["Jane".to_string(), "JD".to_string()]);
+        let performer = db.get_performer(&id).unwrap();
+        assert_eq!(performer.aliases, set);
+
+        let cleared = db.set_performer_aliases(&id, &[]).unwrap();
+        assert!(cleared.is_empty());
+        assert!(db.get_performer(&id).unwrap().aliases.is_empty());
+
+        let err = db
+            .set_performer_aliases("missing", &["x".into()])
+            .unwrap_err();
+        assert!(err.to_string().contains("missing"));
     }
 }

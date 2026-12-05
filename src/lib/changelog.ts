@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Performer alias editor, drag-to-reparent on the Tags tree, and bulk retag from library selection (SceneBulkEditBar)",
+      },
+      {
+        type: "added",
         text: "Configurable keyboard shortcuts (Settings → Desktop) plus Ctrl+K command palette fuzzy jump to scenes, performers, and tags",
       },
       {

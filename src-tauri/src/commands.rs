@@ -1048,6 +1048,15 @@ pub fn update_performer_attributes(
 }
 
 #[tauri::command]
+pub fn set_performer_aliases(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    aliases: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    map_err(state.set_performer_aliases(&id, &aliases))
+}
+
+#[tauri::command]
 pub fn set_performer_image(
     state: State<'_, Arc<AppState>>,
     id: String,

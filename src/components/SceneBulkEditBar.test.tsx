@@ -60,3 +60,42 @@ describe("SceneBulkEditBar — suggest tags (R03)", () => {
     await waitFor(() => expect(batch).not.toHaveBeenCalled());
   });
 });
+
+describe("SceneBulkEditBar — apply tags (R24)", () => {
+  it("sends tags_add on Apply in add mode", async () => {
+    const batch = vi.spyOn(api, "batchUpdateScenes").mockResolvedValue({ updated: 2 });
+    const onApplied = vi.fn();
+    const onClear = vi.fn();
+
+    render(<SceneBulkEditBar selectedIds={["s1", "s2"]} onClear={onClear} onApplied={onApplied} />);
+    fireEvent.change(screen.getByPlaceholderText(/add tags/i), {
+      target: { value: "Solo, Outdoor" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /apply to selected/i }));
+
+    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
+    expect(batch.mock.calls[0][0]).toMatchObject({
+      scene_ids: ["s1", "s2"],
+      tags_add: ["Solo", "Outdoor"],
+    });
+    expect(onApplied).toHaveBeenCalledTimes(1);
+    expect(onClear).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends tags_remove on Apply in remove mode", async () => {
+    const batch = vi.spyOn(api, "batchUpdateScenes").mockResolvedValue({ updated: 1 });
+
+    render(<SceneBulkEditBar selectedIds={["s1"]} onClear={vi.fn()} onApplied={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /^remove$/i }));
+    fireEvent.change(screen.getByPlaceholderText(/remove tags/i), {
+      target: { value: "Solo" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /apply to selected/i }));
+
+    await waitFor(() => expect(batch).toHaveBeenCalledTimes(1));
+    expect(batch.mock.calls[0][0]).toMatchObject({
+      scene_ids: ["s1"],
+      tags_remove: ["Solo"],
+    });
+  });
+});
