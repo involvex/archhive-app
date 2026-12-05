@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Configurable keyboard shortcuts (Settings → Desktop) plus Ctrl+K command palette fuzzy jump to scenes, performers, and tags",
+      },
+      {
+        type: "added",
         text: "Per-site naming template overrides (Settings → Library): downloads use the site override when set; auto-organize falls back to it when its own template is empty",
       },
       {

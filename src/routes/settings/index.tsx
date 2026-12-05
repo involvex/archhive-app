@@ -28,6 +28,7 @@ import QRCode from "react-qr-code";
 import { getPluginSettingsPanels } from "@/lib/plugins/loader";
 import { NamingTemplateEditor } from "@/components/NamingTemplateEditor";
 import { SiteNamingOverrides } from "@/components/SiteNamingOverrides";
+import { ShortcutMapSettings } from "@/components/ShortcutMapSettings";
 import {
   buildSavedSearchBackup,
   parseSavedSearchBackup,
@@ -3686,6 +3687,14 @@ function SettingsPage() {
             </CardHeader>
             <CardContent>
               <AppearanceSection />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Keyboard Shortcuts</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <ShortcutMapSettings />
             </CardContent>
           </Card>
           <Card>

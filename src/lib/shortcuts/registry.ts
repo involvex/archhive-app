@@ -21,16 +21,43 @@ export function unregisterShortcut(id: string): void {
   if (idx !== -1) shortcuts.splice(idx, 1);
 }
 
+/** Enabled shortcuts only (matching + help). */
 export function getAllShortcuts(): Shortcut[] {
   return shortcuts.filter((s) => s.enabled !== false);
 }
 
+/** All registered shortcuts including disabled (Settings map). */
+export function getRegisteredShortcuts(): Shortcut[] {
+  return [...shortcuts];
+}
+
+export function setShortcutEnabled(id: string, enabled: boolean): boolean {
+  const s = shortcuts.find((x) => x.id === id);
+  if (!s) return false;
+  s.enabled = enabled;
+  return true;
+}
+
+export function setShortcutKeys(id: string, keys: string): boolean {
+  const trimmed = keys.trim();
+  if (!trimmed) return false;
+  const s = shortcuts.find((x) => x.id === id);
+  if (!s) return false;
+  s.keys = trimmed;
+  return true;
+}
+
+/** Test helper — clears the in-memory registry. */
+export function __resetShortcutsForTests(): void {
+  shortcuts.length = 0;
+}
+
 export function matchShortcut(e: KeyboardEvent): Shortcut | null {
-  const target = e.target as HTMLElement;
+  const target = e.target as HTMLElement | null;
   const inInput =
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
-    target.isContentEditable;
+    Boolean(target?.isContentEditable);
 
   for (const s of getAllShortcuts()) {
     if (inInput) continue;
