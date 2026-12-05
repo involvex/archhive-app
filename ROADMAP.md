@@ -8,16 +8,17 @@
 
 ## Now
 
-- [ ] R22 Per-site naming template overrides
+- [ ] R23 Configurable shortcuts + fuzzy palette jump
 
 ## Later
 
-- [ ] R22–R30 Wave 1 items (see table below)
+- [ ] R23–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R22 Per-site naming template overrides — `naming_template_overrides` map + download/organize resolve
 - [x] R21 Studio editing + browse-side studio browser — Scene Edit `studio_name` + `/browse/studios`
 - [x] R20 Fuzzy alias suggestions + studio from URL — alias-aware suggest + domain studio (aggregate allowlist)
 - [x] R19 Post-download auto-organize (move/copy) — `render_naming_template` + move/copy sidecars
@@ -89,7 +90,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R19 | ~~Post-download auto-organize (move/copy)~~ **done**     | #13        | M      | —                                                                                                          | Shared `render_naming_template(scene)`; optional move/copy into `{performer}/{title}.{ext}` with sidecars        |
 | R20 | ~~Fuzzy alias suggestions + studio from URL~~ **done**   | #1/#7      | M      | —                                                                                                          | Suggestions match normalized aliases; completion pipeline fills studio from domain with aggregate-site allowlist |
 | R21 | ~~Studio editing + browse-side studio browser~~ **done** | #7         | S      | —                                                                                                          | Scene Edit sets/clears `studio_name`; Browse `/browse/studios` lists tube brands + Library studios link          |
-| R22 | Per-site naming template overrides                       | #9         | M      | `AppSettings` is serde-defaulted JSON; `manager.rs:288` already has `job.adapter`                          | Override per site in Settings; download uses that site's template                                                |
+| R22 | ~~Per-site naming template overrides~~ **done**          | #9         | M      | —                                                                                                          | `naming_template_overrides[site]` in Settings; download + organize resolve via `job.adapter`                     |
 | R23 | Configurable shortcuts + fuzzy palette jump              | #10        | M      | `shortcuts/registry.ts` supports enable/disable + re-register; client-side list filtering                  | Shortcut map in Settings; palette jumps to scenes/performers/tags by name                                        |
 | R24 | Alias editor + tag reparent + bulk retag                 | #29        | S      | `setTagParent` + `batch_update_scenes` already exist                                                       | Performer aliases editable; tag tree drag-to-reparent; bulk retag from selection                                 |
 | R25 | Optimize / transcode action                              | #35        | M      | ffmpeg sidecar bundled; DB updaters (`update_scene_file_size`/`duration`) exist; zero transcode code today | `FfmpegProcessor::transcode` with progress; per-scene + bulk action; keep original option                        |

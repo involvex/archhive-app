@@ -27,6 +27,7 @@ import {
 import QRCode from "react-qr-code";
 import { getPluginSettingsPanels } from "@/lib/plugins/loader";
 import { NamingTemplateEditor } from "@/components/NamingTemplateEditor";
+import { SiteNamingOverrides } from "@/components/SiteNamingOverrides";
 import {
   buildSavedSearchBackup,
   parseSavedSearchBackup,
@@ -1967,6 +1968,15 @@ function SettingsPage() {
                 onChange={(template) => patchHostSettings({ naming_template: template })}
                 disabled={!hostSettings}
               />
+              <SiteNamingOverrides
+                sites={sites}
+                globalTemplate={hostSettings?.naming_template || "{performer}/{title}.{ext}"}
+                overrides={hostSettings?.naming_template_overrides ?? {}}
+                onChange={(naming_template_overrides) =>
+                  patchHostSettings({ naming_template_overrides })
+                }
+                disabled={!hostSettings}
+              />
               <div className="space-y-3 rounded-md border border-[var(--color-border)] p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
@@ -2015,7 +2025,10 @@ function SettingsPage() {
                         auto_organize_template: e.target.value.trim() ? e.target.value : null,
                       })
                     }
-                    placeholder={hostSettings?.naming_template || "{performer}/{title}.{ext}"}
+                    placeholder={
+                      hostSettings?.naming_template ||
+                      "{performer}/{title}.{ext} (or per-site override)"
+                    }
                     className="mt-1 font-mono text-sm"
                     disabled={!hostSettings?.auto_organize_enabled}
                   />

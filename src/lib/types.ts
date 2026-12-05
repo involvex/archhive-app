@@ -228,6 +228,8 @@ export interface AppSettings {
   engine_mode: EngineMode;
   library_path: string;
   naming_template: string;
+  /** Optional per-site (adapter id) naming templates. Missing/blank → naming_template. */
+  naming_template_overrides?: Record<string, string>;
   lan_enabled: boolean;
   lan_port: number;
   lan_token?: string;

@@ -147,7 +147,7 @@ impl DownloadManager {
         let plan = DownloadPlan {
             url: url.to_string(),
             output_template: crate::downloads::naming::to_ytdlp_output_template(
-                &settings.naming_template,
+                crate::downloads::naming::resolve_naming_template(&settings, Some(adapter)),
             ),
             tool,
             title: title.map(|s| s.to_string()),
@@ -289,7 +289,7 @@ fn plan_from_job(db: &Database, job: &DownloadJob) -> AppResult<DownloadPlan> {
     Ok(DownloadPlan {
         url: job.url.clone(),
         output_template: crate::downloads::naming::to_ytdlp_output_template(
-            &settings.naming_template,
+            crate::downloads::naming::resolve_naming_template(&settings, Some(&job.adapter)),
         ),
         tool,
         title: job.title.clone(),
@@ -907,6 +907,7 @@ async fn run_job_with_plan(
                         &settings.library_path,
                         &settings,
                         Some(plan_title.as_str()),
+                        Some(job.adapter.as_str()),
                     ) {
                         Ok(r) => {
                             if r.moved {
