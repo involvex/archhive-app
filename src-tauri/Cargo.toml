@@ -4,6 +4,9 @@ version = "0.9.5"
 description = "Cross-platform media browser, downloader, and library manager"
 authors = ["you"]
 edition = "2021"
+# Required once [[bin]] targets exist (e.g. archhive-db) so `tauri build` knows
+# which binary is the desktop app (auto-discovered from src/main.rs).
+default-run = "archhive-app"
 
 [lib]
 name = "archhive_app_lib"
