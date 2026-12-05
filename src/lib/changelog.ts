@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Offline DB tool `archhive-db` (status / migrate / check) plus shared `run_migrations` with a `schema_migrations` ledger and SQLite integrity_check",
+      },
+      {
+        type: "added",
         text: "LAN scoped API tokens: create labeled read (browse/stream) or admin tokens and revoke them in Settings → LAN; read tokens get 403 on mutations",
       },
       {

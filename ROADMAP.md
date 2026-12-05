@@ -8,16 +8,16 @@
 
 ## Now
 
-- [ ] R29 Migration runner + integrity check
+- [ ] R30 Embedded per-site cookie import in wizard
 
 ## Later
 
-- [ ] R29–R30 Wave 1 items (see table below)
-- [ ] R31–R40 Wave 2 items (see table below)
+- [ ] R30 Wave 1 leftover + R31–R40 Wave 2 items (see tables below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R29 Migration runner + integrity check — `run_migrations` + `schema_migrations` ledger + `archhive-db` CLI (`status`/`migrate`/`check`)
 - [x] R28 LAN scoped read-only tokens — `read`/`admin` labeled tokens + revoke list in Settings → LAN
 - [x] R27 Manual "Record live" (capped + cancellable) — `record_livestream` + ffmpeg `-t` + cancel kills + partial import
 - [x] R26 Bulk rename/move + orphan cleaner in Files UI — apply naming + orphan multi-select delete
@@ -103,7 +103,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R26 | ~~Bulk rename/move + orphan cleaner in Files UI~~ **done** | #40        | M      | —                                                                                                     | Apply naming template to Files selection; orphan multi-select delete + size totals; owned-thumb matching fix     |
 | R27 | Manual "Record live" (capped + cancellable)                | #30 manual | M      | `DownloadTool::FfmpegHls`, `download_hls`, `resolve_livestream`, import pipeline all exist            | `record_livestream` builds HLS plan; `-t` cap; cancel kills ffmpeg; partial file imports                         |
 | R28 | LAN scoped read-only tokens                                | #37 core   | M      | `ApiState` + loopback read-only allowlist is a template; `AppSettings` serde defaults avoid migration | `read`/`admin` tokens with labels + revoke list in Settings → LAN                                                |
-| R29 | Migration runner + integrity check                         | #21        | M      | `MIGRATION_001`–`022` + `column_exists` guards exist; no CLI/bin today                                | Extract `run_migrations(conn)`; `src/bin` runner with `integrity_check`; pending ledger                          |
+| R29 | ~~Migration runner + integrity check~~ **done**            | #21        | M      | —                                                                                                     | `run_migrations` + ledger; `archhive-db status                                                                   | migrate | check`; `PRAGMA integrity_check` |
 | R30 | Embedded per-site cookie import in wizard                  | #40        | M      | Inline import UI at `settings/index.tsx:2822–2930`; `api.listSites`/`saveSiteCookies` exist           | Wizard step imports cookies without linking out                                                                  |
 | R09 | ~~Data-saver-aware thumbnails~~ **done**                   | #54 rem.   | M      | —                                                                                                     | `{stem}.lq.jpg` via `thumb_quality`; `/thumb?quality=low`; `sceneThumbUrl` when data-saver on                    |
 

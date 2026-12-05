@@ -1,6 +1,6 @@
 mod commands;
 mod cookie_login;
-mod db;
+pub mod db;
 mod discovery;
 mod downloads;
 mod error;
