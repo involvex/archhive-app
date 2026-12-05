@@ -30,6 +30,7 @@ import {
   X,
   Zap,
   ZapOff,
+  Clapperboard,
 } from "lucide-react";
 import { isMobileDevice } from "@/lib/tauri";
 import { usePullToRefresh } from "@/lib/hooks/usePullToRefresh";
@@ -375,6 +376,10 @@ function BrowsePage() {
         >
           <Search className="h-4 w-4 mr-1.5" />
           Cup &amp; Color
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => navigate({ to: "/browse/studios" })}>
+          <Clapperboard className="h-4 w-4 mr-1.5" />
+          Studios
         </Button>
       </div>
 

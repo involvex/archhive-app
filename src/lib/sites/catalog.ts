@@ -147,3 +147,30 @@ export function mergeSiteLists(
   }
   return [...byId.values()];
 }
+
+/**
+ * Site ids that are multi-uploader / live / custom — not useful as a studio brand.
+ * Mirrors `AGGREGATE_SITE_ALLOWLIST` in `src-tauri/src/library/studio_from_url.rs`.
+ */
+export const AGGREGATE_SITE_IDS = new Set([
+  "youtube",
+  "tiktok",
+  "twitter",
+  "instagram",
+  "reddit",
+  "redgifs",
+  "chaturbate",
+  "stripchat",
+  "camsfinder",
+  "camgirlfinder",
+  "custom",
+  "generic_ytdlp",
+]);
+
+/** Tube-style site brands suitable for the Browse studio browser. */
+export function studioBrandSites(sites: SiteInfo[]): SiteInfo[] {
+  return sites
+    .filter((s) => !AGGREGATE_SITE_IDS.has(s.id) && s.base_url.trim().length > 0)
+    .slice()
+    .sort((a, b) => a.display_name.localeCompare(b.display_name));
+}

@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Scene Edit studio field (set/clear `studio_name`) and Browse → Studios browser for tube site brands with a jump to Library studios",
+      },
+      {
+        type: "added",
         text: "Fuzzy performer alias suggestions and studio-from-URL on download (skips YouTube/Reddit/TikTok and other aggregate sites)",
       },
       {
