@@ -253,6 +253,7 @@ impl LanServer {
             .route("/api/media/resolve", post(resolve_media_details))
             .route("/api/media/stream-url", post(resolve_stream_url))
             .route("/api/media/livestream", post(resolve_livestream))
+            .route("/api/media/record-livestream", post(record_livestream))
             .route("/api/media/proxy", get(proxy_remote_media))
             .route("/api/performers/ensure", post(ensure_performer))
             .route("/api/files", get(list_files))
@@ -1249,6 +1250,28 @@ async fn resolve_livestream(
         "embed_url": embed_url,
         "stream_error": stream_error,
     })))
+}
+
+#[derive(Deserialize)]
+struct RecordLivestreamBody {
+    url: String,
+    #[serde(default)]
+    duration_secs: Option<u32>,
+}
+
+async fn record_livestream(
+    State(state): State<ApiState>,
+    Json(body): Json<RecordLivestreamBody>,
+) -> Result<Json<crate::models::DownloadJob>, StatusCode> {
+    state
+        .app
+        .record_livestream(&body.url, body.duration_secs)
+        .await
+        .map(Json)
+        .map_err(|e| {
+            tracing::warn!("record_livestream failed: {e}");
+            StatusCode::BAD_REQUEST
+        })
 }
 
 /// Proxy a remote media URL through the LAN server so the WebView can play

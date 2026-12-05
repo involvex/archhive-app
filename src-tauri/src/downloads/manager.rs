@@ -159,6 +159,8 @@ impl DownloadManager {
             channel: None,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         };
         self.queue_plan(plan)
     }
@@ -180,6 +182,8 @@ impl DownloadManager {
             plan.channel.as_deref(),
             plan.referer.as_deref(),
             &plan.tool,
+            plan.audio_url.as_deref(),
+            plan.max_duration_secs,
         )?;
         self.register_cancel(&job.id);
         // Do not start yt-dlp until Wi-Fi (or user resume) allows it.
@@ -280,8 +284,17 @@ impl DownloadManager {
 
 fn plan_from_job(db: &Database, job: &DownloadJob) -> AppResult<DownloadPlan> {
     let settings = db.get_settings()?;
-    let (performers, tags, thumbnail_url, duration, channel, referer, persisted_tool) =
-        deserialize_job_metadata(db, &job.id).unwrap_or_default();
+    let (
+        performers,
+        tags,
+        thumbnail_url,
+        duration,
+        channel,
+        referer,
+        persisted_tool,
+        audio_url,
+        max_duration_secs,
+    ) = deserialize_job_metadata(db, &job.id).unwrap_or_default();
     // Prefer the tool stored at queue time; fall back to URL-based detection
     // for jobs queued before tool persistence existed.
     let tool = persisted_tool
@@ -301,9 +314,12 @@ fn plan_from_job(db: &Database, job: &DownloadJob) -> AppResult<DownloadPlan> {
         channel,
         referer,
         initial_status: None,
+        audio_url,
+        max_duration_secs,
     })
 }
 
+#[allow(clippy::type_complexity)]
 fn deserialize_job_metadata(
     db: &Database,
     job_id: &str,
@@ -315,6 +331,8 @@ fn deserialize_job_metadata(
     Option<String>,
     Option<String>,
     Option<crate::models::DownloadTool>,
+    Option<String>,
+    Option<u32>,
 )> {
     db.get_download_job_metadata(job_id)
 }
@@ -653,25 +671,37 @@ async fn run_job_with_plan(
             let out_path =
                 crate::downloads::image::unique_path(Path::new(library_path).join(&filename));
             let processor = crate::media::FfmpegProcessor::new(app.clone());
+            let progress_secs = plan.max_duration_secs.or(plan.duration);
             let result = processor
                 .download_hls(
                     &plan.url,
                     &out_path,
                     plan.referer.as_deref(),
                     cookie_header.as_deref(),
-                    plan.duration,
+                    progress_secs,
+                    plan.max_duration_secs,
+                    plan.audio_url.as_deref(),
+                    cancel.clone(),
                     Some(|fraction: Option<f32>| {
                         update_progress(&db_emit, &app_emit, &job_id_emit, "", fraction);
                     }),
                 )
                 .await;
-            if result.is_err() {
-                let _ = std::fs::remove_file(&out_path);
-                if !cancel.load(Ordering::Relaxed) {
+            let nonempty = path_nonempty(&out_path);
+            match &result {
+                Ok(()) => {}
+                // Cancel/pause with bytes: keep partial for import below.
+                Err(_) if !cancel.load(Ordering::Relaxed) && nonempty => {}
+                Err(_) if !cancel.load(Ordering::Relaxed) => {
+                    let _ = std::fs::remove_file(&out_path);
                     return handle_stopped(&db, &app, &job_id);
                 }
+                Err(_) => {
+                    // Real failure — drop empty/corrupt output.
+                    let _ = std::fs::remove_file(&out_path);
+                    result?;
+                }
             }
-            result?;
             Ok(vec![out_path.to_string_lossy().to_string()])
         }
         DownloadTool::YtDlp => {
@@ -710,15 +740,20 @@ async fn run_job_with_plan(
         }
     };
 
+    // Cancel with a nonempty partial (FfmpegHls live record) still imports.
     if !cancel.load(Ordering::Relaxed) {
-        return handle_stopped(&db, &app, &job_id);
+        let keep_partial =
+            matches!(&result, Ok(paths) if paths.iter().any(|p| path_nonempty(Path::new(p))));
+        if !keep_partial {
+            return handle_stopped(&db, &app, &job_id);
+        }
     }
 
     match result {
         Ok(output_paths) => {
             let existing: Vec<String> = output_paths
                 .into_iter()
-                .filter(|p| !p.trim().is_empty() && Path::new(p).exists())
+                .filter(|p| !p.trim().is_empty() && path_nonempty(Path::new(p)))
                 .collect();
             if existing.is_empty() {
                 let err = AppError::Download("Download produced no output files".into());
@@ -796,11 +831,19 @@ async fn run_job_with_plan(
                         enriched_channel.as_deref(),
                         plan.referer.as_deref(),
                         &plan.tool,
+                        plan.audio_url.as_deref(),
+                        plan.max_duration_secs,
                     )?;
                 }
             }
 
             let plan_title = plan.title.clone().unwrap_or_else(|| job.url.clone());
+            // Prefer stable room/page URL over ephemeral HLS CDN URLs.
+            let source_url = plan
+                .referer
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or(job.url.as_str());
             for output_path in &existing {
                 let file_title = Path::new(output_path)
                     .file_stem()
@@ -868,17 +911,25 @@ async fn run_job_with_plan(
                     &merged_performers,
                 );
 
+                // Live record caps are not the media duration — leave None so
+                // probe/import can fill the real length from the partial file.
+                let import_duration = if plan.max_duration_secs.is_some() {
+                    None
+                } else {
+                    enriched_duration
+                };
+
                 let scene_id = import_download(
                     &db,
                     file_title,
                     Some(output_path),
-                    Some(&job.url),
+                    Some(source_url),
                     &merged_performers,
                     &merged_tags,
                     thumb_str,
                     None,
                     None,
-                    enriched_duration,
+                    import_duration,
                     enriched_channel.as_deref(),
                 )?;
 
@@ -941,6 +992,12 @@ async fn run_job_with_plan(
     }
 
     Ok(job)
+}
+
+fn path_nonempty(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .map(|m| m.is_file() && m.len() > 0)
+        .unwrap_or(false)
 }
 
 fn handle_stopped(db: &Database, app: &AppHandle, job_id: &str) -> AppResult<DownloadJob> {

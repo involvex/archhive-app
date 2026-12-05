@@ -99,6 +99,8 @@ impl SiteAdapter for ChaturbateAdapter {
             channel: None,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
 }

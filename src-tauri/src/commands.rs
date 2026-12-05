@@ -422,6 +422,15 @@ pub async fn resolve_stream_url(state: State<'_, Arc<AppState>>, url: String) ->
 }
 
 #[tauri::command]
+pub async fn record_livestream(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+    duration_secs: Option<u32>,
+) -> CmdResult<DownloadJob> {
+    map_err(state.record_livestream(&url, duration_secs).await)
+}
+
+#[tauri::command]
 pub async fn resolve_livestream(
     state: State<'_, Arc<AppState>>,
     url: String,

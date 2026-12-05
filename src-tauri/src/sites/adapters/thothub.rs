@@ -94,6 +94,8 @@ impl SiteAdapter for ThotHubAdapter {
             channel: None,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
     async fn resolve_stream_url(&self, ctx: &SiteContext, url: &str) -> AppResult<String> {

@@ -239,7 +239,7 @@ impl SidecarRunner {
         name: &str,
         args: &[String],
         cancel: Arc<AtomicBool>,
-        on_line: impl Fn(&str),
+        on_line: impl FnMut(&str),
         output_dir: Option<&str>,
     ) -> AppResult<String> {
         // On Android, use the youtubedl-android Kotlin plugin for yt-dlp downloads.
@@ -290,7 +290,7 @@ impl SidecarRunner {
         child: CommandChild,
         name: &str,
         cancel: Arc<AtomicBool>,
-        on_line: impl Fn(&str),
+        mut on_line: impl FnMut(&str),
         output_dir: Option<&str>,
     ) -> AppResult<String> {
         let mut destination = String::new();
@@ -510,6 +510,75 @@ impl SidecarRunner {
         on_line: impl FnMut(&str),
     ) -> AppResult<String> {
         self.spawn("ffmpeg", args, on_line).await
+    }
+
+    /// Spawn ffmpeg while honoring `cancel` (kill child on stop). Used by
+    /// HLS download / live record so Cancel actually stops the encode.
+    ///
+    /// Android `execute_media` has no mid-run kill — cancel is checked before
+    /// start and after completion only (best-effort; does not block desktop).
+    pub async fn spawn_ffmpeg_cancellable(
+        &self,
+        args: &[String],
+        cancel: Arc<AtomicBool>,
+        on_line: impl FnMut(&str),
+    ) -> AppResult<String> {
+        #[cfg(target_os = "android")]
+        {
+            let mut on_line = on_line;
+            if !cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Download("stopped".into()));
+            }
+            let app = self.app.clone();
+            let args = args.to_vec();
+            let text = tokio::task::spawn_blocking(move || {
+                let _ = crate::mobile::ytdlp_bridge::ensure_media_tools(&app);
+                crate::mobile::ytdlp_bridge::execute_media(&app, "ffmpeg", &args)
+            })
+            .await
+            .map_err(|e| AppError::Download(format!("ffmpeg task failed: {e}")))??;
+            for line in text.lines() {
+                on_line(line);
+            }
+            if !cancel.load(Ordering::Relaxed) {
+                return Err(AppError::Download("stopped".into()));
+            }
+            return Ok(text);
+        }
+
+        #[cfg(not(target_os = "android"))]
+        {
+            if let Some(path) = self.resolve_binary_path("ffmpeg") {
+                let (rx, child) = self.spawn_from_path(&path, args)?;
+                return self
+                    .consume_cancellable(rx, child, "ffmpeg", cancel, on_line, None)
+                    .await;
+            }
+
+            let sidecar_result = self
+                .app
+                .shell()
+                .sidecar("binaries/ffmpeg")
+                .map(|cmd| cmd.args(args).spawn());
+
+            match sidecar_result {
+                Ok(Ok((rx, child))) => {
+                    self.consume_cancellable(rx, child, "ffmpeg", cancel, on_line, None)
+                        .await
+                }
+                _ => {
+                    let (rx, child) = self
+                        .app
+                        .shell()
+                        .command("ffmpeg")
+                        .args(args)
+                        .spawn()
+                        .map_err(|e| AppError::Download(format!("spawn ffmpeg: {e}")))?;
+                    self.consume_cancellable(rx, child, "ffmpeg", cancel, on_line, None)
+                        .await
+                }
+            }
+        }
     }
 
     pub async fn spawn_ffprobe(&self, args: &[String]) -> AppResult<String> {

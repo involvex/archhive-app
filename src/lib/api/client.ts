@@ -1101,6 +1101,24 @@ export const api = {
     };
   },
 
+  /** Queue a capped live HLS recording (R27). Cancel via existing download cancel. */
+  async recordLivestream(url: string, durationSecs?: number): Promise<DownloadJob> {
+    const job = await localOrRemote<DownloadJob>(
+      "record_livestream",
+      { url, durationSecs },
+      "/api/media/record-livestream",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          url,
+          duration_secs: durationSecs,
+        }),
+      },
+    );
+    vibrateTick(10);
+    return job;
+  },
+
   /**
    * Open a URL in a native secondary webview window ("in-app viewer").
    * Top-level webview loads ignore X-Frame-Options, so sites that block

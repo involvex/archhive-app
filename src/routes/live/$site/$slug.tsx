@@ -14,10 +14,18 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  CircleDot,
 } from "lucide-react";
 import { toast } from "react-hot-toast";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { MediaItem } from "@/lib/types";
+
+const RECORD_PRESETS = [
+  { label: "5 min", secs: 5 * 60 },
+  { label: "15 min", secs: 15 * 60 },
+  { label: "30 min", secs: 30 * 60 },
+  { label: "60 min", secs: 60 * 60 },
+] as const;
 
 export const Route = createFileRoute("/live/$site/$slug")({
   validateSearch: (search: Record<string, unknown>) => ({
@@ -99,6 +107,26 @@ function LivePlayerPage() {
   const [error, setError] = useState("");
   const [showChat, setShowChat] = useState(false);
   const [playlist, setPlaylist] = useState<MediaItem[]>([]);
+  const [recordSecs, setRecordSecs] = useState(15 * 60);
+  const [recording, setRecording] = useState(false);
+
+  const roomUrl = search.roomUrl || `https://${site}.com/${slug}/`;
+
+  const startRecord = useCallback(async () => {
+    if (!streamUrl || recording) return;
+    setRecording(true);
+    try {
+      await api.recordLivestream(roomUrl, recordSecs);
+      toast.success(
+        `Recording queued (${Math.round(recordSecs / 60)} min) — see Downloads to cancel or watch progress`,
+      );
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to start recording";
+      toast.error(msg.replace(/^site error:\s*/i, ""));
+    } finally {
+      setRecording(false);
+    }
+  }, [streamUrl, recording, roomUrl, recordSecs]);
 
   const loadStream = useCallback(async () => {
     setLoading(true);
@@ -106,7 +134,6 @@ function LivePlayerPage() {
     try {
       // Prefer the real room URL from the listing; fall back to the generic
       // site+slug construction for deep links.
-      const roomUrl = search.roomUrl || `https://${site}.com/${slug}/`;
       const result = await api.resolveLivestream(roomUrl);
       setStreamUrl(result.stream_url);
       setAudioUrl(result.audio_url);
@@ -118,7 +145,7 @@ function LivePlayerPage() {
     } finally {
       setLoading(false);
     }
-  }, [site, slug, search.roomUrl]);
+  }, [roomUrl]);
 
   const loadPlaylist = useCallback(async () => {
     try {
@@ -228,6 +255,30 @@ function LivePlayerPage() {
             <ExternalLink className="mr-1 h-4 w-4" />
             Open stream externally
           </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              className="h-8 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 text-xs"
+              value={recordSecs}
+              onChange={(e) => setRecordSecs(Number(e.target.value))}
+              aria-label="Record duration"
+              disabled={recording}
+            >
+              {RECORD_PRESETS.map((p) => (
+                <option key={p.secs} value={p.secs}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={recording || isRoomOfflineError(streamError)}
+              onClick={() => void startRecord()}
+            >
+              <CircleDot className="mr-1 h-4 w-4 text-red-500" />
+              {recording ? "Queuing…" : "Record"}
+            </Button>
+          </div>
         </div>
       )}
 

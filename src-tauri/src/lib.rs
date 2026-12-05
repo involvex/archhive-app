@@ -379,6 +379,7 @@ pub fn run() {
             commands::resolve_media_details,
             commands::resolve_stream_url,
             commands::resolve_livestream,
+            commands::record_livestream,
             commands::open_in_app_viewer,
             commands::discover_lan_hosts,
             commands::start_lan_server,
