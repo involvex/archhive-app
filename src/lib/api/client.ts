@@ -82,6 +82,9 @@ import type {
   WatchFolderStatus,
   WatchImportEvent,
   ScheduledBackupStatus,
+  LanTokenInfo,
+  LanTokenCreated,
+  LanTokenScope,
 } from "../types";
 import { getAppRuntime, shouldUseRemoteApi } from "../runtime";
 import { vibrateTick } from "../haptics";
@@ -1320,6 +1323,18 @@ export const api = {
       throw new Error("Regenerate the LAN token in the ArcHive app (Settings → LAN).");
     }
     return localInvoke("regenerate_lan_server", { port });
+  },
+
+  async listLanTokens(): Promise<LanTokenInfo[]> {
+    return localInvoke("list_lan_tokens");
+  },
+
+  async createLanToken(label: string, scope: LanTokenScope): Promise<LanTokenCreated> {
+    return localInvoke("create_lan_token", { label, scope });
+  },
+
+  async revokeLanToken(id: string): Promise<void> {
+    return localInvoke("revoke_lan_token", { id });
   },
 
   async getScene(id: string): Promise<Scene> {

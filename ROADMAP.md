@@ -8,16 +8,17 @@
 
 ## Now
 
-- [ ] R28 LAN scoped read-only tokens
+- [ ] R29 Migration runner + integrity check
 
 ## Later
 
-- [ ] R28–R30 Wave 1 items (see table below)
+- [ ] R29–R30 Wave 1 items (see table below)
 - [ ] R31–R40 Wave 2 items (see table below)
 - [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
 
 ## Done
 
+- [x] R28 LAN scoped read-only tokens — `read`/`admin` labeled tokens + revoke list in Settings → LAN
 - [x] R27 Manual "Record live" (capped + cancellable) — `record_livestream` + ffmpeg `-t` + cancel kills + partial import
 - [x] R26 Bulk rename/move + orphan cleaner in Files UI — apply naming + orphan multi-select delete
 - [x] R25 Optimize / transcode action — `FfmpegProcessor::transcode` + per-scene/bulk Optimize + keep-original

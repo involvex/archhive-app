@@ -1256,8 +1256,18 @@ impl AppState {
         self.db.get_settings()
     }
 
+    /// Settings for IPC/LAN UI — LAN scoped token secrets redacted.
+    pub fn get_settings_public(&self) -> AppResult<AppSettings> {
+        let mut settings = self.get_settings()?;
+        for tok in &mut settings.lan_tokens {
+            tok.token.clear();
+        }
+        Ok(settings)
+    }
+
     pub fn save_settings(&self, settings: &AppSettings) -> AppResult<()> {
-        let prev_path = self.get_settings().ok().map(|s| s.library_path);
+        let prev = self.get_settings().ok();
+        let prev_path = prev.as_ref().map(|s| s.library_path.clone());
         if prev_path.as_deref() != Some(settings.library_path.as_str()) {
             // Fail fast on empty/relative paths instead of persisting a
             // library path that breaks downloads, scans, and playback.
@@ -1265,6 +1275,10 @@ impl AppState {
             self.invalidate_library_cache();
         }
         let mut next = settings.clone();
+        // Clients never round-trip scoped token secrets — keep DB values.
+        if let Some(cur) = prev {
+            next.lan_tokens = cur.lan_tokens;
+        }
         next.download_max_concurrent = next.download_max_concurrent.clamp(1, 4);
         next.download_rate_limit =
             crate::downloads::rate_limit::normalize_rate_limit(next.download_rate_limit.as_deref())
@@ -1723,9 +1737,11 @@ impl AppState {
                 let current = settings.lan_token.clone().unwrap_or_default();
                 let want_auth = force_auth || (!open_dev && settings.lan_auth_enabled);
                 let want_token_empty = !want_auth;
+                let want_fp = crate::server::build_lan_auth_snapshot(&settings).fingerprint();
                 let running_mismatch = server.is_loopback()
                     || server.lan_auth_enabled != want_auth
                     || server.token_empty != want_token_empty
+                    || server.auth_fingerprint != want_fp
                     || (open_dev && !force_auth && !current.is_empty());
                 if !running_mismatch {
                     #[cfg(target_os = "android")]
@@ -1834,6 +1850,84 @@ impl AppState {
         settings.lan_token = None;
         self.save_settings(&settings)?;
         self.ensure_lan_server(port).await
+    }
+
+    /// List labeled LAN tokens (secrets omitted after create).
+    pub fn list_lan_tokens(&self) -> AppResult<Vec<crate::models::LanTokenInfo>> {
+        let settings = self.get_settings()?;
+        Ok(settings
+            .lan_tokens
+            .iter()
+            .map(lan_token_info_from_record)
+            .collect())
+    }
+
+    /// Create a labeled scoped LAN token. Secret is returned once.
+    pub async fn create_lan_token(
+        self: &Arc<Self>,
+        label: &str,
+        scope: crate::models::LanTokenScope,
+    ) -> AppResult<crate::models::LanTokenCreated> {
+        refuse_lan_hosting_on_mobile()?;
+        let label = label.trim();
+        if label.is_empty() {
+            return Err(crate::error::AppError::InvalidInput(
+                "Token label is required".into(),
+            ));
+        }
+        if label.len() > 64 {
+            return Err(crate::error::AppError::InvalidInput(
+                "Token label too long (max 64)".into(),
+            ));
+        }
+        let mut settings = self.get_settings()?;
+        let active = settings
+            .lan_tokens
+            .iter()
+            .filter(|t| t.revoked_at.is_none())
+            .count();
+        if active >= 40 {
+            return Err(crate::error::AppError::InvalidInput(
+                "Too many active LAN tokens (max 40)".into(),
+            ));
+        }
+        let token = crate::server::generate_token();
+        let created_at = chrono::Utc::now().to_rfc3339();
+        let record = crate::models::LanTokenRecord {
+            id: uuid::Uuid::new_v4().to_string(),
+            label: label.to_string(),
+            scope,
+            token: token.clone(),
+            created_at,
+            revoked_at: None,
+        };
+        let info = lan_token_info_from_record(&record);
+        settings.lan_tokens.push(record);
+        self.save_settings(&settings)?;
+        // Reload running LAN server so the new token is accepted.
+        if settings.lan_enabled {
+            let port = settings.lan_port;
+            let _ = self.ensure_lan_server(port).await;
+        }
+        Ok(crate::models::LanTokenCreated { info, token })
+    }
+
+    /// Revoke a labeled LAN token (soft revoke; keeps audit row).
+    pub async fn revoke_lan_token(self: &Arc<Self>, id: &str) -> AppResult<()> {
+        refuse_lan_hosting_on_mobile()?;
+        let mut settings = self.get_settings()?;
+        let Some(rec) = settings.lan_tokens.iter_mut().find(|t| t.id == id) else {
+            return Err(crate::error::AppError::NotFound(id.to_string()));
+        };
+        if rec.revoked_at.is_none() {
+            rec.revoked_at = Some(chrono::Utc::now().to_rfc3339());
+        }
+        self.save_settings(&settings)?;
+        if settings.lan_enabled {
+            let port = settings.lan_port;
+            let _ = self.ensure_lan_server(port).await;
+        }
+        Ok(())
     }
 
     pub fn get_scene(&self, id: &str) -> AppResult<Scene> {
@@ -2042,7 +2136,10 @@ impl AppState {
     }
 
     pub fn export_settings_backup(&self) -> AppResult<crate::models::SettingsBackup> {
-        let settings = self.get_settings()?;
+        let mut settings = self.get_settings()?;
+        // Do not export host LAN secrets (primary or scoped).
+        settings.lan_token = None;
+        settings.lan_tokens.clear();
         let cookies = self.vault.export_all_netscape()?;
         Ok(crate::models::SettingsBackup {
             schema_version: 1,
@@ -2076,6 +2173,7 @@ impl AppState {
 
         // Always regenerate LAN token on import (avoid sharing host secrets blindly).
         next.lan_token = None;
+        next.lan_tokens.clear();
 
         if !options.include_remote_credentials {
             next.remote_host = current.remote_host.clone();
@@ -3696,6 +3794,18 @@ impl AppState {
 fn looks_like_http_url(s: &str) -> bool {
     let t = s.trim().to_ascii_lowercase();
     t.starts_with("http://") || t.starts_with("https://")
+}
+
+fn lan_token_info_from_record(rec: &crate::models::LanTokenRecord) -> crate::models::LanTokenInfo {
+    let prefix: String = rec.token.chars().take(4).collect();
+    crate::models::LanTokenInfo {
+        id: rec.id.clone(),
+        label: rec.label.clone(),
+        scope: rec.scope.clone(),
+        created_at: rec.created_at.clone(),
+        revoked_at: rec.revoked_at.clone(),
+        token_prefix: prefix,
+    }
 }
 
 fn relative_path(root: &Path, abs: &Path) -> String {

@@ -21,6 +21,19 @@ iOS does not host. The phone still runs a `127.0.0.1` media proxy for the in-app
 
 Replace `<lan-ip>` with the host machine's Wi-Fi address (e.g. `192.168.178.69`). Settings → LAN → **Copy web link** includes the token when auth is required.
 
+## Auth scopes (R28)
+
+When **Require authentication** is on, every `/api/*` route (except `/api/health`) needs a bearer token (`Authorization: Bearer …` or `?token=`).
+
+| Scope                                                 | Who                                    | Can                                                       |
+| ----------------------------------------------------- | -------------------------------------- | --------------------------------------------------------- |
+| **admin** (primary host token + labeled admin tokens) | Mobile Remote LAN, full web UI         | All API routes                                            |
+| **read** (labeled tokens in Settings → LAN)           | Players / kiosks / third-party clients | `GET`/`HEAD` browse, library lists, and media/stream only |
+
+Read tokens receive **403 insufficient scope** on mutations (queue downloads, settings, cookies, scan, etc.) and on sensitive reads such as `GET /api/settings` and `GET /api/cookies`.
+
+Create labeled tokens under **Settings → LAN → Scoped API tokens**. The secret is shown once; revoke from the same list. The primary token (Copy web link / QR / Regenerate) stays admin for the full SPA.
+
 ## Phone / tablet browser (no APK)
 
 1. Enable LAN sharing on the desktop app or an Android phone (Local engine).

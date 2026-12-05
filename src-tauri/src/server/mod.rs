@@ -20,7 +20,11 @@ use tower_http::services::{ServeDir, ServeFile};
 #[derive(Clone)]
 struct ApiState {
     app: Arc<AppState>,
+    /// Primary host / loopback token (admin). Kept for QR, media `?token=`, and
+    /// loopback-only acceptance.
     token: String,
+    /// All active credentials (primary + labeled scoped tokens).
+    auth_snapshot: LanAuthSnapshot,
     lan_auth_enabled: bool,
     /// Bound to 127.0.0.1 only (mobile on-device engine), not a LAN host.
     loopback: bool,
@@ -162,7 +166,10 @@ struct MergeDuplicatesBody {
 }
 
 mod files;
+mod lan_auth;
 mod streaming;
+
+pub use lan_auth::{build_lan_auth_snapshot, read_scope_allowed, LanAuthSnapshot};
 
 use files::{list_files, stream_file};
 use streaming::serve_file_with_range;
@@ -176,6 +183,8 @@ pub struct LanServer {
     /// Snapshot of auth config used at start (for restart decisions).
     pub lan_auth_enabled: bool,
     pub token_empty: bool,
+    /// Fingerprint of active scoped + primary tokens (restart when it changes).
+    pub auth_fingerprint: String,
     /// True for the unauthenticated-surface-locked on-device (127.0.0.1) server.
     pub loopback: bool,
     /// The token this server instance requires for `/api` routes. Loopback
@@ -216,9 +225,13 @@ impl LanServer {
         static_dir: Option<PathBuf>,
         loopback: bool,
     ) -> AppResult<Self> {
+        let settings = app.get_settings().unwrap_or_default();
+        let auth_snapshot = build_lan_auth_snapshot(&settings);
+        let auth_fingerprint = auth_snapshot.fingerprint();
         let api = ApiState {
             app,
             token: token.clone(),
+            auth_snapshot,
             lan_auth_enabled,
             loopback,
         };
@@ -432,6 +445,7 @@ impl LanServer {
             _mdns: mdns,
             lan_auth_enabled,
             token_empty: token.is_empty(),
+            auth_fingerprint,
             loopback,
             token,
         })
@@ -494,22 +508,46 @@ async fn auth_middleware(
         )
             .into_response();
     }
-    if state.token.is_empty() || !state.lan_auth_enabled {
+    if !state.lan_auth_enabled || (state.token.is_empty() && state.auth_snapshot.entries.is_empty())
+    {
         return next.run(req).await;
     }
-    let auth = req
+    let header_token = req
         .headers()
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let expected = format!("Bearer {}", state.token);
-    if auth != expected {
-        let query_ok = req.uri().query().is_some_and(|q| {
-            url::form_urlencoded::parse(q.as_bytes()).any(|(k, v)| k == "token" && v == state.token)
-        });
-        if !query_ok {
+        .and_then(|v| v.strip_prefix("Bearer ").map(str::trim))
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let query_token = req.uri().query().and_then(|q| {
+        url::form_urlencoded::parse(q.as_bytes())
+            .find(|(k, _)| k == "token")
+            .map(|(_, v)| v.into_owned())
+            .filter(|s| !s.is_empty())
+    });
+    let provided = header_token.or(query_token).unwrap_or_default();
+    if provided.is_empty() {
+        return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
+    }
+
+    // Loopback: only the primary host token (on-device surface stays narrow).
+    let scope = if state.loopback {
+        if provided == state.token {
+            crate::models::LanTokenScope::Admin
+        } else {
             return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
         }
+    } else {
+        match state.auth_snapshot.resolve(&provided) {
+            Some(s) => s,
+            None => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
+        }
+    };
+
+    if matches!(scope, crate::models::LanTokenScope::Read)
+        && !read_scope_allowed(req.method(), req.uri().path())
+    {
+        return (StatusCode::FORBIDDEN, "insufficient scope (read token)").into_response();
     }
     next.run(req).await
 }
@@ -546,7 +584,9 @@ async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
         "version": h.version,
         "lan": !state.loopback,
         "loopback": state.loopback,
-        "auth_required": state.lan_auth_enabled && !state.token.is_empty(),
+        "auth_required": state.lan_auth_enabled
+            && (!state.token.is_empty() || !state.auth_snapshot.entries.is_empty()),
+        "scopes_supported": ["read", "admin"],
         "library_path": library_path,
         "lan_url": lan_url,
     }))
@@ -1094,7 +1134,7 @@ async fn get_settings(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let settings = state
         .app
-        .get_settings()
+        .get_settings_public()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(settings)))
 }
