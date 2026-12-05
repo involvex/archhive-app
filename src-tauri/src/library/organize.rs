@@ -1,9 +1,11 @@
 //! Post-download auto-organize: move/copy a scene (and sidecars) into a
 //! naming-template path under the library root (R19).
+//! Manual Files UI apply uses [`apply_naming_to_scene`] (always Move, R26).
 
 use crate::db::Database;
 use crate::downloads::naming::{
-    render_naming_template, resolve_organize_template, resolve_under_library,
+    render_naming_template, resolve_naming_template, resolve_organize_template,
+    resolve_under_library,
 };
 use crate::error::{AppError, AppResult};
 use crate::library::thumbnail::{lq_path_for_thumb, storyboard_path_for_video};
@@ -33,6 +35,47 @@ pub fn organize_scene_files(
         return Ok(OrganizeResult { moved: false, path });
     }
 
+    let template = resolve_organize_template(settings, site_id);
+    relocate_scene_to_template(
+        db,
+        scene_id,
+        library_path,
+        template,
+        title_override,
+        settings.auto_organize_mode,
+    )
+}
+
+/// Manual Files UI: always Move into the naming template (ignores auto-organize gate).
+pub fn apply_naming_to_scene(
+    db: &Database,
+    scene_id: &str,
+    library_path: &str,
+    settings: &AppSettings,
+    template_override: Option<&str>,
+) -> AppResult<OrganizeResult> {
+    let template = template_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| resolve_naming_template(settings, None));
+    relocate_scene_to_template(
+        db,
+        scene_id,
+        library_path,
+        template,
+        None,
+        AutoOrganizeMode::Move,
+    )
+}
+
+fn relocate_scene_to_template(
+    db: &Database,
+    scene_id: &str,
+    library_path: &str,
+    template: &str,
+    title_override: Option<&str>,
+    mode: AutoOrganizeMode,
+) -> AppResult<OrganizeResult> {
     let scene = db.get_scene(scene_id)?;
     let Some(src_path_str) = scene.path.as_deref().filter(|p| !p.trim().is_empty()) else {
         return Err(AppError::Other("scene has no file path".into()));
@@ -44,8 +87,6 @@ pub fn organize_scene_files(
             src.display()
         )));
     }
-
-    let template = resolve_organize_template(settings, site_id);
 
     let relative = render_naming_template(template, &scene, title_override);
     let library_root = Path::new(library_path);
@@ -72,14 +113,14 @@ pub fn organize_scene_files(
         fs::create_dir_all(parent)?;
     }
 
-    match settings.auto_organize_mode {
+    match mode {
         AutoOrganizeMode::Move => relocate_file(&src, &dest)?,
         AutoOrganizeMode::Copy => {
             fs::copy(&src, &dest)?;
         }
     }
 
-    let new_thumb = relocate_sidecars(&src, &dest, &scene, settings.auto_organize_mode)?;
+    let new_thumb = relocate_sidecars(&src, &dest, &scene, mode)?;
 
     let dest_str = dest.to_string_lossy().to_string();
     db.update_scene_path(scene_id, &dest_str, new_thumb.as_deref())?;
@@ -297,6 +338,27 @@ mod tests {
             organize_scene_files(&db, &id, lib.to_str().unwrap(), &settings, None, None).unwrap();
         assert!(!result.moved);
         assert!(src.is_file());
+    }
+
+    #[test]
+    fn apply_naming_moves_when_auto_organize_off() {
+        let dir = tempdir().unwrap();
+        let lib = dir.path().join("library");
+        fs::create_dir_all(&lib).unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let (id, src) = seed_scene(&db, &lib, "clip.mp4");
+
+        let mut settings = AppSettings::default();
+        settings.auto_organize_enabled = false;
+        settings.naming_template = "{performer}/{title}.{ext}".into();
+
+        let result =
+            apply_naming_to_scene(&db, &id, lib.to_str().unwrap(), &settings, None).unwrap();
+        assert!(result.moved);
+        assert!(!src.is_file());
+        assert!(PathBuf::from(&result.path).is_file());
+        let scene = db.get_scene(&id).unwrap();
+        assert_eq!(scene.path.as_deref(), Some(result.path.as_str()));
     }
 
     #[test]

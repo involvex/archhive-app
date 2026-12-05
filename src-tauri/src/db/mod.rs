@@ -1800,7 +1800,42 @@ impl Database {
         out
     }
 
-    /// Find jpg files in the library directory that have no matching video in the DB.
+    /// Image paths owned by library scenes (thumb / stem.jpg / LQ / storyboard).
+    fn owned_sidecar_paths(&self) -> AppResult<std::collections::HashSet<String>> {
+        use crate::library::thumbnail::{lq_path_for_thumb, storyboard_path_for_video};
+        use std::path::Path;
+
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let mut stmt =
+            conn.prepare("SELECT path, thumb FROM scenes WHERE path IS NOT NULL AND path != ''")?;
+        let mut owned = std::collections::HashSet::new();
+        let rows = stmt.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+        })?;
+        for row in rows {
+            let (path, thumb) = row?;
+            let video = Path::new(&path);
+            let stem_jpg = video.with_extension("jpg");
+            owned.insert(stem_jpg.to_string_lossy().to_string());
+            owned.insert(lq_path_for_thumb(&stem_jpg).to_string_lossy().to_string());
+            owned.insert(
+                storyboard_path_for_video(video)
+                    .to_string_lossy()
+                    .to_string(),
+            );
+            if let Some(t) = thumb.filter(|s| !s.trim().is_empty()) {
+                let thumb_path = Path::new(&t);
+                owned.insert(t.clone());
+                owned.insert(lq_path_for_thumb(thumb_path).to_string_lossy().to_string());
+            }
+        }
+        Ok(owned)
+    }
+
+    /// Find jpg sidecars under the library that are not owned by any scene (R26).
     pub fn list_orphan_sidecars(
         &self,
         library_path: &str,
@@ -1810,25 +1845,12 @@ impl Database {
             return Ok(Vec::new());
         }
 
-        // Collect DB paths under lock, then release before filesystem walk.
-        let db_paths = {
-            let conn = self
-                .conn
-                .lock()
-                .map_err(|e| AppError::Other(e.to_string()))?;
-            let mut stmt =
-                conn.prepare("SELECT path FROM scenes WHERE path IS NOT NULL AND path != ''")?;
-            let set: std::collections::HashSet<String> = stmt
-                .query_map([], |row| row.get::<_, String>(0))?
-                .filter_map(|r| r.ok())
-                .collect();
-            set
-        };
+        let owned = self.owned_sidecar_paths()?;
 
         let mut orphans = Vec::new();
         for (path, size, _) in Self::walk_library_images(lib) {
             let p_str = path.to_string_lossy().to_string();
-            if !db_paths.contains(&p_str) {
+            if !owned.contains(&p_str) {
                 orphans.push(crate::models::OrphanSidecar { path: p_str, size });
             }
         }
@@ -1864,19 +1886,7 @@ impl Database {
             });
         }
 
-        let db_paths = {
-            let conn = self
-                .conn
-                .lock()
-                .map_err(|e| AppError::Other(e.to_string()))?;
-            let mut stmt =
-                conn.prepare("SELECT path FROM scenes WHERE path IS NOT NULL AND path != ''")?;
-            let set: std::collections::HashSet<String> = stmt
-                .query_map([], |row| row.get::<_, String>(0))?
-                .filter_map(|r| r.ok())
-                .collect();
-            set
-        };
+        let owned = self.owned_sidecar_paths()?;
 
         let images = Self::walk_library_images(lib);
         let mut orphans = Vec::new();
@@ -1884,7 +1894,7 @@ impl Database {
         for (path, size, _) in &images {
             total_bytes += size;
             let p_str = path.to_string_lossy().to_string();
-            if !db_paths.contains(&p_str) {
+            if !owned.contains(&p_str) {
                 orphans.push(crate::models::OrphanSidecar {
                     path: p_str,
                     size: *size,
@@ -4696,5 +4706,53 @@ mod tests {
         let still = db.get_scene(&id).unwrap();
         assert_eq!(still.width, Some(1280));
         assert_eq!(still.height, Some(720));
+    }
+
+    #[test]
+    fn orphan_sidecars_skip_owned_thumbs() {
+        use crate::library::thumbnail::{lq_path_for_thumb, storyboard_path_for_video};
+        use std::fs;
+
+        let dir = tempdir().unwrap();
+        let lib = dir.path().join("lib");
+        fs::create_dir_all(&lib).unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+
+        let video = lib.join("clip.mp4");
+        fs::write(&video, b"vid").unwrap();
+        let thumb = video.with_extension("jpg");
+        fs::write(&thumb, b"jpg").unwrap();
+        let lq = lq_path_for_thumb(&thumb);
+        fs::write(&lq, b"lq").unwrap();
+        let board = storyboard_path_for_video(&video);
+        fs::write(&board, b"board").unwrap();
+        let stray = lib.join("stray.jpg");
+        fs::write(&stray, b"orphan").unwrap();
+
+        let _id = db
+            .insert_scene(
+                "Owned",
+                Some(video.to_str().unwrap()),
+                None,
+                &[],
+                &[],
+                Some(thumb.to_str().unwrap()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+
+        let orphans = db.list_orphan_sidecars(lib.to_str().unwrap()).unwrap();
+        let paths: Vec<_> = orphans.iter().map(|o| o.path.as_str()).collect();
+        assert!(!paths.iter().any(|p| p.ends_with("clip.jpg")));
+        assert!(!paths.iter().any(|p| p.contains("clip.lq.jpg")));
+        assert!(!paths.iter().any(|p| p.contains("storyboard")));
+        assert!(
+            paths.iter().any(|p| p.ends_with("stray.jpg")),
+            "stray orphan missing: {paths:?}"
+        );
     }
 }

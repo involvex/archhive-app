@@ -411,6 +411,7 @@ pub fn run() {
             commands::ffmpeg_status,
             commands::list_scenes_with_filter,
             commands::list_orphan_sidecars,
+            commands::apply_naming_template,
             commands::thumb_cache_stats,
             commands::library_storage_stats,
             commands::delete_orphan_sidecar,

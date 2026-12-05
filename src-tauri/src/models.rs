@@ -1528,12 +1528,30 @@ pub struct LibraryStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyNamingRequest {
+    pub scene_ids: Vec<String>,
+    #[serde(default)]
+    pub template: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyNamingResult {
+    pub succeeded: u32,
+    pub skipped: u32,
+    pub failed: u32,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileEntry {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
     pub size: Option<u64>,
     pub mime: Option<String>,
+    /// Matched library scene when this file is a known scene path (R26).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

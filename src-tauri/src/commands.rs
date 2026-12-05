@@ -856,6 +856,14 @@ pub fn list_orphan_sidecars(state: State<'_, Arc<AppState>>) -> CmdResult<Vec<Or
     map_err(state.list_orphan_sidecars())
 }
 
+#[tauri::command]
+pub fn apply_naming_template(
+    state: State<'_, Arc<AppState>>,
+    request: crate::models::ApplyNamingRequest,
+) -> CmdResult<crate::models::ApplyNamingResult> {
+    map_err(state.apply_naming_template(request))
+}
+
 /// Q43: thumbnail sidecar cache totals for the Settings storage row.
 #[tauri::command]
 pub fn thumb_cache_stats(

@@ -513,6 +513,20 @@ export interface FileEntry {
   is_dir: boolean;
   size?: number;
   mime?: string;
+  /** Matched library scene when this file is a known scene path (R26). */
+  scene_id?: string;
+}
+
+export interface ApplyNamingRequest {
+  scene_ids: string[];
+  template?: string | null;
+}
+
+export interface ApplyNamingResult {
+  succeeded: number;
+  skipped: number;
+  failed: number;
+  errors: string[];
 }
 
 export interface FilesListResponse {
