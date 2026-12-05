@@ -39,11 +39,7 @@ pub async fn list_files(
     let rel = query.path.unwrap_or_default();
     let dir = resolve_under_library(&root, &rel).map_err(|_| StatusCode::FORBIDDEN)?;
     // The vault is never browsable over the LAN, whatever the lock state.
-    if state
-        .app
-        .media_vault
-        .is_vault_path(&dir.to_string_lossy())
-    {
+    if state.app.media_vault.is_vault_path(&dir.to_string_lossy()) {
         return Err(StatusCode::NOT_FOUND);
     }
     if !dir.is_dir() {
@@ -67,12 +63,36 @@ pub async fn list_files(
         } else {
             Some(mime_from_path(&abs).to_string())
         };
+        let scene_id = if !is_dir {
+            let abs_str = abs.to_string_lossy().to_string();
+            state
+                .app
+                .db
+                .scene_by_path(&abs_str)
+                .ok()
+                .flatten()
+                .map(|s| s.id)
+                .or_else(|| {
+                    abs.canonicalize().ok().and_then(|c| {
+                        state
+                            .app
+                            .db
+                            .scene_by_path(&c.to_string_lossy())
+                            .ok()
+                            .flatten()
+                            .map(|s| s.id)
+                    })
+                })
+        } else {
+            None
+        };
         entries.push(crate::models::FileEntry {
             name,
             path: rel_path,
             is_dir,
             size,
             mime,
+            scene_id,
         });
     }
     entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {

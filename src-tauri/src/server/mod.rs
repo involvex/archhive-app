@@ -302,6 +302,7 @@ impl LanServer {
             )
             .route("/api/library/thumb-cache", get(thumb_cache_stats))
             .route("/api/library/storage-stats", get(library_storage_stats))
+            .route("/api/library/apply-naming", post(apply_naming_template))
             .route("/api/library/filter", post(list_scenes_with_filter))
             .route("/api/library/ffmpeg-status", get(ffmpeg_status))
             .route("/api/scenes/{id}/probe", post(probe_scene_metadata))
@@ -1740,6 +1741,17 @@ async fn list_orphan_sidecars(
         .list_orphan_sidecars()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(orphans)))
+}
+
+async fn apply_naming_template(
+    State(state): State<ApiState>,
+    Json(body): Json<crate::models::ApplyNamingRequest>,
+) -> Result<Json<crate::models::ApplyNamingResult>, StatusCode> {
+    let result = state
+        .app
+        .apply_naming_template(body)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(result))
 }
 
 /// Q43: thumbnail sidecar cache totals for the Settings storage row.

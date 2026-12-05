@@ -3466,6 +3466,11 @@ impl AppState {
             } else {
                 Some(mime_from_path(&abs).to_string())
             };
+            let scene_id = if meta.is_file() {
+                self.scene_id_for_abs_path(&abs)?
+            } else {
+                None
+            };
             entries.push(crate::models::FileEntry {
                 name,
                 path: rel_path,
@@ -3476,6 +3481,7 @@ impl AppState {
                     None
                 },
                 mime,
+                scene_id,
             });
         }
         entries.sort_by(|a, b| match (a.is_dir, b.is_dir) {
@@ -3486,6 +3492,65 @@ impl AppState {
         Ok(crate::models::FilesListResponse {
             path: rel.to_string(),
             entries,
+        })
+    }
+
+    fn scene_id_for_abs_path(&self, abs: &Path) -> AppResult<Option<String>> {
+        let candidates = [
+            abs.to_string_lossy().to_string(),
+            abs.canonicalize()
+                .ok()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default(),
+        ];
+        for c in candidates {
+            if c.is_empty() {
+                continue;
+            }
+            if let Some(scene) = self.db.scene_by_path(&c)? {
+                return Ok(Some(scene.id));
+            }
+        }
+        Ok(None)
+    }
+
+    /// Apply naming template (always Move) to selected scenes — Files UI (R26).
+    pub fn apply_naming_template(
+        &self,
+        request: crate::models::ApplyNamingRequest,
+    ) -> AppResult<crate::models::ApplyNamingResult> {
+        let settings = self.db.get_settings()?;
+        let library_path = self.cached_library_root()?;
+        let lib_str = library_path.to_string_lossy().to_string();
+        let template = request.template.as_deref();
+
+        let mut succeeded = 0u32;
+        let mut skipped = 0u32;
+        let mut failed = 0u32;
+        let mut errors = Vec::new();
+
+        for scene_id in &request.scene_ids {
+            if self.db.is_scene_vaulted(scene_id).unwrap_or(false) {
+                skipped += 1;
+                continue;
+            }
+            match crate::library::organize::apply_naming_to_scene(
+                &self.db, scene_id, &lib_str, &settings, template,
+            ) {
+                Ok(result) if result.moved => succeeded += 1,
+                Ok(_) => skipped += 1,
+                Err(e) => {
+                    failed += 1;
+                    errors.push(format!("{scene_id}: {e}"));
+                }
+            }
+        }
+
+        Ok(crate::models::ApplyNamingResult {
+            succeeded,
+            skipped,
+            failed,
+            errors,
         })
     }
 

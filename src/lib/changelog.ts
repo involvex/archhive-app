@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Files UI: multi-select Apply naming template (move + sidecars) and orphan sidecar scan/select/delete with size totals; orphan matching no longer treats live thumbs as reclaimable",
+      },
+      {
+        type: "added",
         text: "Optimize / transcode action: H.264+AAC MP4 at 720p/480p with progress, keep-original option, per-scene and bulk (context menu, Scene Details, SceneBulkEditBar)",
       },
       {

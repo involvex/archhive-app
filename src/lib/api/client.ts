@@ -54,6 +54,8 @@ import type {
   TranscodeProgress,
   TranscodeScenesRequest,
   TranscodeScenesResult,
+  ApplyNamingRequest,
+  ApplyNamingResult,
   WatchProgress,
   DiagnosticsData,
   LogEntry,
@@ -991,6 +993,17 @@ export const api = {
       return;
     }
     return localInvoke<void>("delete_orphan_sidecar", { path });
+  },
+
+  /** R26: apply naming template (Move) to selected scenes from Files UI. */
+  async applyNamingTemplate(request: ApplyNamingRequest): Promise<ApplyNamingResult> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetch<ApplyNamingResult>("/api/library/apply-naming", {
+        method: "POST",
+        body: JSON.stringify(request),
+      });
+    }
+    return localInvoke<ApplyNamingResult>("apply_naming_template", { request });
   },
 
   async clearSceneThumb(sceneId: string): Promise<void> {
