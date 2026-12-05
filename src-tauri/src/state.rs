@@ -2297,6 +2297,67 @@ impl AppState {
         Ok(stream_url)
     }
 
+    /// Queue a capped, cancellable live recording (R27).
+    ///
+    /// Resolves HLS via [`Self::resolve_livestream_urls`], then queues
+    /// `DownloadTool::FfmpegHls` with ffmpeg `-t` — never Chaturbate
+    /// `resolve_download` / yt-dlp on the room URL.
+    pub async fn record_livestream(
+        &self,
+        url: &str,
+        duration_secs: Option<u32>,
+    ) -> AppResult<crate::models::DownloadJob> {
+        let room_url = url.trim();
+        if room_url.is_empty() {
+            return Err(crate::error::AppError::Other(
+                "Room URL is required".to_string(),
+            ));
+        }
+        let cap = crate::downloads::record::clamp_record_duration(duration_secs);
+        let (stream_url, audio_url) = self.resolve_livestream_urls(room_url).await?;
+        if stream_url.trim().is_empty() {
+            return Err(crate::error::AppError::Other(
+                "No HLS stream URL resolved (room offline or private?)".to_string(),
+            ));
+        }
+
+        let adapter_id = self
+            .sites
+            .detect(room_url)
+            .unwrap_or_else(|| "custom".to_string());
+        let settings = self.db.get_settings()?;
+        let output_template = crate::downloads::naming::to_ytdlp_output_template(
+            crate::downloads::naming::resolve_naming_template(&settings, Some(&adapter_id)),
+        );
+
+        let can_start = match self.network_monitor.can_start_download().await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::warn!(
+                    "[network] can_start_download failed, allowing record: {}",
+                    e
+                );
+                true
+            }
+        };
+        let initial_status = if can_start {
+            None
+        } else {
+            Some(crate::models::DownloadStatus::WaitingForWifi)
+        };
+
+        let plan = crate::downloads::record::build_record_plan(
+            room_url,
+            &stream_url,
+            audio_url.as_deref(),
+            &adapter_id,
+            cap,
+            output_template,
+            initial_status,
+        );
+        self.downloads.queue_plan(plan)
+    }
+
     /// Resolve live HLS URLs, keeping a separate audio URL when the cam serves
     /// split audio/video chunklists (Chaturbate/Stripchat live). The frontend
     /// plays `audio_url` in a synced hidden `<audio>` element because browsers

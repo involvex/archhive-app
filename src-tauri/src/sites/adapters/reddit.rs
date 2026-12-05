@@ -122,6 +122,8 @@ impl SiteAdapter for RedditAdapter {
                 channel,
                 referer: None,
                 initial_status: None,
+                audio_url: None,
+                max_duration_secs: None,
             });
         }
 
@@ -139,6 +141,8 @@ impl SiteAdapter for RedditAdapter {
             channel: None,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
 }

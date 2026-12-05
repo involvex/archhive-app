@@ -1,6 +1,8 @@
 use crate::error::AppResult;
 use crate::sites::yt_dlp::SidecarRunner;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 use tauri::AppHandle;
 
 pub struct FfmpegProcessor {
@@ -192,6 +194,10 @@ impl FfmpegProcessor {
     /// fetches. `duration_secs` enables fractional progress parsed from
     /// ffmpeg's `time=` output; without it the callback only marks activity
     /// (throttled to one call per 2s).
+    ///
+    /// `max_secs` adds ffmpeg `-t` (R27 live record cap). `audio_url` enables
+    /// dual-input remux for split A/V HLS. `cancel` kills the ffmpeg child
+    /// (desktop); Android is best-effort (no mid-run kill).
     pub async fn download_hls(
         &self,
         url: &str,
@@ -199,39 +205,20 @@ impl FfmpegProcessor {
         referer: Option<&str>,
         cookie_header: Option<&str>,
         duration_secs: Option<u32>,
+        max_secs: Option<u32>,
+        audio_url: Option<&str>,
+        cancel: Arc<AtomicBool>,
         mut on_progress: Option<impl FnMut(Option<f32>)>,
     ) -> AppResult<()> {
-        let mut headers = String::new();
-        if let Some(r) = referer.filter(|s| !s.is_empty()) {
-            headers.push_str(&format!("Referer: {r}\r\n"));
-        }
-        if let Some(c) = cookie_header.filter(|s| !s.is_empty()) {
-            headers.push_str(&format!("Cookie: {c}\r\n"));
-        }
-        let mut args = vec![
-            "-y".to_string(),
-            "-hide_banner".to_string(),
-            "-loglevel".to_string(),
-            "info".to_string(),
-        ];
-        if !headers.is_empty() {
-            args.push("-headers".to_string());
-            args.push(headers);
-        }
-        args.extend([
-            "-i".to_string(),
-            url.to_string(),
-            "-c".to_string(),
-            "copy".to_string(),
-            out_path.to_string_lossy().to_string(),
-        ]);
+        let args =
+            build_hls_download_args(url, out_path, referer, cookie_header, max_secs, audio_url);
 
         let mut last_fraction = 0.0f32;
         let mut last_emit = std::time::Instant::now()
             .checked_sub(std::time::Duration::from_secs(10))
             .unwrap_or_else(std::time::Instant::now);
         self.runner
-            .spawn_ffmpeg(&args, |line| {
+            .spawn_ffmpeg_cancellable(&args, cancel, |line| {
                 let Some(t) = parse_ffmpeg_time(line) else {
                     return;
                 };
@@ -356,6 +343,57 @@ impl FfmpegProcessor {
     }
 }
 
+/// Build ffmpeg args for HLS stream-copy (optional `-t` cap + dual `-i`).
+pub fn build_hls_download_args(
+    url: &str,
+    out_path: &Path,
+    referer: Option<&str>,
+    cookie_header: Option<&str>,
+    max_secs: Option<u32>,
+    audio_url: Option<&str>,
+) -> Vec<String> {
+    let mut headers = String::new();
+    if let Some(r) = referer.filter(|s| !s.is_empty()) {
+        headers.push_str(&format!("Referer: {r}\r\n"));
+    }
+    if let Some(c) = cookie_header.filter(|s| !s.is_empty()) {
+        headers.push_str(&format!("Cookie: {c}\r\n"));
+    }
+    let mut args = vec![
+        "-y".to_string(),
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "info".to_string(),
+    ];
+    if !headers.is_empty() {
+        args.push("-headers".to_string());
+        args.push(headers);
+    }
+    args.push("-i".to_string());
+    args.push(url.to_string());
+    let has_audio = audio_url.is_some_and(|a| !a.is_empty());
+    if let Some(audio) = audio_url.filter(|a| !a.is_empty()) {
+        args.push("-i".to_string());
+        args.push(audio.to_string());
+    }
+    if let Some(secs) = max_secs.filter(|s| *s > 0) {
+        args.push("-t".to_string());
+        args.push(secs.to_string());
+    }
+    args.push("-c".to_string());
+    args.push("copy".to_string());
+    if has_audio {
+        args.extend([
+            "-map".to_string(),
+            "0:v:0".to_string(),
+            "-map".to_string(),
+            "1:a:0?".to_string(),
+        ]);
+    }
+    args.push(out_path.to_string_lossy().to_string());
+    args
+}
+
 /// Parse ffmpeg's `time=HH:MM:SS.xx` progress stamp into seconds.
 /// Returns `None` for lines without a stamp (e.g. `time=N/A`).
 fn parse_ffmpeg_time(line: &str) -> Option<f64> {
@@ -401,8 +439,8 @@ pub fn optimized_output_path(input: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{
-        optimized_output_path, original_backup_path, parse_ffmpeg_time, scale_filter,
-        transcode_temp_path,
+        build_hls_download_args, optimized_output_path, original_backup_path, parse_ffmpeg_time,
+        scale_filter, transcode_temp_path,
     };
     use std::path::Path;
 
@@ -436,5 +474,57 @@ mod tests {
             Path::new("/lib/clip.orig.webm")
         );
         assert_eq!(optimized_output_path(input), Path::new("/lib/clip.mp4"));
+    }
+
+    #[test]
+    fn hls_args_include_duration_cap() {
+        let args = build_hls_download_args(
+            "https://cdn.example/v.m3u8",
+            Path::new("/lib/out.mp4"),
+            Some("https://chaturbate.com/room/"),
+            None,
+            Some(900),
+            None,
+        );
+        let t_idx = args.iter().position(|a| a == "-t").expect("-t present");
+        assert_eq!(args[t_idx + 1], "900");
+        assert!(args.contains(&"https://cdn.example/v.m3u8".to_string()));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-headers" && w[1].contains("Referer: https://chaturbate.com/room/")));
+    }
+
+    #[test]
+    fn hls_args_dual_input_maps_audio() {
+        let args = build_hls_download_args(
+            "https://cdn.example/v.m3u8",
+            Path::new("/lib/out.mp4"),
+            None,
+            None,
+            Some(120),
+            Some("https://cdn.example/a.m3u8"),
+        );
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-i" && w[1].contains("/v.m3u8")));
+        assert!(args
+            .windows(2)
+            .any(|w| w[0] == "-i" && w[1].contains("/a.m3u8")));
+        assert!(args.windows(2).any(|w| w[0] == "-map" && w[1] == "0:v:0"));
+        assert!(args.windows(2).any(|w| w[0] == "-map" && w[1] == "1:a:0?"));
+    }
+
+    #[test]
+    fn hls_args_skip_cap_when_unset() {
+        let args = build_hls_download_args(
+            "https://cdn.example/v.m3u8",
+            Path::new("/lib/out.mp4"),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(!args.iter().any(|a| a == "-t"));
+        assert!(!args.iter().any(|a| a == "-map"));
     }
 }

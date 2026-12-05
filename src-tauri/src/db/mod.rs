@@ -502,6 +502,8 @@ impl Database {
         channel: Option<&str>,
         referer: Option<&str>,
         tool: &crate::models::DownloadTool,
+        audio_url: Option<&str>,
+        max_duration_secs: Option<u32>,
     ) -> AppResult<()> {
         let metadata = serde_json::json!({
             "performers": performers,
@@ -511,6 +513,8 @@ impl Database {
             "channel": channel,
             "referer": referer,
             "tool": serde_json::to_value(tool).unwrap_or(serde_json::Value::Null),
+            "audio_url": audio_url,
+            "max_duration_secs": max_duration_secs,
         });
         let json = serde_json::to_string(&metadata)
             .map_err(|e| AppError::Other(format!("metadata serialize: {e}")))?;
@@ -525,6 +529,7 @@ impl Database {
         Ok(())
     }
 
+    #[allow(clippy::type_complexity)]
     pub fn get_download_job_metadata(
         &self,
         job_id: &str,
@@ -536,6 +541,8 @@ impl Database {
         Option<String>,
         Option<String>,
         Option<crate::models::DownloadTool>,
+        Option<String>,
+        Option<u32>,
     )> {
         let conn = self
             .conn
@@ -591,6 +598,15 @@ impl Database {
                 let tool = v.get("tool").and_then(|t| {
                     serde_json::from_value::<crate::models::DownloadTool>(t.clone()).ok()
                 });
+                let audio_url = v
+                    .get("audio_url")
+                    .and_then(|a| a.as_str())
+                    .filter(|s| !s.is_empty())
+                    .map(String::from);
+                let max_duration_secs = v
+                    .get("max_duration_secs")
+                    .and_then(|d| d.as_u64())
+                    .map(|d| d as u32);
                 Ok((
                     performers,
                     tags,
@@ -599,9 +615,11 @@ impl Database {
                     channel,
                     referer,
                     tool,
+                    audio_url,
+                    max_duration_secs,
                 ))
             }
-            None => Ok((vec![], vec![], None, None, None, None, None)),
+            None => Ok((vec![], vec![], None, None, None, None, None, None, None)),
         }
     }
 

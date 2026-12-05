@@ -315,6 +315,14 @@ pub struct DownloadPlan {
     /// Initial download status (e.g., WaitingForWifi). If None, defaults to Pending.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_status: Option<DownloadStatus>,
+    /// Separate audio HLS URL for split A/V live streams (Chaturbate).
+    /// When set, ffmpeg remuxes with dual `-i` inputs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_url: Option<String>,
+    /// Hard ffmpeg `-t` cap in seconds (R27 live record). Distinct from
+    /// [`Self::duration`], which is only used for progress fraction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_duration_secs: Option<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

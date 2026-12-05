@@ -111,6 +111,8 @@ macro_rules! ytdlp_tube_adapter {
                     channel,
                     referer: None,
                     initial_status: None,
+                    audio_url: None,
+                    max_duration_secs: None,
                 })
             }
 
@@ -679,6 +681,8 @@ impl SiteAdapter for PornhubAdapter {
                     channel: channel.clone(),
                     referer: Some(item.url.clone()),
                     initial_status: None,
+                    audio_url: None,
+                    max_duration_secs: None,
                 });
             }
             // HLS-only pages: download the playlist via ffmpeg stream-copy
@@ -699,6 +703,8 @@ impl SiteAdapter for PornhubAdapter {
                     channel,
                     referer: Some(item.url.clone()),
                     initial_status: None,
+                    audio_url: None,
+                    max_duration_secs: None,
                 });
             }
         }
@@ -715,6 +721,8 @@ impl SiteAdapter for PornhubAdapter {
             channel,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
     async fn resolve_stream_url(&self, ctx: &SiteContext, url: &str) -> AppResult<String> {

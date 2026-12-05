@@ -208,6 +208,8 @@ impl SiteAdapter for EpornerAdapter {
             channel: None,
             referer: Some(BASE.to_string()),
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
 }

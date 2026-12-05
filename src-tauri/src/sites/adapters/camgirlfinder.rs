@@ -149,6 +149,8 @@ impl SiteAdapter for CamgirlfinderAdapter {
             channel: item.channel.clone(),
             referer: Some(SITE_BASE.to_string()),
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
 }

@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Manual Record live on the live room page: capped ffmpeg HLS capture (5–60 min), cancellable with partial import into the library",
+      },
+      {
+        type: "added",
         text: "Files UI: multi-select Apply naming template (move + sidecars) and orphan sidecar scan/select/delete with size totals; orphan matching no longer treats live thumbs as reclaimable",
       },
       {

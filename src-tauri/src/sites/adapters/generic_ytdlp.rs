@@ -514,6 +514,8 @@ impl SiteAdapter for GenericYtDlpAdapter {
                             channel,
                             referer: None,
                             initial_status: None,
+                            audio_url: None,
+                            max_duration_secs: None,
                         });
                     }
                     _ => DownloadTool::YtDlp,
@@ -549,6 +551,8 @@ impl SiteAdapter for GenericYtDlpAdapter {
                             channel,
                             referer: None,
                             initial_status: None,
+                            audio_url: None,
+                            max_duration_secs: None,
                         });
                     }
                     _ => DownloadTool::YtDlp,
@@ -578,6 +582,8 @@ impl SiteAdapter for GenericYtDlpAdapter {
                             channel,
                             referer: None,
                             initial_status: None,
+                            audio_url: None,
+                            max_duration_secs: None,
                         });
                     }
                     _ => DownloadTool::YtDlp,
@@ -599,6 +605,8 @@ impl SiteAdapter for GenericYtDlpAdapter {
             channel: None,
             referer: None,
             initial_status: None,
+            audio_url: None,
+            max_duration_secs: None,
         })
     }
 }
