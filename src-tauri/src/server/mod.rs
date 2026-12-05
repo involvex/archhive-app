@@ -260,6 +260,7 @@ impl LanServer {
             .route("/api/performers", get(list_performers))
             .route("/api/performers/merge", post(merge_performers))
             .route("/api/performers/{id}/image", put(set_performer_image))
+            .route("/api/performers/{id}/aliases", put(set_performer_aliases))
             .route(
                 "/api/performers/{id}/attributes",
                 put(set_performer_attributes),
@@ -1588,6 +1589,26 @@ async fn set_performer_image(
 struct SetPerformerAttributesBody {
     cup_size: Option<String>,
     hair_color: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct SetPerformerAliasesBody {
+    aliases: Vec<String>,
+}
+
+async fn set_performer_aliases(
+    Path(id): Path<String>,
+    State(state): State<ApiState>,
+    Json(body): Json<SetPerformerAliasesBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let aliases = state
+        .app
+        .set_performer_aliases(&id, &body.aliases)
+        .map_err(|e| match e {
+            crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
+    Ok(Json(serde_json::json!({ "aliases": aliases })))
 }
 
 async fn set_performer_attributes(

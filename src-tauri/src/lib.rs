@@ -425,6 +425,7 @@ pub fn run() {
             commands::get_recent_logs,
             commands::export_performers,
             commands::update_performer_attributes,
+            commands::set_performer_aliases,
             commands::set_performer_image,
             commands::record_watch_progress,
             commands::get_watch_progress,
