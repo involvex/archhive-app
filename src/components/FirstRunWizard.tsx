@@ -6,16 +6,18 @@ import { getAppRuntime } from "@/lib/runtime";
 import { isTauri } from "@/lib/tauri";
 import type { AppSettings, EngineMode } from "@/lib/types";
 import { WizardLayout } from "@/components/WizardLayout";
+import { CookieImportPanel } from "@/components/CookieImportPanel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { FolderOpen, MonitorSmartphone, Cookie, Wrench, PartyPopper } from "lucide-react";
 
-const TOTAL_STEPS = 5;
+const TOTAL_STEPS = 6;
 
 const STEP_TITLES = [
   "Welcome to ArcHive",
   "Library folder",
   "Download engine",
+  "Site logins",
   "Connect your devices",
   "Media tools & demo",
 ];
@@ -240,17 +242,26 @@ export function FirstRunWizard({ onDone }: { onDone: () => void }) {
       {step === 3 && (
         <div className="space-y-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
+            <Cookie className="h-4 w-4 text-[var(--color-primary)]" />
+            Add cookies for sites that need a login
+          </p>
+          <p className="text-[var(--color-muted-foreground)]">
+            Optional, but recommended for sites with age gates, followed feeds, or premium /
+            logged-in listings.
+          </p>
+          <CookieImportPanel compact onOpenSettings={() => openSettings("cookies")} />
+        </div>
+      )}
+
+      {step === 4 && (
+        <div className="space-y-3 text-sm">
+          <p className="flex items-center gap-2 font-medium">
             <MonitorSmartphone className="h-4 w-4 text-[var(--color-primary)]" />
             Pair your phone and desktop over LAN
           </p>
           <p className="text-[var(--color-muted-foreground)]">
             Enable the LAN server on your desktop, then scan the QR code from the mobile app. The
             server streams your library and accepts download jobs from your phone.
-          </p>
-          <p className="flex items-start gap-2 text-[var(--color-muted-foreground)]">
-            <Cookie className="mt-0.5 h-4 w-4 shrink-0" />
-            Sites that need a login (cookies) are configured per-site in Settings → Engine →
-            Cookies.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" onClick={() => openSettings("engine")}>
@@ -263,7 +274,7 @@ export function FirstRunWizard({ onDone }: { onDone: () => void }) {
         </div>
       )}
 
-      {step === 4 && (
+      {step === 5 && (
         <div className="space-y-3 text-sm">
           <p className="flex items-center gap-2 font-medium">
             <Wrench className="h-4 w-4 text-[var(--color-primary)]" />

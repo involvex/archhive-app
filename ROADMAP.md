@@ -8,7 +8,7 @@
 
 ## Now
 
-- [ ] R30 Embedded per-site cookie import in wizard
+- [ ] R31–R40 Wave 2 items (see tables below)
 
 ## Later
 
@@ -18,6 +18,7 @@
 ## Done
 
 - [x] R29 Migration runner + integrity check — `run_migrations` + `schema_migrations` ledger + `archhive-db` CLI (`status`/`migrate`/`check`)
+- [x] R30 Embedded per-site cookie import in wizard — shared cookie import panel reused by Settings → Cookies and the first-run wizard
 - [x] R28 LAN scoped read-only tokens — `read`/`admin` labeled tokens + revoke list in Settings → LAN
 - [x] R27 Manual "Record live" (capped + cancellable) — `record_livestream` + ffmpeg `-t` + cancel kills + partial import
 - [x] R26 Bulk rename/move + orphan cleaner in Files UI — apply naming + orphan multi-select delete

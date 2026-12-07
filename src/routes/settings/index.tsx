@@ -1,17 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
 import { resolveAppVersion } from "@/lib/appVersion";
 import { ConnectionStatusChip } from "@/components/ConnectionStatusChip";
-import {
-  buildCookieBookmarklet,
-  COOKIE_EXTENSION_URL,
-  COOKIE_IMPORT_STEPS,
-  cookieHeaderToNetscape,
-  importCookiesFromJson,
-  importCookiesFromDevToolsTable,
-  DEVTOOLS_COOKIE_CONSOLE_SNIPPET,
-} from "@/lib/cookies/import";
 import { useUnifiedSettings } from "@/hooks/useUnifiedSettings";
 import { useSettingsStore } from "@/lib/stores/settings";
 import { hasLocalBackend } from "@/lib/runtime";
@@ -38,7 +29,6 @@ import { SETTINGS_TABS, visibleSettingsTabs, type SettingsTab } from "@/lib/sett
 import type {
   BinaryLatestVersions,
   BinaryVersions,
-  CookieSiteInfo,
   DiagnosticsData,
   DuplicateGroup,
   EngineMode,
@@ -48,7 +38,6 @@ import type {
   OrphanSidecar,
   SiteInfo,
   SidecarProbe,
-  TermuxStatus,
   ThumbCacheStats,
   AppSettings,
   AppTheme,
@@ -62,6 +51,7 @@ import { DuplicateGroupCard } from "@/components/DuplicateGroupCard";
 import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
 import { PerformanceDashboard } from "@/components/PerformanceDashboard";
 import { StashboxSettingsCard } from "@/components/StashboxSettingsCard";
+import { CookieImportPanel } from "@/components/CookieImportPanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -71,8 +61,6 @@ import { useTheme } from "@/lib/hooks/useTheme";
 import { isAmoled, setAmoled } from "@/lib/amoled";
 import { Sun, Moon, Monitor, Clock, Book, Contrast } from "lucide-react";
 import { ChangelogDialog, useChangelogDialog } from "@/components/ChangelogDialog";
-import { ExtLink } from "@/components/ExtLink";
-import { CookieLoginButton } from "@/components/CookieLoginButton";
 
 function parseSettingsTab(value: unknown): SettingsTab | undefined {
   if (typeof value !== "string") return undefined;
@@ -203,15 +191,6 @@ function SettingsPage() {
   const displayLanToken = settings.lan_token ?? runtimeLanToken;
   const [testStatus, setTestStatus] = useState("");
   const [sites, setSites] = useState<SiteInfo[]>([]);
-  const [cookieSites, setCookieSites] = useState<CookieSiteInfo[]>([]);
-  const [selectedSite, setSelectedSite] = useState("");
-  const [cookieText, setCookieText] = useState("");
-  const [cookieJson, setCookieJson] = useState("");
-  const [cookieTable, setCookieTable] = useState("");
-  const [cookieStatus, setCookieStatus] = useState("");
-  const [catchingCookies, setCatchingCookies] = useState(false);
-  const [termux, setTermux] = useState<TermuxStatus | null>(null);
-  const [termuxStatus, setTermuxStatus] = useState("");
   const [duplicates, setDuplicates] = useState<DuplicateGroup[]>([]);
   const [dupSelections, setDupSelections] = useState<Record<string, string>>({});
   const [deleteDupFiles, setDeleteDupFiles] = useState(false);
@@ -393,20 +372,8 @@ function SettingsPage() {
     return () => unlisten?.();
   }, [settingsTab, refreshWatchFolderStatus]);
 
-  async function refreshCookies() {
-    try {
-      setCookieSites(await api.listCookieSites());
-    } catch {
-      /* remote not configured yet */
-    }
-  }
-
   useEffect(() => {
     void api.listSites().then(setSites).catch(console.error);
-    void api
-      .listCookieSites()
-      .then(setCookieSites)
-      .catch(() => {});
   }, []);
 
   async function copyLanToken() {
@@ -850,177 +817,6 @@ function SettingsPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refreshVaultStatus();
   }, [settingsTab, refreshVaultStatus]);
-
-  async function saveCookies() {
-    if (!selectedSite || !cookieText.trim()) return;
-    try {
-      await api.saveSiteCookies(selectedSite, cookieText);
-      setCookieText("");
-      const where =
-        runtime === "mobile-tauri" &&
-        (settings.engine_mode === "local" || settings.engine_mode === "standalone")
-          ? "on this device"
-          : settings.engine_mode === "remote_lan"
-            ? "on the LAN host"
-            : "";
-      setCookieStatus(where ? `Cookies saved ${where}.` : "Cookies saved.");
-      await refreshCookies();
-    } catch (e) {
-      setCookieStatus(e instanceof Error ? e.message : "Failed to save cookies");
-    }
-  }
-
-  async function importDevToolsCookies() {
-    if (!selectedSite || !cookieTable.trim()) return;
-    try {
-      const netscape = importCookiesFromDevToolsTable(cookieTable, selectedSite);
-      setCookieText(netscape);
-      await api.saveSiteCookies(selectedSite, netscape);
-      setCookieTable("");
-      setCookieStatus(`Imported ${netscape.split("\n").length - 4} cookies from DevTools table.`);
-      await refreshCookies();
-    } catch (e) {
-      setCookieStatus(e instanceof Error ? e.message : "Import failed");
-    }
-  }
-
-  async function copyConsoleSnippet() {
-    await navigator.clipboard.writeText(DEVTOOLS_COOKIE_CONSOLE_SNIPPET);
-    setCookieStatus(
-      "Console snippet copied. Run it on the logged-in site tab, then paste JSON below. Note: httpOnly cookies need DevTools table import.",
-    );
-  }
-
-  async function importJsonCookies() {
-    if (!selectedSite || !cookieJson.trim()) return;
-    try {
-      const netscape = importCookiesFromJson(cookieJson, selectedSite);
-      setCookieText(netscape);
-      await api.saveSiteCookies(selectedSite, netscape);
-      setCookieJson("");
-      setCookieStatus(`Imported ${netscape.split("\n").length - 4} cookie lines.`);
-      await refreshCookies();
-    } catch (e) {
-      setCookieStatus(e instanceof Error ? e.message : "Import failed");
-    }
-  }
-
-  function copyBookmarklet() {
-    const site = cookieSitesList.find((s) => s.id === selectedSite);
-    if (!site) {
-      setCookieStatus("Select a site first.");
-      return;
-    }
-    const bookmarklet = buildCookieBookmarklet(site.base_url);
-    void navigator.clipboard.writeText(bookmarklet);
-    setCookieStatus("Bookmarklet copied. Create a browser bookmark with the pasted URL.");
-  }
-
-  async function removeCookies(siteId: string) {
-    await api.deleteSiteCookies(siteId);
-    await refreshCookies();
-  }
-
-  // ---- Android in-app cookie harvest (manual "Save cookies") ----
-  const catchCancelledRef = useRef(false);
-  useEffect(
-    () => () => {
-      catchCancelledRef.current = true;
-    },
-    [],
-  );
-
-  function hostOf(url: string): string {
-    try {
-      return new URL(url).hostname;
-    } catch {
-      return "";
-    }
-  }
-
-  async function catchLoginCookies() {
-    if (!selectedSite) {
-      setCookieStatus("Select a site first.");
-      return;
-    }
-    setCookieStatus("Opening the in-app login window — log in there, then tap “Save cookies”.");
-    try {
-      await api.openCookieLogin(selectedSite);
-    } catch (e) {
-      setCookieStatus(e instanceof Error ? e.message : "Could not open the login window.");
-      return;
-    }
-
-    const site = selectedSite;
-    const fallbackDomain = hostOf(cookieSitesList.find((s) => s.id === site)?.base_url ?? "");
-    // ~11 minutes at 2s intervals — a poll counter avoids impure Date.now() in render scope.
-    const maxAttempts = 330;
-    let attempts = 0;
-    catchCancelledRef.current = false;
-    setCatchingCookies(true);
-
-    const poll = async () => {
-      if (catchCancelledRef.current) return;
-      try {
-        const result = await api.pollCookieHarvest();
-        if (result.state === "harvest" && result.harvest) {
-          const domain = result.harvest.domain || fallbackDomain;
-          const netscape = cookieHeaderToNetscape(result.harvest.cookie_header, domain);
-          const count = netscape.split("\n").filter((l) => l && !l.startsWith("#")).length;
-          await api.saveSiteCookies(site, netscape);
-          setCookieText(netscape);
-          setCookieStatus(`Saved ${count} cookies for ${site}.`);
-          setCatchingCookies(false);
-          await refreshCookies();
-          return;
-        }
-        if (result.state === "cancelled") {
-          setCookieStatus(`Cookie capture for ${site} was cancelled — nothing saved.`);
-          setCatchingCookies(false);
-          return;
-        }
-        if (result.state === "timeout") {
-          setCookieStatus(`Cookie capture for ${site} timed out after 10 minutes — nothing saved.`);
-          setCatchingCookies(false);
-          return;
-        }
-      } catch (e) {
-        setCookieStatus(e instanceof Error ? e.message : "Cookie capture failed.");
-        setCatchingCookies(false);
-        return;
-      }
-      if (attempts++ >= maxAttempts) {
-        setCookieStatus(
-          "Cookie capture timed out. Try again and tap “Save cookies” within 10 minutes.",
-        );
-        setCatchingCookies(false);
-        return;
-      }
-      window.setTimeout(poll, 2000);
-    };
-    window.setTimeout(poll, 2000);
-  }
-
-  // ---- Termux handoff (custom fork RUN_COMMAND bridge) ----
-  useEffect(() => {
-    if (runtime !== "mobile-tauri") return;
-    void api
-      .termuxStatus()
-      .then(setTermux)
-      .catch(() => setTermux(null));
-  }, [runtime]);
-
-  async function pushCookiesToTermux(siteId: string) {
-    setTermuxStatus(`Sending ${siteId} cookies to Termux…`);
-    try {
-      await api.termuxPushCookies(siteId);
-      setTermuxStatus(
-        `Wrote ~/arc-hive/${siteId}.cookies in Termux. If nothing happens, set allow-external-apps = true in Termux's termux.properties.`,
-      );
-    } catch (e) {
-      setTermuxStatus(e instanceof Error ? e.message : "Termux handoff failed.");
-    }
-  }
 
   async function installBinary(name: "yt-dlp" | "gallery-dl") {
     setInstallingBinary(name);
@@ -1679,11 +1475,6 @@ function SettingsPage() {
     }
   }
 
-  // Every site can use cookies (logged-in listings, age gates, premium);
-  // sites that need them to work at all are listed first.
-  const cookieSitesList = [...sites]
-    .filter((s) => s.id !== "custom")
-    .sort((a, b) => Number(b.requires_cookies) - Number(a.requires_cookies));
   // #48: Android engine-plugin signal for the Media tools card.
   const engineStatus =
     runtime === "mobile-tauri" && !versionsLoading ? enginePluginStatus(binaryVersions) : null;
@@ -3094,130 +2885,8 @@ function SettingsPage() {
             <CardHeader>
               <CardTitle className="text-base">Cookie Vault</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3">
-              <p className="text-xs text-[var(--color-muted-foreground)]">
-                Easiest: pick a site and use <strong>Log in with browser</strong> — ArcHive opens
-                the site, you log in, and the session cookies are saved automatically. You can also
-                import Cookie-Editor JSON, a DevTools cookie table, or Netscape format.
-              </p>
-              <ol className="list-decimal space-y-1 pl-5 text-xs text-[var(--color-muted-foreground)]">
-                {COOKIE_IMPORT_STEPS.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ol>
-              <ExtLink href={COOKIE_EXTENSION_URL} className="text-xs underline">
-                Get Cookie-Editor extension
-              </ExtLink>
-              <select
-                className="w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-sm"
-                value={selectedSite}
-                onChange={(e) => setSelectedSite(e.target.value)}
-              >
-                <option value="">Select site…</option>
-                {cookieSitesList.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.display_name}
-                    {s.requires_cookies ? " (required)" : ""}
-                  </option>
-                ))}
-              </select>
-              {selectedSite && (
-                <CookieLoginButton
-                  key={selectedSite}
-                  siteId={selectedSite}
-                  siteName={cookieSitesList.find((s) => s.id === selectedSite)?.display_name}
-                  onSaved={() => void refreshCookies()}
-                />
-              )}
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={copyBookmarklet} disabled={!selectedSite}>
-                  Copy login bookmarklet
-                </Button>
-                <Button variant="outline" onClick={() => void copyConsoleSnippet()}>
-                  Copy console snippet
-                </Button>
-                {runtime === "mobile-tauri" && (
-                  <Button
-                    onClick={() => void catchLoginCookies()}
-                    disabled={!selectedSite || catchingCookies}
-                  >
-                    {catchingCookies ? "Login window open…" : "Catch cookies in-app"}
-                  </Button>
-                )}
-              </div>
-              {runtime === "mobile-tauri" && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  In-app capture opens the site login inside ArcHive; tap “Save cookies” there once
-                  you are logged in (10 minute limit). Cancel/Back/timeout saves nothing, so a
-                  half-finished login can never overwrite a good session. HttpOnly-only sessions
-                  still need the DevTools / JSON import below.
-                </p>
-              )}
-              <textarea
-                className="min-h-20 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-xs font-mono"
-                placeholder="Paste DevTools Application → Cookies table rows (Name, Value, Domain…)"
-                value={cookieTable}
-                onChange={(e) => setCookieTable(e.target.value)}
-              />
-              <Button onClick={() => void importDevToolsCookies()} disabled={!selectedSite}>
-                Import DevTools table
-              </Button>
-              <textarea
-                className="min-h-24 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-xs font-mono"
-                placeholder='[{"name":"sess","value":"...","domain":".example.com"}]'
-                value={cookieJson}
-                onChange={(e) => setCookieJson(e.target.value)}
-              />
-              <Button onClick={() => void importJsonCookies()} disabled={!selectedSite}>
-                Import JSON
-              </Button>
-              <textarea
-                className="min-h-24 w-full rounded-md border border-[var(--color-border)] bg-transparent px-3 py-2 text-xs font-mono"
-                placeholder="# Netscape HTTP Cookie File"
-                value={cookieText}
-                onChange={(e) => setCookieText(e.target.value)}
-              />
-              <Button onClick={() => void saveCookies()} disabled={!selectedSite}>
-                Save Netscape Cookies
-              </Button>
-              {cookieStatus && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">{cookieStatus}</p>
-              )}
-              {runtime === "mobile-tauri" && termux && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">
-                  Termux bridge: {termux.available ? "ready" : termux.message}
-                </p>
-              )}
-              {termuxStatus && (
-                <p className="text-xs text-[var(--color-muted-foreground)]">{termuxStatus}</p>
-              )}
-              {cookieSites.length > 0 && (
-                <ul className="space-y-2 text-sm">
-                  {cookieSites.map((c) => (
-                    <li key={c.site_id} className="flex items-center justify-between gap-2">
-                      <span>
-                        {c.site_id}{" "}
-                        <span className="text-xs text-[var(--color-muted-foreground)]">
-                          ({c.updated_at})
-                        </span>
-                      </span>
-                      <span className="flex gap-2">
-                        {runtime === "mobile-tauri" && termux?.available && (
-                          <Button
-                            variant="outline"
-                            onClick={() => void pushCookiesToTermux(c.site_id)}
-                          >
-                            → Termux
-                          </Button>
-                        )}
-                        <Button variant="outline" onClick={() => void removeCookies(c.site_id)}>
-                          Remove
-                        </Button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+            <CardContent>
+              <CookieImportPanel />
             </CardContent>
           </Card>
         </Tabs.Content>

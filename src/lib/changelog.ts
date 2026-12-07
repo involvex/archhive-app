@@ -6,6 +6,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.6",
+    date: "2026-12-07",
+    changes: [
+      {
+        type: "added",
+        text: "First-run wizard cookie step: import site cookies without leaving setup, with the same shared browser login / JSON / Netscape flows used by Settings → Cookies",
+      },
+    ],
+  },
+  {
     version: "0.9.4",
     date: "2026-11-27",
     changes: [
