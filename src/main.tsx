@@ -15,7 +15,6 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { useDownloadNotifications } from "@/lib/hooks/useDownloadNotifications";
 import { useWatchFolderNotifications } from "@/lib/hooks/useWatchFolderNotifications";
 import { useWatchlistNotifications } from "@/lib/hooks/useWatchlistNotifications";
-import { FirstRunWizardGate } from "./components/FirstRunWizard";
 import { AppLockGate } from "./components/AppLockGate";
 import { initAmoled } from "./lib/amoled";
 import "./styles/globals.css";
@@ -135,7 +134,6 @@ createRoot(document.getElementById("root")!).render(
     <AppErrorBoundary>
       <DownloadNotifications />
       <BootstrapSettings />
-      <FirstRunWizardGate />
       <AppLockGate />
       <TrayNavigationListener />
       <RouterProvider router={router} />
