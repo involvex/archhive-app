@@ -268,6 +268,8 @@ function SettingsPage() {
   const [diagnosticsCopyStatus, setDiagnosticsCopyStatus] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<string | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
+  /** Remount cookie panel after backup import so it reloads vault sites. */
+  const [cookiePanelKey, setCookiePanelKey] = useState(0);
   const [libraryBackupStatus, setLibraryBackupStatus] = useState<string | null>(null);
   const [libraryBackupBusy, setLibraryBackupBusy] = useState(false);
   const [savedSearchBackupStatus, setSavedSearchBackupStatus] = useState<string | null>(null);
@@ -1161,7 +1163,7 @@ function SettingsPage() {
       const device = await api.getDeviceSettings();
       updateSettings(device);
       setHostSettings(device);
-      await refreshCookies();
+      setCookiePanelKey((k) => k + 1);
       void loadDiagnostics();
       setBackupStatus(
         `Imported ${result.cookies_imported} cookie site(s)${
@@ -2886,7 +2888,7 @@ function SettingsPage() {
               <CardTitle className="text-base">Cookie Vault</CardTitle>
             </CardHeader>
             <CardContent>
-              <CookieImportPanel />
+              <CookieImportPanel key={cookiePanelKey} />
             </CardContent>
           </Card>
         </Tabs.Content>

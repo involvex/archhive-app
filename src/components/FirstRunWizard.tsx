@@ -68,6 +68,7 @@ export function FirstRunWizard({ onDone }: { onDone: () => void }) {
   const [libraryPath, setLibraryPath] = useState(settings.library_path);
   const [engineMode, setEngineMode] = useState<EngineMode>(settings.engine_mode);
   const [resolvingDefault, setResolvingDefault] = useState(false);
+  const [libraryStatus, setLibraryStatus] = useState("");
   const [toolsStatus, setToolsStatus] = useState("");
   const [checkingTools, setCheckingTools] = useState(false);
   const [demoStatus, setDemoStatus] = useState("");
@@ -89,11 +90,12 @@ export function FirstRunWizard({ onDone }: { onDone: () => void }) {
 
   async function resolveDefaultLibraryDir() {
     setResolvingDefault(true);
+    setLibraryStatus("");
     try {
       const dir = await api.defaultLibraryDir();
       setLibraryPath(dir);
     } catch (e) {
-      setToolsStatus(e instanceof Error ? e.message : "Could not resolve default folder");
+      setLibraryStatus(e instanceof Error ? e.message : "Could not resolve default folder");
     } finally {
       setResolvingDefault(false);
     }
@@ -215,6 +217,9 @@ export function FirstRunWizard({ onDone }: { onDone: () => void }) {
               ? "On Android this is an app-private folder. You can change it later in Settings → Library."
               : "Desktop default is your Videos/ArcHive folder. Thumbnails are stored next to the videos."}
           </p>
+          {libraryStatus && (
+            <p className="text-xs text-[var(--color-destructive)]">{libraryStatus}</p>
+          )}
         </div>
       )}
 
