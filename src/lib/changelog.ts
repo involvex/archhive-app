@@ -7,11 +7,15 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.9.6",
-    date: "2026-12-07",
+    date: "2026-12-09",
     changes: [
       {
         type: "added",
         text: "First-run wizard cookie step: import site cookies without leaving setup, with the same shared browser login / JSON / Netscape flows used by Settings → Cookies",
+      },
+      {
+        type: "fixed",
+        text: "Android builds on NDK 30: use API-24 clang wrappers, set per-target CFLAGS, and disable sccache so aws-lc-sys cross-compiles instead of exiting 101",
       },
     ],
   },
