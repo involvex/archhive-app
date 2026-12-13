@@ -30,6 +30,8 @@ export interface HlsVideoPlayerProps {
    * the native one is dead). Off when a parent manages fullscreen itself.
    */
   fullscreenButton?: boolean;
+  /** HTMLMediaElement playback rate (default 1). Applied to video + companion audio. */
+  playbackRate?: number;
   onError?: (error: MediaError | null) => void;
   onTimeUpdate?: () => void;
   onPause?: () => void;
@@ -61,6 +63,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       poster,
       showPip = true,
       fullscreenButton = true,
+      playbackRate = 1,
       onError,
       onTimeUpdate,
       onPause,
@@ -71,6 +74,8 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
   ) => {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     const audioRef = useRef<HTMLAudioElement | null>(null);
+    const playbackRateRef = useRef(playbackRate);
+    playbackRateRef.current = playbackRate;
     const hlsRef = useRef<import("hls.js").default | null>(null);
     const audioHlsRef = useRef<import("hls.js").default | null>(null);
     const lastSyncRef = useRef(0);
@@ -195,6 +200,26 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
         }
       };
     }, [src, isHls, loadHls, autoPlay, tryPlayWithAudio]);
+
+    // Keep rate on video + companion audio; re-apply when src remounts (key={src}).
+    useEffect(() => {
+      const applyRate = () => {
+        const rate = playbackRateRef.current;
+        const video = videoRef.current;
+        if (video && video.playbackRate !== rate) {
+          video.playbackRate = rate;
+        }
+        const audio = audioRef.current;
+        if (audio && audio.playbackRate !== rate) {
+          audio.playbackRate = rate;
+        }
+      };
+      applyRate();
+      const video = videoRef.current;
+      if (!video) return;
+      video.addEventListener("loadedmetadata", applyRate);
+      return () => video.removeEventListener("loadedmetadata", applyRate);
+    }, [playbackRate, src, audioSrc]);
 
     // Separate audio track (split A/V live cams): hidden <audio> element with
     // its own hls.js instance, driven in lock-step with the video element.
@@ -348,6 +373,12 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
           // Keep native controls tappable on Android (avoid overlay stealing hits).
           style={{ touchAction: "manipulation", ...style }}
           onError={handleVideoError}
+          onLoadedMetadata={() => {
+            const video = videoRef.current;
+            if (video) video.playbackRate = playbackRateRef.current;
+            const audio = audioRef.current;
+            if (audio) audio.playbackRate = playbackRateRef.current;
+          }}
           onTimeUpdate={onTimeUpdate}
           onPause={() => {
             syncAudio("pause");

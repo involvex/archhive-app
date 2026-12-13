@@ -23,6 +23,7 @@ import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
 import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { FrameThumbScrubber } from "@/components/FrameThumbScrubber";
+import { PlaybackSpeedControl } from "@/components/PlaybackSpeedControl";
 import { cn } from "@/lib/utils";
 import { APP_FULLSCREEN_CLASS, usePlayerFullscreen } from "@/lib/hooks/usePlayerFullscreen";
 import { useLandscapeFullscreenSuggest } from "@/lib/hooks/useLandscapeFullscreenSuggest";
@@ -72,6 +73,8 @@ function ScenePlayerBody({
   onEdit,
   onNavigate,
   videoRef,
+  playbackRate,
+  onPlaybackRateChange,
 }: {
   scene: Scene;
   scenes?: Scene[];
@@ -80,6 +83,8 @@ function ScenePlayerBody({
   onEdit?: (scene: Scene) => void;
   onNavigate?: (scene: Scene, index: number) => void;
   videoRef: React.RefObject<HTMLVideoElement | null>;
+  playbackRate: number;
+  onPlaybackRateChange: (rate: number) => void;
 }) {
   const [detail, setDetail] = useState<Scene | null>(null);
   const caps = getCapabilities();
@@ -524,6 +529,7 @@ function ScenePlayerBody({
               controls
               playsInline
               preload="metadata"
+              playbackRate={playbackRate}
               crossOrigin={useCors ? "anonymous" : undefined}
               className={
                 hasDims
@@ -697,6 +703,9 @@ function ScenePlayerBody({
       </div>
 
       <div className="shrink-0 space-y-2 border-t border-[var(--color-border)] px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        {webPlayable && (
+          <PlaybackSpeedControl value={playbackRate} onChange={onPlaybackRateChange} />
+        )}
         {scenes && scenes.length > 1 && currentIndex != null && onNavigate && (
           <div className="flex items-center justify-between gap-2">
             <Button
@@ -786,6 +795,8 @@ export function ScenePlayerDialog({
   onNavigate,
 }: ScenePlayerDialogProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  // Held above ScenePlayerBody so Next/Previous keeps the chosen rate (body remounts on scene.id).
+  const [playbackRate, setPlaybackRate] = useState(1);
   // Q11: record every opened scene for the "Continue watching" rail.
   useEffect(() => {
     if (open && scene) {
@@ -863,6 +874,8 @@ export function ScenePlayerDialog({
           scenes={scenes}
           currentIndex={currentIndex}
           videoRef={videoRef}
+          playbackRate={playbackRate}
+          onPlaybackRateChange={setPlaybackRate}
           onClose={onClose}
           onEdit={onEdit}
           onNavigate={onNavigate}
