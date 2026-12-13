@@ -51,4 +51,20 @@ describe("HlsVideoPlayer", () => {
     const fromDom = container.querySelector("video");
     expect(fromDom).toBe(videoRef.current);
   });
+
+  it("applies playbackRate to the video element", async () => {
+    const videoRef = createRef<HTMLVideoElement>();
+    render(
+      <HlsVideoPlayer
+        ref={videoRef}
+        src="https://example.com/library/clip.mp4"
+        playbackRate={1.5}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(videoRef.current).toBeInstanceOf(HTMLVideoElement);
+      expect(videoRef.current!.playbackRate).toBe(1.5);
+    });
+  });
 });

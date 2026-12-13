@@ -3,6 +3,7 @@ import { api, isRoomOfflineError, safeMediaUrl } from "@/lib/api/client";
 import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { Button } from "@/components/ui/button";
 import { HlsVideoPlayer, STREAM_URL_EXPIRED_ERROR } from "@/components/HlsVideoPlayer";
+import { PlaybackSpeedControl } from "@/components/PlaybackSpeedControl";
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
 import type { MediaItem } from "@/lib/types";
 import { ExtLink } from "@/components/ExtLink";
@@ -30,6 +31,8 @@ export function UrlPlayerDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [queued, setQueued] = useState(false);
+  // Survives Next/Previous while the dialog stays open (not reset in resolveStream).
+  const [playbackRate, setPlaybackRate] = useState(1);
 
   const index = useMemo(() => {
     if (!item || !playlist?.length) return -1;
@@ -182,6 +185,7 @@ export function UrlPlayerDialog({
               src={streamUrl}
               audioSrc={audioUrl ?? undefined}
               autoPlay
+              playbackRate={playbackRate}
               className="aspect-video max-h-[min(52dvh,26rem)] w-full rounded-md bg-black object-contain"
               onError={(mediaError: MediaError | null) => {
                 if (mediaError?.code === 4) {
@@ -278,6 +282,9 @@ export function UrlPlayerDialog({
         </div>
 
         <div className="shrink-0 space-y-2 border-t border-[var(--color-border)] px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          {streamUrl && !error && (
+            <PlaybackSpeedControl value={playbackRate} onChange={setPlaybackRate} />
+          )}
           {(prevItem || nextItem) && onSelectItem && (
             <div className="flex items-center justify-between gap-2">
               <Button

@@ -1,6 +1,6 @@
 # ArcHive Roadmap
 
-> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); those IDs are **not implemented yet**.
+> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R41 is shipped, R42–R51 are not yet.
 > **Rule:** Code is the source of truth for status. `suggestions.md` is a historical idea list and is intentionally left unchanged; several of its status labels are stale (see [Stale claims](#stale-claims-in-suggestionsmd)).
 > **Scope:** "Realistically shippable" means no new dependency, no native/Kotlin work, and no DB migration unless the item says so explicitly in its blocker column.
 
@@ -8,7 +8,6 @@
 
 ## Now
 
-- [ ] R41 Playback speed (Wave 0)
 - [ ] R42 Continue from real progress (Wave 0)
 - [ ] R43 Cover placeholder (Wave 0)
 - [ ] R44 Tag blocklist (Wave 1)
@@ -27,6 +26,7 @@
 
 ## Done
 
+- [x] R41 Playback speed — 0.75×–2× in ScenePlayerDialog + UrlPlayerDialog; rate survives next/prev
 - [x] R29 Migration runner + integrity check — `run_migrations` + `schema_migrations` ledger + `archhive-db` CLI (`status`/`migrate`/`check`)
 - [x] R30 Embedded per-site cookie import in wizard — shared cookie import panel reused by Settings → Cookies and the first-run wizard
 - [x] R28 LAN scoped read-only tokens — `read`/`admin` labeled tokens + revoke list in Settings → LAN
@@ -100,7 +100,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R11 | _(shipped — see Done)_                  |              |        |                                                                                                                |                                                                                                                                                |
 | R12 | _(shipped — see Done)_                  |              |        |                                                                                                                |                                                                                                                                                |
 | R13 | _(shipped — see Done)_                  |              |        |                                                                                                                |                                                                                                                                                |
-| R41 | Playback speed                          | Hentai-Park  | S      | `ScenePlayerDialog.tsx` / `UrlPlayerDialog.tsx` already hold `HTMLVideoElement` refs; no rate UI yet           | Both players offer 0.75 / 1 / 1.25 / 1.5 / 2; rate survives next/prev inside the open dialog                                                    |
+| R41 | ~~Playback speed~~ **done**             | Hentai-Park  | S      | —                                                                                                              | 0.75 / 1 / 1.25 / 1.5 / 2 in Scene + URL players; rate survives next/prev inside open dialog                                                    |
 | R42 | Continue from real progress             | Hentai-Park  | S      | Home “Continue watching” uses `useRecentlyViewedStore`; `watch_history` + `/library/history` already exist     | Rail lists scenes with progress started and not finished (newest first) + link to `/library/history`; empty state points at Browse             |
 | R43 | Cover placeholder                       | Hentai-Park  | S      | `SceneCard.tsx` `onError` sets `display: none` and leaves a blank tile                                         | Missing or failed thumb shows a film/image icon (not an empty box); same placeholder on browse cards                                           |
 
