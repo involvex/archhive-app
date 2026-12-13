@@ -22,7 +22,7 @@ describe("PlaybackSpeedControl", () => {
     for (const rate of PLAYBACK_SPEEDS) {
       const label = rate === 1 ? "1×" : `${rate}×`;
       const button = screen.getByRole("button", { name: label });
-      expect(button).toHaveAttribute("aria-pressed", rate === 1 ? "true" : "false");
+      expect(button.getAttribute("aria-pressed")).toBe(rate === 1 ? "true" : "false");
     }
   });
 
