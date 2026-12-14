@@ -5,6 +5,7 @@ import type { MediaItem } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { ExtLink } from "@/components/ExtLink";
 import { X, ChevronDown, ChevronUp } from "lucide-react";
+import { CoverPlaceholder } from "@/components/CoverPlaceholder";
 
 interface BrowseItemDetailsDialogProps {
   item: MediaItem | null;
@@ -176,16 +177,18 @@ function BrowseItemDetailsBody({ item, onClose }: { item: MediaItem; onClose: ()
         </button>
       </div>
 
-      {data.thumbnail && !thumbFailed && (
-        <div className="mb-3 aspect-video overflow-hidden rounded-md bg-[var(--color-muted)]">
+      <div className="mb-3 aspect-video overflow-hidden rounded-md bg-[var(--color-muted)]">
+        {data.thumbnail && !thumbFailed ? (
           <img
             src={data.thumbnail}
             alt=""
             className="h-full w-full object-cover"
             onError={() => setThumbFailed(true)}
           />
-        </div>
-      )}
+        ) : (
+          <CoverPlaceholder />
+        )}
+      </div>
 
       {loading && (
         <p className="mb-2 text-sm text-[var(--color-muted-foreground)]">Loading details…</p>

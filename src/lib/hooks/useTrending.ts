@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api/client";
+import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import type { MediaItem } from "@/lib/types";
 
 /** Max concurrent scrapes per load. Bounded so enabling 10 sites doesn't
@@ -97,8 +98,11 @@ export function useTrending(enabledSiteIds: string[]): UseTrendingResult {
         if (id === undefined) return;
         try {
           next[id] = await fetchTrendingSite(id);
-        } catch {
+          useSiteStatusStore.getState().clearError(id);
+        } catch (e) {
           failed.push(id);
+          const msg = e instanceof Error ? e.message : String(e ?? "Trending failed");
+          useSiteStatusStore.getState().recordError(id, msg);
         }
       }
     };

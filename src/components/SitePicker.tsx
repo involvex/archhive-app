@@ -1,8 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, Search, Sparkles } from "lucide-react";
 import type { SiteInfo } from "@/lib/types";
+import { api } from "@/lib/api/client";
 import { Input } from "@/components/ui/input";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
+import { SiteStatusBadges } from "@/components/SiteStatusBadges";
+import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import { cn } from "@/lib/utils";
 
 /** Stable per-site hue so each site gets its own avatar colour. */
@@ -101,7 +104,26 @@ interface SitePickerProps {
 export function SitePicker({ sites, value, onChange, className }: SitePickerProps) {
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
+  const [cookieSiteIds, setCookieSiteIds] = useState<Set<string>>(() => new Set());
+  const lastErrors = useSiteStatusStore((s) => s.lastErrors);
   const current = sites.find((s) => s.id === value);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .listCookieSites()
+      .then((rows) => {
+        if (cancelled) return;
+        setCookieSiteIds(new Set(rows.map((r) => r.site_id)));
+      })
+      .catch(() => {
+        if (!cancelled) setCookieSiteIds(new Set());
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Refresh when the sheet opens so a just-imported jar shows up.
+  }, [open]);
 
   const visible = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -137,6 +159,15 @@ export function SitePicker({ sites, value, onChange, className }: SitePickerProp
         <span className="min-w-0 flex-1 truncate text-left font-medium">
           {current?.display_name ?? "Auto-detect site"}
         </span>
+        {current && (
+          <SiteStatusBadges
+            compact
+            hasCookies={cookieSiteIds.has(current.id)}
+            requiresCookies={current.requires_cookies}
+            lastError={lastErrors[current.id] ?? null}
+            className="hidden sm:inline-flex"
+          />
+        )}
         <ChevronDown className="h-4 w-4 shrink-0 text-[var(--color-muted-foreground)]" />
       </button>
 
@@ -172,13 +203,14 @@ export function SitePicker({ sites, value, onChange, className }: SitePickerProp
               className={tile(value === s.id)}
             >
               <SiteAvatar site={s} />
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-medium">{s.display_name}</span>
-                {s.requires_cookies && (
-                  <span className="block text-[11px] text-[var(--color-muted-foreground)]">
-                    Needs cookies
-                  </span>
-                )}
+                <SiteStatusBadges
+                  hasCookies={cookieSiteIds.has(s.id)}
+                  requiresCookies={s.requires_cookies}
+                  lastError={lastErrors[s.id] ?? null}
+                  className="mt-0.5"
+                />
               </span>
               {value === s.id && (
                 <Check className="absolute top-1.5 right-1.5 h-4 w-4 text-[var(--color-primary)]" />

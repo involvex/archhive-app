@@ -11,7 +11,6 @@ import {
   Clock,
   Download,
   Eye,
-  Film,
   Info,
   Play,
   Pencil,
@@ -19,6 +18,7 @@ import {
   Star,
   WifiOff,
 } from "lucide-react";
+import { CoverPlaceholder } from "@/components/CoverPlaceholder";
 
 /** Contact-sheet grid size written by `FfmpegProcessor::extract_storyboard` (R15). */
 const STORYBOARD_COLS = 5;
@@ -240,13 +240,7 @@ function ThumbWithScrub({
           }}
         />
       ) : (
-        <div
-          role="img"
-          aria-label="No preview"
-          className="flex h-full items-center justify-center text-[var(--color-muted-foreground)]"
-        >
-          <Film className="h-8 w-8" aria-hidden />
-        </div>
+        <CoverPlaceholder />
       )}
       {scrubbing && storyboardSrc && (
         <div

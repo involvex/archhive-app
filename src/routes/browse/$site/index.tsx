@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { mergeSiteLists, siteHasCategories, SITE_CATALOG } from "@/lib/sites/catalog";
 import { useSiteInfo } from "@/lib/sites/useSiteInfo";
 import { PornhubCategoryBrowser } from "@/components/PornhubCategoryBrowser";
@@ -6,8 +7,11 @@ import { SiteCategoryBrowser } from "@/components/SiteCategoryBrowser";
 import { Card, CardContent } from "@/components/ui/card";
 import { ArrowLeft } from "lucide-react";
 import { SiteAvatar } from "@/components/SitePicker";
+import { SiteStatusBadges } from "@/components/SiteStatusBadges";
 import { Button } from "@/components/ui/button";
 import { CookieLoginButton } from "@/components/CookieLoginButton";
+import { api } from "@/lib/api/client";
+import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import type { BrowseKind } from "@/lib/types";
 
 export const Route = createFileRoute("/browse/$site/")({
@@ -31,6 +35,25 @@ function SiteHubPage() {
     liveSite ??
     mergeSiteLists([]).find((s) => s.id === siteId) ??
     SITE_CATALOG.find((s) => s.id === siteId);
+  const [hasCookies, setHasCookies] = useState(false);
+  const lastError = useSiteStatusStore((s) => (siteId ? (s.lastErrors[siteId] ?? null) : null));
+
+  useEffect(() => {
+    if (!siteId) return;
+    let cancelled = false;
+    void api
+      .listCookieSites()
+      .then((rows) => {
+        if (cancelled) return;
+        setHasCookies(rows.some((r) => r.site_id === siteId));
+      })
+      .catch(() => {
+        if (!cancelled) setHasCookies(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [siteId]);
 
   if (!site) {
     return (
@@ -60,9 +83,16 @@ function SiteHubPage() {
           <h2 className="truncate text-lg font-bold leading-tight md:text-2xl">
             {site.display_name}
           </h2>
-          <p className="hidden truncate text-xs text-[var(--color-muted-foreground)] md:block">
-            {site.base_url}
-          </p>
+          <div className="mt-0.5 flex flex-wrap items-center gap-2">
+            <SiteStatusBadges
+              hasCookies={hasCookies}
+              requiresCookies={site.requires_cookies}
+              lastError={lastError}
+            />
+            <p className="hidden truncate text-xs text-[var(--color-muted-foreground)] md:block">
+              {site.base_url}
+            </p>
+          </div>
         </div>
       </div>
 

@@ -10,8 +10,16 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-09",
     changes: [
       {
+        type: "added",
+        text: "Site status badges: cookie presence and session last-error class (auth / network / other) on the site picker and site hub — cookie values stay hidden",
+      },
+      {
+        type: "added",
+        text: "Follow on model/channel browse pages creates a saved search and runs the first baseline check so new posts can show on Feed",
+      },
+      {
         type: "fixed",
-        text: "Missing or broken cover thumbs show a film icon on library and browse cards instead of an empty tile",
+        text: "Missing or broken cover thumbs show a film icon on library and browse cards (and browse item details) instead of an empty tile",
       },
       {
         type: "changed",

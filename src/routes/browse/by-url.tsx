@@ -13,6 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { LayoutGrid, Link2, List, Search } from "lucide-react";
 import { browseCacheKey, useBrowseStore } from "@/lib/stores/browse";
+import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import { useInfiniteScroll } from "@/lib/hooks/useInfiniteScroll";
 import { usePullToRefresh } from "@/lib/hooks/usePullToRefresh";
 
@@ -54,6 +55,9 @@ function CustomBrowsePage() {
     });
   }, [cacheKey, items, page, hasMore, url, setCache]);
 
+  const recordSiteError = useSiteStatusStore((s) => s.recordError);
+  const clearSiteError = useSiteStatusStore((s) => s.clearError);
+
   const load = useCallback(
     async (p: number, append = false) => {
       const trimmed = url.trim();
@@ -65,15 +69,18 @@ function CustomBrowsePage() {
         setItems((prev) => (append ? [...prev, ...result.items] : result.items));
         setHasMore(result.has_more);
         setPage(p);
+        clearSiteError("custom");
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Browse failed";
-        setError(msg.replace(/^site error:\s*/i, ""));
+        const cleaned = msg.replace(/^site error:\s*/i, "");
+        setError(cleaned);
+        recordSiteError("custom", cleaned);
         if (!append) setItems([]);
       } finally {
         setLoading(false);
       }
     },
-    [url],
+    [url, clearSiteError, recordSiteError],
   );
 
   const loadMore = useCallback(() => {
