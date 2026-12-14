@@ -6,19 +6,17 @@ import { getPluginBrowseSites } from "@/lib/plugins/loader";
 import { mergeSiteLists } from "@/lib/sites/catalog";
 import { useSettingsStore } from "@/lib/stores/settings";
 import type { MediaItem, Scene, SiteInfo } from "@/lib/types";
-import { toWatchMap, watchFor, type WatchMap } from "@/lib/watch";
-import { sceneThumbUrl } from "@/lib/mediaUrl";
+import { toWatchMap, type WatchMap } from "@/lib/watch";
 import { SceneCard } from "@/components/SceneCard";
 import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { ErrorState } from "@/components/ErrorState";
 import { EmptyState } from "@/components/EmptyState";
 import { DownloadProgressRow } from "@/components/DownloadProgress";
-import { ScenePlayerDialog } from "@/components/ScenePlayerDialog";
-import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
+import { ContinueWatchingRail } from "@/components/ContinueWatchingRail";
 import { usePullToRefresh } from "@/lib/hooks/usePullToRefresh";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Bookmark, Flame, History, Radio, RefreshCw, X, Zap, ZapOff } from "lucide-react";
+import { Bookmark, Flame, Radio, RefreshCw, Zap, ZapOff } from "lucide-react";
 import { useSavedSearches } from "@/lib/hooks/useSavedSearches";
 import { clearTrendingCache, useTrending } from "@/lib/hooks/useTrending";
 import { useDownloads } from "@/lib/hooks/useDownloads";
@@ -35,8 +33,6 @@ function FeedPage() {
   const { settings } = useSettingsStore();
   const [sites, setSites] = useState<SiteInfo[]>(() => mergeSiteLists([], getPluginBrowseSites()));
   const { active, refresh: refreshDownloads } = useDownloads();
-  const [playerScene, setPlayerScene] = useState<Scene | null>(null);
-  const [playerIndex, setPlayerIndex] = useState(0);
 
   // --- New matches (saved searches with fresh results) ---
   // Shared with /browse so the two pages cannot drift.
@@ -102,37 +98,23 @@ function FeedPage() {
     return /^[a-zA-Z0-9_-]{1,64}$/.test(raw) ? raw : "";
   }
 
-  // --- Continue watching ---
-  const recent = useRecentlyViewedStore((s) => s.recent);
-  const clearRecent = useRecentlyViewedStore((s) => s.clear);
+  // --- Continue watching (real watch_history, not recently-opened snapshots) ---
+  const [libraryScenes, setLibraryScenes] = useState<Scene[]>([]);
   const [watchMap, setWatchMap] = useState<WatchMap>(new Map());
+  const [watchReady, setWatchReady] = useState(false);
 
   const loadWatch = useCallback(async () => {
     try {
-      const all = await api.listWatchProgress();
+      const [all, library] = await Promise.all([
+        api.listWatchProgress().catch(() => []),
+        api.listScenes().catch(() => [] as Scene[]),
+      ]);
       setWatchMap(toWatchMap(all));
-    } catch {
-      /* degrade to no overlays */
+      setLibraryScenes(library);
+    } finally {
+      setWatchReady(true);
     }
   }, []);
-
-  function watchState(id: string) {
-    return watchFor(watchMap, id);
-  }
-
-  function refreshWatch() {
-    void api
-      .listWatchProgress()
-      .then((all) => setWatchMap(toWatchMap(all)))
-      .catch(() => {});
-  }
-
-  const recentVisible = recent.slice(0, 12);
-  function handlePlayRecent(snapshot: Scene) {
-    const idx = recentVisible.findIndex((s) => s.id === snapshot.id);
-    setPlayerIndex(idx === -1 ? 0 : idx);
-    setPlayerScene(snapshot);
-  }
 
   const loadSites = useCallback(async () => {
     try {
@@ -144,7 +126,9 @@ function FeedPage() {
   }, []);
 
   // --- Guarded refresh (P1: no stacked scrape waves from rapid pulls) ---
-  const { refresh: handleRefresh } = useRefreshGuard(async () => {
+  // The callback must stay stable: useRefreshGuard keys off its identity, and
+  // the mount effect re-runs when that identity changes.
+  const refreshAll = useCallback(async () => {
     await Promise.allSettled([
       refreshSaved(),
       loadTrending(),
@@ -153,7 +137,9 @@ function FeedPage() {
       loadSites(),
       refreshDownloads(),
     ]);
-  });
+  }, [refreshSaved, loadTrending, loadLive, loadWatch, loadSites, refreshDownloads]);
+
+  const { refresh: handleRefresh } = useRefreshGuard(refreshAll);
 
   useEffect(() => {
     void handleRefresh();
@@ -489,50 +475,11 @@ function FeedPage() {
         </CardContent>
       </Card>
 
-      {recentVisible.length > 0 && (
-        <div>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-lg font-semibold">
-              <History className="h-4 w-4 text-[var(--color-muted-foreground)]" />
-              Continue watching
-            </h3>
-            <button
-              type="button"
-              onClick={clearRecent}
-              className="flex items-center gap-1 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
-              title="Clear recently played"
-            >
-              <X className="h-3 w-3" />
-              Clear
-            </button>
-          </div>
-          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-            {recentVisible.map((snapshot) => (
-              <SceneCard
-                key={snapshot.id}
-                item={snapshot}
-                thumbSrc={sceneThumbUrl(snapshot)}
-                watch={watchState(snapshot.id)}
-                onClick={(item) => handlePlayRecent(item as Scene)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      <ScenePlayerDialog
-        scene={playerScene}
-        scenes={recentVisible}
-        currentIndex={playerIndex}
-        open={playerScene !== null}
-        onClose={() => {
-          setPlayerScene(null);
-          refreshWatch();
-        }}
-        onNavigate={(scene, idx) => {
-          setPlayerScene(scene);
-          setPlayerIndex(idx);
-        }}
+      <ContinueWatchingRail
+        scenes={libraryScenes}
+        watchMap={watchMap}
+        ready={watchReady}
+        onPlaybackClose={() => void loadWatch()}
       />
     </div>
   );

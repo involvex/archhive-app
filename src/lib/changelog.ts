@@ -10,6 +10,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-09",
     changes: [
       {
+        type: "changed",
+        text: "Continue watching on Home, Library, and Feed lists scenes with playback started and not finished (newest first), links to History, and points an empty rail at Browse",
+      },
+      {
         type: "added",
         text: "First-run wizard cookie step: import site cookies without leaving setup, with the same shared browser login / JSON / Netscape flows used by Settings → Cookies",
       },
