@@ -1,6 +1,10 @@
 # syntax=docker/dockerfile:1
 # Multi-stage: Vite SPA + Rust archhive-serve + yt-dlp/ffmpeg runtime.
 # See DOCKER.md.
+#
+# Note: archhive-serve still links the Tauri app lib, so Linux GTK/WebKit
+# system packages are required at build and runtime until a GUI-free feature
+# split lands.
 
 # Tauri 2.12+ / rusqlite 0.41 / zip 9 need rustc >= 1.90 (1.85 fails resolve).
 ARG RUST_VERSION=1.90
@@ -22,8 +26,23 @@ RUN bun run build
 # ---------- Rust server ----------
 FROM rust:${RUST_VERSION}-bookworm AS backend
 WORKDIR /src
+# Tauri Linux prerequisites (gdk-3.0 / webkit2gtk-4.1) + usual build tools.
+# https://v2.tauri.app/start/prerequisites/
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    pkg-config libssl-dev clang cmake \
+    build-essential \
+    pkg-config \
+    clang \
+    cmake \
+    curl \
+    wget \
+    file \
+    libssl-dev \
+    libgtk-3-dev \
+    libwebkit2gtk-4.1-dev \
+    libayatana-appindicator3-dev \
+    librsvg2-dev \
+    libxdo-dev \
+    patchelf \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=frontend /src/dist ./dist
@@ -33,8 +52,17 @@ RUN cargo build --release --bin archhive-serve --bin archhive-db
 
 # ---------- Runtime ----------
 FROM debian:bookworm-slim AS runtime
+# Shared libs for the Tauri-linked binary + download tools.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl ffmpeg python3 \
+    ca-certificates \
+    curl \
+    ffmpeg \
+    python3 \
+    libgtk-3-0 \
+    libwebkit2gtk-4.1-0 \
+    libayatana-appindicator3-1 \
+    librsvg2-2 \
+    libxdo3 \
     && rm -rf /var/lib/apt/lists/* \
     && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
       -o /usr/local/bin/yt-dlp \
