@@ -14,6 +14,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         text: "Continue watching on Home, Library, and Feed lists scenes with playback started and not finished (newest first), links to History, and points an empty rail at Browse",
       },
       {
+        type: "changed",
+        text: "Continue watching drops the local recently-opened store; vaulted scenes leave with the library list, and an empty library skips the Browse empty state",
+      },
+      {
         type: "added",
         text: "First-run wizard cookie step: import site cookies without leaving setup, with the same shared browser login / JSON / Netscape flows used by Settings → Cookies",
       },

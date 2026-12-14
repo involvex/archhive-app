@@ -19,7 +19,6 @@ import {
   type TouchPoint,
 } from "@/lib/playerGestures";
 import { getCapabilities, hasLocalBackend } from "@/lib/runtime";
-import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
 import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { FrameThumbScrubber } from "@/components/FrameThumbScrubber";
@@ -797,12 +796,6 @@ export function ScenePlayerDialog({
   const videoRef = useRef<HTMLVideoElement>(null);
   // Held above ScenePlayerBody so Next/Previous keeps the chosen rate (body remounts on scene.id).
   const [playbackRate, setPlaybackRate] = useState(1);
-  // Q11: record every opened scene for the "Continue watching" rail.
-  useEffect(() => {
-    if (open && scene) {
-      useRecentlyViewedStore.getState().record(scene);
-    }
-  }, [open, scene]);
 
   useEffect(() => {
     if (!open || !scenes || currentIndex == null) return;
