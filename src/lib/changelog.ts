@@ -6,6 +6,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.7",
+    date: "2026-12-14",
+    changes: [
+      {
+        type: "added",
+        text: "Docker self-host: archhive-serve + Compose image runs the full LAN API, SPA, downloads, and library; clients use Settings → Engine → Remote LAN (see DOCKER.md)",
+      },
+      {
+        type: "fixed",
+        text: "Browser LAN UI uses same-origin for API calls instead of Docker bridge / mDNS lan_url (stops timeouts when the published host port differs)",
+      },
+    ],
+  },
+  {
     version: "0.9.6",
     date: "2026-12-09",
     changes: [

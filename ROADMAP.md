@@ -16,10 +16,13 @@
 - [ ] R49 Read-only comments (Wave 2)
 - [ ] R50 Optional encrypted cookie bundle (Wave 2)
 - [ ] R51 Android screenshot block (Wave 2)
-- [ ] Share App Lock / Private Mode: free announcement draft in SHARE.md
+- [ ] Share Docker self-host: free announcement draft in SHARE.md
+- [ ] Docker: headless feature-gate without GTK/WebKit link (smaller image)
+- [ ] Chaturbate Direct HLS: yt-dlp m3u8 403 in container — embed fallback works; harden cookies/UA or edge resolve
 
 ## Done
 
+- [x] Docker self-host — `archhive-serve` + Dockerfile/Compose + DOCKER.md; Remote LAN clients; same-origin SPA bootstrap
 - [x] R45 Incognito session — session-only toggle + banner; skips watch progress / browse recents / Cup & Color recent; queue + saved searches still work
 - [x] R44 Tag blocklist — `blocked_tags` on settings; Settings → Privacy editor; SceneCard hides matches with session-only Show this item
 - [x] R48 Site status badges — SitePicker + site hub show cookie presence (ids only) and session last-error class (auth / network / other)
