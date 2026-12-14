@@ -1284,6 +1284,7 @@ impl AppState {
         next.download_rate_limit =
             crate::downloads::rate_limit::normalize_rate_limit(next.download_rate_limit.as_deref())
                 .map_err(crate::error::AppError::InvalidInput)?;
+        next.blocked_tags = crate::models::normalize_blocked_tags(&next.blocked_tags);
         next.watch_folder_extensions =
             crate::library::watch::normalize_extensions(&next.watch_folder_extensions);
         next.scheduled_backup_interval_hours = next.scheduled_backup_interval_hours.clamp(1, 168);

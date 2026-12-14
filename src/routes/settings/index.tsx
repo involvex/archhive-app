@@ -52,6 +52,7 @@ import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
 import { PerformanceDashboard } from "@/components/PerformanceDashboard";
 import { StashboxSettingsCard } from "@/components/StashboxSettingsCard";
 import { CookieImportPanel } from "@/components/CookieImportPanel";
+import { TagBlocklistSettings } from "@/components/TagBlocklistSettings";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -3346,6 +3347,15 @@ function SettingsPage() {
               </div>
             </CardContent>
           </Card>
+
+          <TagBlocklistSettings
+            blockedTags={settings.blocked_tags ?? []}
+            onChange={(tags) =>
+              persistBackendSettings({ blocked_tags: tags }).catch((e: unknown) =>
+                setTestStatus(e instanceof Error ? e.message : "Failed to update tag blocklist"),
+              )
+            }
+          />
 
           <Card>
             <CardHeader>

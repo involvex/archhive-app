@@ -1,6 +1,6 @@
 # ArcHive Roadmap
 
-> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R41–R43 and R47–R48 are shipped, R44–R46 and R49–R51 are not yet.
+> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R41–R44 and R47–R48 are shipped, R45–R46 and R49–R51 are not yet.
 > **Rule:** Code is the source of truth for status. `suggestions.md` is a historical idea list and is intentionally left unchanged; several of its status labels are stale (see [Stale claims](#stale-claims-in-suggestionsmd)).
 > **Scope:** "Realistically shippable" means no new dependency, no native/Kotlin work, and no DB migration unless the item says so explicitly in its blocker column.
 
@@ -8,7 +8,6 @@
 
 ## Now
 
-- [ ] R44 Tag blocklist (Wave 1)
 - [ ] R45 Incognito session (Wave 1)
 - [ ] R46 Cross-site search (Wave 1)
 
@@ -22,6 +21,7 @@
 
 ## Done
 
+- [x] R44 Tag blocklist — `blocked_tags` on settings; Settings → Privacy editor; SceneCard hides matches with session-only Show this item
 - [x] R48 Site status badges — SitePicker + site hub show cookie presence (ids only) and session last-error class (auth / network / other)
 - [x] R47 Follow from a browse page — model/channel Follow seeds saved-search baseline via `checkSavedSearch`; later hits show on Feed
 - [x] R43 Cover placeholder — missing or failed thumbs show a film icon (not an empty box) on SceneCard / browse cards
@@ -128,7 +128,7 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 | R29 | ~~Migration runner + integrity check~~ **done**            | #21         | M      | —                                                                                                    | `run_migrations` + ledger; `archhive-db status` / `migrate` / `check`; `PRAGMA integrity_check`                                                                     |
 | R30 | ~~Embedded per-site cookie import in wizard~~ **done**     | #40         | M      | —                                                                                                    | Wizard step imports cookies without linking out                                                                                                                     |
 | R09 | ~~Data-saver-aware thumbnails~~ **done**                   | #54 rem.    | M      | —                                                                                                    | `{stem}.lq.jpg` via `thumb_quality`; `/thumb?quality=low`; `sceneThumbUrl` when data-saver on                                                                       |
-| R44 | Tag blocklist                                              | Hentai-Park | M      | Distinct from R31 ratings; `AppSettings` already uses `#[serde(default)]` for new fields             | `blocked_tags` on settings; Settings → Privacy hides matching library/browse items; session-only “show this item” does not write the rule                           |
+| R44 | ~~Tag blocklist~~ **done**                                 | Hentai-Park | M      | —                                                                                                    | `blocked_tags` on settings; Settings → Privacy hides matching library/browse items; session-only “show this item” does not write the rule                           |
 | R45 | Incognito session                                          | Hentai-Park | S      | Recently-viewed / browse `addRecent` / watch progress write paths are frontend-local or optional IPC | In-memory toggle + visible banner; stops writes to recently viewed, watch progress, and browse recents; queue + favorites still work                                |
 | R46 | Cross-site search                                          | Hentai-Park | M      | Browse “auto” currently routes non-URL text to `generic_ytdlp`; trending already caps concurrency    | “All sites” search returns results grouped by site; each site marked ok / empty / needs login / failed; one failure keeps others; newer search drops late responses |
 | R47 | ~~Follow from a browse page~~ **done**                     | Hentai-Park | S      | —                                                                                                    | model/channel Follow creates saved search + immediate baseline check; Feed shows later hits                                                                         |
@@ -226,4 +226,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R41–R43 and R47–R48 shipped; R44–R46 and R49–R51 not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R41–R44 and R47–R48 shipped; R45–R46 and R49–R51 not yet implemented._
