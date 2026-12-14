@@ -38,6 +38,9 @@ export function ContinueWatchingRail({
   const visible = continueWatchingScenes(scenes, [...watchMap.values()], max);
   const videoScenes = scenes.filter(isVideoScene);
 
+  // Library empty: skip the rail so Home's "No Scenes Yet" is the only Browse CTA.
+  if (visible.length === 0 && scenes.length === 0) return null;
+
   function handlePlay(scene: Scene) {
     const idx = videoScenes.findIndex((s) => s.id === scene.id);
     if (idx === -1) {

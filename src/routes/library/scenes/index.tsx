@@ -22,7 +22,6 @@ import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { ErrorState } from "@/components/ErrorState";
 import { EmptyState } from "@/components/EmptyState";
 import { usePullToRefresh } from "@/lib/hooks/usePullToRefresh";
-import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
 import { useVaultStore } from "@/lib/stores/vault";
 import { useSettingsStore } from "@/lib/stores/settings";
 import { useIsLandscape, useMediaQuery } from "@/lib/hooks/useMediaQuery";
@@ -405,8 +404,6 @@ function ScenesPage() {
       }
       const result = await api.vaultScene(scene.id);
       handleDeleted(scene.id);
-      // A vaulted scene must not linger in "Continue watching".
-      useRecentlyViewedStore.getState().remove(scene.id);
       toast.success(`"${scene.title}" moved to the vault.`);
       if (result.warning) {
         toast(result.warning, { icon: "⚠️", duration: 6000 });
@@ -436,10 +433,8 @@ function ScenesPage() {
       }
       const result = await api.vaultScenes([...selectedIdsRef.current]);
       const moved = result.scenes ?? [];
-      const recentlyViewed = useRecentlyViewedStore.getState();
       for (const scene of moved) {
         handleDeleted(scene.id);
-        recentlyViewed.remove(scene.id);
       }
       if (moved.length === 0) {
         toast.error("Nothing could be moved to the vault.");
