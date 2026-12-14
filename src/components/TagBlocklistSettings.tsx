@@ -25,7 +25,8 @@ export function TagBlocklistSettings({ blockedTags, onChange }: TagBlocklistSett
 
   function addTag() {
     const next = normalizeBlockedTags([...blockedTags, draft]);
-    if (next.length === blockedTags.length && !draft.trim()) {
+    // Empty / duplicate drafts leave the list length unchanged.
+    if (next.length === blockedTags.length) {
       setDraft("");
       return;
     }
@@ -34,8 +35,8 @@ export function TagBlocklistSettings({ blockedTags, onChange }: TagBlocklistSett
   }
 
   function removeTag(tag: string) {
-    const key = tag.trim().toLowerCase();
-    void persist(blockedTags.filter((t) => t.trim().toLowerCase() !== key));
+    const key = tag.toLowerCase();
+    void persist(blockedTags.filter((t) => t.toLowerCase() !== key));
   }
 
   return (

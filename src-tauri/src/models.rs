@@ -1001,7 +1001,8 @@ pub fn normalize_blocked_tags(tags: &[String]) -> Vec<String> {
         if trimmed.is_empty() {
             continue;
         }
-        let key = trimmed.to_ascii_lowercase();
+        // Unicode lowercasing — must stay aligned with TS `toLowerCase()` in tagBlocklist.ts.
+        let key = trimmed.to_lowercase();
         if !seen.insert(key) {
             continue;
         }
