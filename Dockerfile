@@ -36,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     wget \
     file \
+    xz-utils \
     libssl-dev \
     libgtk-3-dev \
     libwebkit2gtk-4.1-dev \
@@ -46,7 +47,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=frontend /src/dist ./dist
+COPY scripts/setup-binaries.sh ./scripts/setup-binaries.sh
 COPY src-tauri ./src-tauri
+# tauri_build externalBin requires host-triple sidecars under binaries/.
+RUN chmod +x scripts/setup-binaries.sh \
+    && ./scripts/setup-binaries.sh "$(rustc -vV | awk '/^host:/ {print $2}')"
 WORKDIR /src/src-tauri
 RUN cargo build --release --bin archhive-serve --bin archhive-db
 
