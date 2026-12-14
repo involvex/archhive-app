@@ -31,11 +31,15 @@ async function main(): Promise<void> {
 
   const lockPath = path.join(ROOT, "src-tauri", "Cargo.lock");
   let lock = await readFile(lockPath, "utf8");
-  lock = lock.replace(
-    /(\[\[package\]\]\nname = "archhive-app"\nversion = )"[^"]+"/,
+  // Allow CRLF checkouts on Windows — `\r?` before each newline.
+  const nextLock = lock.replace(
+    /(\[\[package\]\]\r?\nname = "archhive-app"\r?\nversion = )"[^"]+"/,
     `$1"${version}"`,
   );
-  await writeFile(lockPath, lock, "utf8");
+  if (nextLock === lock) {
+    console.error("warning: Cargo.lock archhive-app version was not updated");
+  }
+  await writeFile(lockPath, nextLock, "utf8");
 
   // JSON.stringify expands short arrays; Prettier collapses them — keep CI format:check green.
   await $`bunx prettier --write ${packagePath} ${tauriPath}`;
