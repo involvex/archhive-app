@@ -24,13 +24,16 @@ docker compose up -d --build
 docker compose logs -f archhive
 ```
 
-On first start the container prints (and Compose logs show) the admin token and a local web link. Health check:
+On first start the container prints (and Compose logs show) the admin token and a local web link.
+
+**Host port:** Compose publishes `${ARCHHIVE_LAN_PORT:-8787}` → container `8787`. If your `.env` sets `ARCHHIVE_LAN_PORT=8788`, use **8788** on the host (not 8787).
 
 ```bash
+# replace 8787 with your ARCHHIVE_LAN_PORT if different
 curl -s http://127.0.0.1:8787/api/health
 ```
 
-Open the SPA: `http://<host-ip>:8787/?token=<ARCHHIVE_LAN_TOKEN>`
+Open the SPA on the **published host port**: `http://127.0.0.1:8787/` (or `http://<lan-ip>:8787/?token=<ARCHHIVE_LAN_TOKEN>`).
 
 ## Volumes
 
@@ -47,23 +50,24 @@ Keep `/data` on a Docker volume so DB and cookie vault survive image rebuilds. P
 | ------------------------ | ------------- | ---------------------------------------------- |
 | `ARCHHIVE_DATA_DIR`      | `/data`       | App data directory                             |
 | `ARCHHIVE_LIBRARY_PATH`  | `/library`    | Media root (must be writable for downloads)    |
-| `ARCHHIVE_LAN_PORT`      | `8787`        | Listen port inside the container               |
+| `ARCHHIVE_LAN_PORT`      | `8787`        | **Host** publish port → container `8787`       |
+| `ARCHHIVE_PUBLIC_URL`    | _(unset)_     | Optional advertised base for QR / Remote LAN   |
 | `ARCHHIVE_LAN_AUTH`      | `true`        | Require Bearer / `?token=` (keep on)           |
 | `ARCHHIVE_LAN_TOKEN`     | _(generated)_ | Admin token; set in `.env` for stable restarts |
 | `ARCHHIVE_STATIC_UI_DIR` | `/app/lan-ui` | Built SPA (`index.html`)                       |
 | `RUST_LOG`               | `info`        | Tracing filter                                 |
 
-Compose maps host port `${ARCHHIVE_LAN_PORT:-8787}` → container `8787`.
+Compose always runs the process on container port **8787** and maps host `${ARCHHIVE_LAN_PORT}` → `8787`. Set `ARCHHIVE_PUBLIC_URL=http://<lan-ip>:<host-port>` so `/api/health` does not advertise a Docker bridge IP (`172.x`) to Remote LAN clients.
 
 ## Connect Android / desktop clients
 
 1. Ensure the phone/PC is on a network that can reach the Docker host (same LAN, or VPN).
 2. In the ArcHive app: **Settings → Engine → Remote LAN**.
-3. **Remote host:** `http://<docker-host-ip>:8787` (no trailing slash).
+3. **Remote host:** `http://<docker-host-lan-ip>:<ARCHHIVE_LAN_PORT>` (no trailing slash). Do **not** use a `172.x` Docker bridge IP from `/api/health` unless you set `ARCHHIVE_PUBLIC_URL`.
 4. **API token:** the admin token from `.env` / container logs.
 5. **Test Connection** — should hit `/api/health` and succeed.
 
-mDNS discovery (`_archhive._tcp`) often **does not work** from Docker. Prefer the manual IP URL. Emulator → host: `http://10.0.2.2:8787`.
+mDNS discovery (`_archhive._tcp`) often **does not work** from Docker. Prefer the manual IP URL. Emulator → host: `http://10.0.2.2:<ARCHHIVE_LAN_PORT>`.
 
 Use an **admin** token for the full mobile/desktop app (downloads, settings, cookies). Read-scoped tokens are for kiosk/player clients only (see `docs/lan-web.md`).
 

@@ -8,6 +8,7 @@
 //!   ARCHHIVE_LIBRARY_PATH   Media library root — default `/library`
 //!   ARCHHIVE_LAN_PORT       Listen port — default `8787`
 //!   ARCHHIVE_LAN_TOKEN      Bearer admin token (generated + printed if unset)
+//!   ARCHHIVE_PUBLIC_URL     Optional advertised base URL for `/api/health` `lan_url`
 //!   ARCHHIVE_STATIC_UI_DIR  Path to built SPA (`index.html`) — optional
 //!   ARCHHIVE_LAN_AUTH       `true`/`false` — default `true` (forced on in practice)
 

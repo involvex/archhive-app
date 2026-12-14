@@ -20,9 +20,12 @@ services:
     environment:
       ARCHHIVE_DATA_DIR: /data
       ARCHHIVE_LIBRARY_PATH: /library
+      # Always listen on 8787 inside the container; host map uses ARCHHIVE_LAN_PORT.
       ARCHHIVE_LAN_PORT: "8787"
       ARCHHIVE_LAN_AUTH: "${ARCHHIVE_LAN_AUTH:-true}"
       ARCHHIVE_LAN_TOKEN: "${ARCHHIVE_LAN_TOKEN:-}"
+      # Optional: http://<lan-ip>:<host-port> for QR / Remote LAN clients (not Docker bridge).
+      ARCHHIVE_PUBLIC_URL: "${ARCHHIVE_PUBLIC_URL:-}"
       ARCHHIVE_STATIC_UI_DIR: /app/lan-ui
       RUST_LOG: "${RUST_LOG:-info}"
     volumes:

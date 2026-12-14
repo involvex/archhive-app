@@ -21,18 +21,21 @@ export async function bootstrapLanBrowser(): Promise<void> {
     if (!res.ok) return;
     const health = (await res.json()) as {
       auth_required?: boolean;
-      lan_url?: string;
     };
 
     const { settings, updateSettings } = useSettingsStore.getState();
-    const host = health.lan_url ?? origin;
-    if (!settings.remote_host?.trim() || settings.remote_host === origin) {
-      updateSettings({ remote_host: host, engine_mode: "remote_lan" });
+    // Same-origin API only. Never adopt health.lan_url — in Docker that is the
+    // bridge IP (e.g. 172.23.0.2:8787), which the host browser cannot reach.
+    // Also rewrite a previously persisted Docker/mDNS URL after a rebuild.
+    if (settings.remote_host !== origin || settings.engine_mode !== "remote_lan") {
+      updateSettings({ remote_host: origin, engine_mode: "remote_lan" });
     }
 
     if (health.auth_required === false) {
       updateSettings({ remote_token: undefined });
     }
+
+    useSettingsStore.getState().setHydrated(true);
   } catch {
     // Not served from ArcHive LAN — user may be on Vite dev port 1420.
   }
