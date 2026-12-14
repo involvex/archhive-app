@@ -23,9 +23,9 @@ import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { ErrorState } from "@/components/ErrorState";
 import { EmptyState } from "@/components/EmptyState";
 import { SceneCard } from "@/components/SceneCard";
-import { useRecentlyViewedStore } from "@/lib/stores/recentlyViewed";
+import { ContinueWatchingRail } from "@/components/ContinueWatchingRail";
 import { recommendScenes, resolveRecPrefs } from "@/lib/recommend";
-import { Compass, Link2, Radio, Film, History, Newspaper, Sparkles, X } from "lucide-react";
+import { Compass, Link2, Radio, Film, Newspaper, Sparkles } from "lucide-react";
 
 export const Route = createFileRoute("/")({
   component: HomePage,
@@ -74,8 +74,12 @@ function HomePage() {
   }, [settings.engine_mode, settings.remote_host]);
 
   useEffect(() => {
-    if (needsSetup) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (needsSetup) {
+      // Nothing to fetch until a host is configured; show the empty rail.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError("");
 
@@ -83,16 +87,16 @@ function HomePage() {
       .listScenes()
       .then(setScenes)
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Failed to load scenes"));
-    void api
+    const watchP = api
       .listWatchProgress()
-      .then((all) => setWatchMap(new Map(all.map((w) => [w.scene_id, w]))))
+      .then((all) => setWatchMap(toWatchMap(all)))
       .catch(() => {});
     const downloadsP = api
       .listDownloads()
       .then(setDownloads)
       .catch((e) => setLoadError(e instanceof Error ? e.message : "Failed to load downloads"));
 
-    Promise.allSettled([scenesP, downloadsP]).finally(() => setLoading(false));
+    Promise.allSettled([scenesP, downloadsP, watchP]).finally(() => setLoading(false));
   }, [needsSetup]);
 
   useEffect(() => {
@@ -116,9 +120,6 @@ function HomePage() {
   }, [needsSetup]);
 
   const active = downloads.filter((d) => d.status === "active" || d.status === "pending");
-  const recent = useRecentlyViewedStore((s) => s.recent);
-  const clearRecent = useRecentlyViewedStore((s) => s.clear);
-  const removeRecent = useRecentlyViewedStore((s) => s.remove);
 
   function watchState(id: string) {
     return watchFor(watchMap, id);
@@ -137,23 +138,6 @@ function HomePage() {
     if (!prefs.enabled) return [];
     return recommendScenes(scenes, [...watchMap.values()], prefs).slice(0, 6);
   }, [scenes, watchMap, settings]);
-  // Rail shows stored snapshots; fall back to the live scene object when available.
-  const recentVisible = recent.slice(0, 12);
-  function handlePlayRecent(snapshot: Scene) {
-    // Review: prune rail entries whose scene left the library instead of
-    // opening a player that 404s on getScene.
-    const live = videoScenes.find((s) => s.id === snapshot.id);
-    if (!live) {
-      if (scenes.length > 0) removeRecent(snapshot.id);
-      return;
-    }
-    if (!isVideoScene(live)) {
-      setPlayerScene(live);
-      setPlayerIndex(0);
-      return;
-    }
-    handlePlay(live);
-  }
 
   function handlePlay(scene: Scene) {
     const idx = videoScenes.findIndex((s) => s.id === scene.id);
@@ -298,36 +282,12 @@ function HomePage() {
         </Card>
       )}
 
-      {recentVisible.length > 0 && (
-        <div>
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="flex items-center gap-2 text-lg font-semibold">
-              <History className="h-4 w-4 text-[var(--color-muted-foreground)]" />
-              Continue watching
-            </h3>
-            <button
-              type="button"
-              onClick={clearRecent}
-              className="flex items-center gap-1 text-xs text-[var(--color-muted-foreground)] hover:text-[var(--color-foreground)]"
-              title="Clear recently played"
-            >
-              <X className="h-3 w-3" />
-              Clear
-            </button>
-          </div>
-          <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-            {recentVisible.map((snapshot) => (
-              <SceneCard
-                key={snapshot.id}
-                item={snapshot}
-                thumbSrc={sceneThumbUrl(snapshot)}
-                watch={watchState(snapshot.id)}
-                onClick={(item) => handlePlayRecent(item as Scene)}
-              />
-            ))}
-          </div>
-        </div>
-      )}
+      <ContinueWatchingRail
+        scenes={scenes}
+        watchMap={watchMap}
+        ready={!loading}
+        onPlaybackClose={refreshWatch}
+      />
 
       {recommendations.length > 0 && (
         <div>

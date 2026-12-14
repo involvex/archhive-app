@@ -41,7 +41,17 @@ function LibraryHubPage() {
   const [refreshing, setRefreshing] = useState(false);
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [watchMap, setWatchMap] = useState<WatchMap>(new Map());
+  const [libraryReady, setLibraryReady] = useState(false);
   const vaultEnabled = useSettingsStore((s) => s.settings.vault_enabled === true);
+
+  const refreshWatch = useCallback(async () => {
+    try {
+      const progress = await api.listWatchProgress();
+      setWatchMap(toWatchMap(progress));
+    } catch {
+      /* keep the previous map */
+    }
+  }, []);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
@@ -58,6 +68,7 @@ function LibraryHubPage() {
       setStats(null);
     } finally {
       setRefreshing(false);
+      setLibraryReady(true);
     }
   }, []);
 
@@ -141,7 +152,12 @@ function LibraryHubPage() {
         </Card>
       </div>
 
-      <ContinueWatchingRail scenes={scenes} watchMap={watchMap} />
+      <ContinueWatchingRail
+        scenes={scenes}
+        watchMap={watchMap}
+        ready={libraryReady}
+        onPlaybackClose={() => void refreshWatch()}
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Link to="/library/history" className="block">
