@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Tag blocklist in Settings → Privacy: hide library and browse cards by tag, with session-only Show this item",
+      },
+      {
+        type: "added",
         text: "Site status badges: cookie presence and session last-error class (auth / network / other) on the site picker and site hub — cookie values stay hidden",
       },
       {

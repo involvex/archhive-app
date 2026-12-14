@@ -711,6 +711,10 @@ pub struct AppSettings {
     /// Private mode: blur library / browse thumbnails without locking the app.
     #[serde(default)]
     pub private_mode: bool,
+    /// Tags that hide matching library / browse cards (R44). Distinct from
+    /// `rec_excluded_tags` (recommendation ranking only).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocked_tags: Vec<String>,
 }
 
 fn default_phash_threshold() -> u8 {
@@ -983,8 +987,30 @@ impl Default for AppSettings {
             app_lock_enabled: false,
             app_lock_timeout_mins: default_app_lock_timeout_mins(),
             private_mode: false,
+            blocked_tags: Vec::new(),
         }
     }
+}
+
+/// Trim, drop blanks, case-insensitive dedupe, cap at 100 (R44).
+pub fn normalize_blocked_tags(tags: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for raw in tags {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let key = trimmed.to_ascii_lowercase();
+        if !seen.insert(key) {
+            continue;
+        }
+        out.push(trimmed.to_string());
+        if out.len() >= 100 {
+            break;
+        }
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1851,5 +1877,43 @@ mod tests {
         let req: CreateCollectionRequest =
             serde_json::from_value(serde_json::json!({ "name": "x" })).expect("parses");
         assert_eq!(req.collection_type, CollectionType::Collection);
+    }
+
+    #[test]
+    fn blocked_tags_default_omits_empty_and_round_trips() {
+        let defaults = AppSettings::default();
+        let mut v = serde_json::to_value(&defaults).expect("serialize");
+        assert!(
+            v.get("blocked_tags").is_none(),
+            "empty blocked_tags should skip serialize"
+        );
+        // Simulate older settings JSON that never had the key.
+        if let serde_json::Value::Object(ref mut map) = v {
+            map.remove("blocked_tags");
+        }
+        let parsed: AppSettings = serde_json::from_value(v).expect("deserialize without key");
+        assert!(parsed.blocked_tags.is_empty());
+
+        let mut with_tag = AppSettings::default();
+        with_tag.blocked_tags = vec!["compilation".into()];
+        let again: AppSettings =
+            serde_json::from_value(serde_json::to_value(&with_tag).expect("ser")).expect("de");
+        assert_eq!(again.blocked_tags, vec!["compilation".to_string()]);
+    }
+
+    #[test]
+    fn normalize_blocked_tags_trims_dedupes_and_caps() {
+        let input = vec![
+            "  Comp ".into(),
+            "comp".into(),
+            "".into(),
+            "  ".into(),
+            "Solo".into(),
+        ];
+        let out = normalize_blocked_tags(&input);
+        assert_eq!(out, vec!["Comp".to_string(), "Solo".to_string()]);
+
+        let many: Vec<String> = (0..120).map(|i| format!("tag{i}")).collect();
+        assert_eq!(normalize_blocked_tags(&many).len(), 100);
     }
 }

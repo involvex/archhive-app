@@ -361,6 +361,8 @@ export interface AppSettings {
   app_lock_timeout_mins?: number;
   /** Private mode: blur thumbnails without locking the app (R11). */
   private_mode?: boolean;
+  /** Tags that hide matching library / browse cards (R44). */
+  blocked_tags?: string[];
   /** Auto-export library DB backups into `{data_dir}/backups` (R17). */
   scheduled_backup_enabled?: boolean;
   /** Hours between scheduled backups (default 24, clamped 1–168). */

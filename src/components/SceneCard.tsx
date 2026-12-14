@@ -4,6 +4,8 @@ import { cn } from "@/lib/utils";
 import { getAppRuntime } from "@/lib/runtime";
 import { sceneStoryboardUrl } from "@/lib/mediaUrl";
 import { useSettingsStore } from "@/lib/stores/settings";
+import { useTagBlockRevealStore } from "@/lib/stores/tagBlockReveal";
+import { matchingBlockedTag, tagBlockRevealKey } from "@/lib/tagBlocklist";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -260,6 +262,64 @@ function ThumbWithScrub({
   );
 }
 
+function BlockedTagPlaceholder({
+  matchedTag,
+  revealKey,
+  listView,
+}: {
+  matchedTag: string;
+  revealKey: string;
+  listView: boolean;
+}) {
+  const reveal = useTagBlockRevealStore((s) => s.reveal);
+
+  return (
+    <Card
+      className={cn(
+        "overflow-hidden border-dashed border-[var(--color-border)] bg-[var(--color-muted)]/30",
+        listView ? "flex flex-row" : "flex h-full flex-col",
+      )}
+      data-testid="blocked-tag-placeholder"
+    >
+      <div
+        className={cn(
+          "flex items-center justify-center bg-[var(--color-secondary)]/60",
+          listView ? "h-24 w-40 shrink-0" : "aspect-video w-full",
+        )}
+        aria-hidden
+      >
+        <Eye className="h-8 w-8 text-[var(--color-muted-foreground)]" />
+      </div>
+      <CardContent className="flex flex-1 flex-col justify-center gap-2 p-3">
+        <p className="text-xs text-[var(--color-muted-foreground)]">
+          Hidden by tag &ldquo;{matchedTag}&rdquo;
+        </p>
+        {/* span + role=button: Library wraps SceneCard in a <button> for selection */}
+        <span
+          role="button"
+          tabIndex={0}
+          className="inline-flex w-fit cursor-pointer items-center rounded-md border border-[var(--color-border)] px-2 py-1 text-xs font-medium hover:bg-[var(--color-secondary)]"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            reveal(revealKey);
+          }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              e.stopPropagation();
+              reveal(revealKey);
+            }
+          }}
+        >
+          Show this item
+        </span>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function SceneCard({
   item,
   onDownload,
@@ -300,6 +360,16 @@ export function SceneCard({
       : false,
   );
   const privateMode = useSettingsStore((s) => s.settings.private_mode === true);
+  // Prefer a stable empty array — `?? []` in the selector allocates every snapshot
+  // and trips React's getSnapshot infinite-loop guard when blocked_tags is unset.
+  const blockedTags = useSettingsStore((s) => s.settings.blocked_tags);
+  const revealKey = tagBlockRevealKey(
+    isMediaItem(item) ? { id: item.id, site_id: item.site_id } : { id: item.id },
+  );
+  const revealed = useTagBlockRevealStore((s) => Boolean(s.revealed[revealKey]));
+  const matchedBlocked = matchingBlockedTag(tags, blockedTags);
+  const showBlocked = Boolean(matchedBlocked) && !revealed;
+
   const showOffline =
     offline ?? (!isMediaItem(item) && Boolean((item as Scene).path) && onDeviceBackend);
   const thumb = getItemThumb(item, thumbSrc);
@@ -359,6 +429,16 @@ export function SceneCard({
     },
     [swipeX, swiping, onDownload, onWatch, item, resetSwipe],
   );
+
+  if (showBlocked && matchedBlocked) {
+    return (
+      <BlockedTagPlaceholder
+        matchedTag={matchedBlocked}
+        revealKey={revealKey}
+        listView={listView}
+      />
+    );
+  }
 
   if (listView) {
     return (
