@@ -1,48 +1,61 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Compass, History } from "lucide-react";
+import { api } from "@/lib/api/client";
 import { SceneCard } from "@/components/SceneCard";
 import { ScenePlayerDialog } from "@/components/ScenePlayerDialog";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { sceneThumbUrl, isVideoScene } from "@/lib/mediaUrl";
-import { continueWatchingScenes, watchFor, type WatchMap } from "@/lib/watch";
-import type { Scene } from "@/lib/types";
-
-interface ContinueWatchingRailProps {
-  /** Live library scenes — progress rows for missing ids are dropped. */
-  scenes: Scene[];
-  watchMap: WatchMap;
-  max?: number;
-  /** False until scenes and watch progress have both settled. */
-  ready?: boolean;
-  onPlaybackClose?: () => void;
-}
+import { selectContinueWatching, toWatchMap, watchFor, type WatchMap } from "@/lib/watch";
+import type { Scene, WatchProgress } from "@/lib/types";
 
 /**
- * "Continue watching" from `watch_history`: started and not finished,
- * newest `updated_at` first. Empty state points at Browse.
+ * R42: "Continue watching" rail driven by real watch_history rows
+ * (started and not finished), newest first. Resolves scenes via getScene
+ * so the rail is not limited to the newest-100 listScenes page.
  */
-export function ContinueWatchingRail({
-  scenes,
-  watchMap,
-  max = 12,
-  ready = true,
-  onPlaybackClose,
-}: ContinueWatchingRailProps) {
+export function ContinueWatchingRail() {
+  const [entries, setEntries] = useState<{ scene: Scene; progress: WatchProgress }[]>([]);
+  const [watchMap, setWatchMap] = useState<WatchMap>(new Map());
+  const [loading, setLoading] = useState(true);
   const [playerScene, setPlayerScene] = useState<Scene | null>(null);
   const [playerIndex, setPlayerIndex] = useState(0);
 
-  if (!ready) return null;
+  const load = useCallback(async () => {
+    try {
+      const all = await api.listWatchProgress();
+      const map = toWatchMap(all);
+      setWatchMap(map);
+      const picked = selectContinueWatching(all);
+      const resolved = await Promise.all(
+        picked.map(async (progress) => {
+          try {
+            const scene = await api.getScene(progress.scene_id);
+            return { scene, progress };
+          } catch {
+            return null;
+          }
+        }),
+      );
+      setEntries(resolved.filter((e): e is { scene: Scene; progress: WatchProgress } => e != null));
+    } catch {
+      setEntries([]);
+      setWatchMap(new Map());
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-  const visible = continueWatchingScenes(scenes, [...watchMap.values()], max);
-  const videoScenes = scenes.filter(isVideoScene);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- mount/reload fetch
+    void load();
+  }, [load]);
 
-  // Library empty: skip the rail so Home's "No Scenes Yet" is the only Browse CTA.
-  if (scenes.length === 0) return null;
+  const playable = entries.map((e) => e.scene).filter(isVideoScene);
 
   function handlePlay(scene: Scene) {
-    const idx = videoScenes.findIndex((s) => s.id === scene.id);
+    const idx = playable.findIndex((s) => s.id === scene.id);
     if (idx === -1) {
       setPlayerScene(scene);
       setPlayerIndex(0);
@@ -51,6 +64,8 @@ export function ContinueWatchingRail({
     setPlayerIndex(idx);
     setPlayerScene(scene);
   }
+
+  if (loading) return null;
 
   return (
     <div>
@@ -66,23 +81,24 @@ export function ContinueWatchingRail({
           History
         </Link>
       </div>
-      {visible.length === 0 ? (
+      {entries.length === 0 ? (
         <EmptyState
           icon={<History className="h-8 w-8" />}
           title="Nothing to continue"
-          description="Play a scene partway through and it will show up here."
+          description="Play a scene from your library, then come back to pick up where you left off."
           action={
             <Button asChild size="sm">
               <Link to="/browse">
                 <Compass className="h-4 w-4 mr-2" />
-                Browse
+                Browse Sites
               </Link>
             </Button>
           }
+          className="py-8"
         />
       ) : (
         <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
-          {visible.map((scene) => (
+          {entries.map(({ scene }) => (
             <SceneCard
               key={scene.id}
               item={scene}
@@ -95,12 +111,12 @@ export function ContinueWatchingRail({
       )}
       <ScenePlayerDialog
         scene={playerScene}
-        scenes={videoScenes}
+        scenes={playable}
         currentIndex={playerIndex}
         open={playerScene !== null}
         onClose={() => {
           setPlayerScene(null);
-          onPlaybackClose?.();
+          void load();
         }}
         onNavigate={(scene, idx) => {
           setPlayerScene(scene);
