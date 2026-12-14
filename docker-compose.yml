@@ -1,0 +1,41 @@
+# ArcHive self-hosted LAN host (full API + SPA + downloads).
+# See DOCKER.md for setup and client connection.
+#
+# Quick start:
+#   cp .env.example .env   # set ARCHHIVE_LAN_TOKEN
+#   mkdir -p library data
+#   docker compose up -d --build
+#   docker compose logs -f archhive
+
+services:
+  archhive:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: archhive:local
+    container_name: archhive
+    restart: unless-stopped
+    ports:
+      - "${ARCHHIVE_LAN_PORT:-8787}:8787"
+    environment:
+      ARCHHIVE_DATA_DIR: /data
+      ARCHHIVE_LIBRARY_PATH: /library
+      ARCHHIVE_LAN_PORT: "8787"
+      ARCHHIVE_LAN_AUTH: "${ARCHHIVE_LAN_AUTH:-true}"
+      ARCHHIVE_LAN_TOKEN: "${ARCHHIVE_LAN_TOKEN:-}"
+      ARCHHIVE_STATIC_UI_DIR: /app/lan-ui
+      RUST_LOG: "${RUST_LOG:-info}"
+    volumes:
+      # SQLite DB, vault.key, cookies, backups
+      - archhive_data:/data
+      # Media library (videos + {stem}.jpg sidecars). Bind-mount your folder:
+      - ${ARCHHIVE_LIBRARY_HOST_PATH:-./library}:/library
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8787/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 25s
+
+volumes:
+  archhive_data:

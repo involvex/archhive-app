@@ -1,0 +1,113 @@
+# Self-host ArcHive with Docker
+
+Run a **full ArcHive host** (library, browse/search adapters, downloads via yt-dlp/ffmpeg, LAN REST API + SPA) in a container. Android and desktop apps connect with **Settings → Engine → Remote LAN** — the same path they already use when a desktop PC shares on port **8787**.
+
+This is **not** a thin library-only streamer. The container runs `archhive-serve`, which starts the same Axum surface as desktop LAN sharing.
+
+## Requirements
+
+- Docker Engine + Compose v2
+- A folder for media (videos; optional `{stem}.jpg` / `.lq.jpg` / `.storyboard.jpg` sidecars)
+- Clients on the same network (or a reverse proxy — see below)
+
+## Quick start
+
+```bash
+cp .env.example .env
+# Edit ARCHHIVE_LAN_TOKEN and ARCHHIVE_LIBRARY_HOST_PATH
+
+mkdir -p library data
+docker compose up -d --build
+docker compose logs -f archhive
+```
+
+On first start the container prints (and Compose logs show) the admin token and a local web link. Health check:
+
+```bash
+curl -s http://127.0.0.1:8787/api/health
+```
+
+Open the SPA: `http://<host-ip>:8787/?token=<ARCHHIVE_LAN_TOKEN>`
+
+## Volumes
+
+| Mount                                     | Inside container | Contents                                        |
+| ----------------------------------------- | ---------------- | ----------------------------------------------- |
+| Named volume `archhive_data`              | `/data`          | `archhive.db`, `vault.key`, `cookies/`, backups |
+| Bind mount (`ARCHHIVE_LIBRARY_HOST_PATH`) | `/library`       | Media library root                              |
+
+Keep `/data` on a Docker volume so DB and cookie vault survive image rebuilds. Point `ARCHHIVE_LIBRARY_HOST_PATH` at your existing library (or an empty folder for a fresh library).
+
+## Environment
+
+| Variable                 | Default       | Meaning                                        |
+| ------------------------ | ------------- | ---------------------------------------------- |
+| `ARCHHIVE_DATA_DIR`      | `/data`       | App data directory                             |
+| `ARCHHIVE_LIBRARY_PATH`  | `/library`    | Media root (must be writable for downloads)    |
+| `ARCHHIVE_LAN_PORT`      | `8787`        | Listen port inside the container               |
+| `ARCHHIVE_LAN_AUTH`      | `true`        | Require Bearer / `?token=` (keep on)           |
+| `ARCHHIVE_LAN_TOKEN`     | _(generated)_ | Admin token; set in `.env` for stable restarts |
+| `ARCHHIVE_STATIC_UI_DIR` | `/app/lan-ui` | Built SPA (`index.html`)                       |
+| `RUST_LOG`               | `info`        | Tracing filter                                 |
+
+Compose maps host port `${ARCHHIVE_LAN_PORT:-8787}` → container `8787`.
+
+## Connect Android / desktop clients
+
+1. Ensure the phone/PC is on a network that can reach the Docker host (same LAN, or VPN).
+2. In the ArcHive app: **Settings → Engine → Remote LAN**.
+3. **Remote host:** `http://<docker-host-ip>:8787` (no trailing slash).
+4. **API token:** the admin token from `.env` / container logs.
+5. **Test Connection** — should hit `/api/health` and succeed.
+
+mDNS discovery (`_archhive._tcp`) often **does not work** from Docker. Prefer the manual IP URL. Emulator → host: `http://10.0.2.2:8787`.
+
+Use an **admin** token for the full mobile/desktop app (downloads, settings, cookies). Read-scoped tokens are for kiosk/player clients only (see `docs/lan-web.md`).
+
+## Firewall
+
+Allow inbound **TCP 8787** on the Docker host (Windows Defender Firewall / `ufw` / cloud security group). Guest Wi‑Fi with client isolation cannot reach the host.
+
+## Reverse proxy / HTTPS
+
+Clients default to `http://`. If you terminate TLS (Caddy, nginx, Traefik):
+
+- Proxy to `http://archhive:8787`
+- Forward `Authorization` and query `token`
+- Preserve **HTTP Range** for `/api/scenes/{id}/media` and `/api/files/stream`
+- Set client **Remote host** to `https://your.domain` (no port if 443)
+
+Do not expose an unauthenticated (`ARCHHIVE_LAN_AUTH=false`) instance on the public internet.
+
+## Local binary (without Docker)
+
+```bash
+bun run build
+cd src-tauri
+cargo run --release --bin archhive-serve
+```
+
+Set the same `ARCHHIVE_*` env vars. Place the Vite `dist/` at `ARCHHIVE_STATIC_UI_DIR` (or `./dist` / `/app/lan-ui`).
+
+## Ops tips
+
+- **Logs:** `docker compose logs -f archhive`
+- **DB migrate/check:**  
+  `docker compose exec archhive archhive-db status --data-dir /data`  
+  `docker compose exec archhive archhive-db check --data-dir /data`
+- **Update yt-dlp:** rebuild the image (runtime stage downloads latest yt-dlp) or exec into the container and replace `/usr/local/bin/yt-dlp`
+- **Cookies:** import via the web UI or a Remote LAN client (Settings → Cookies); vault key lives under `/data`
+- **Chaturbate/Stripchat:** HTTP/API scraping works; desktop webview fallbacks are unavailable in the container
+
+## Architecture
+
+```
+Android / desktop (Remote LAN) ──HTTP Bearer──► :8787 archhive-serve
+Browser ──http://host:8787/?token=──► SPA + /api/*
+archhive-serve → SQLite (/data) + library (/library) + yt-dlp/ffmpeg
+```
+
+## Related docs
+
+- [docs/lan-web.md](docs/lan-web.md) — auth scopes, streaming, vault LAN rules
+- [docs/mobile-android.md](docs/mobile-android.md) — Remote LAN on Android

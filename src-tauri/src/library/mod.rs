@@ -3,9 +3,9 @@ use crate::error::AppResult;
 use crate::library::hashing::{compute_md5, compute_oshash, compute_phash_from_image};
 use crate::media::FfmpegProcessor;
 use crate::models::ScanProgress;
+use crate::runtime::AppRuntime;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::AppHandle;
 use tokio::sync::Semaphore;
 
 pub mod auto_tag;
@@ -152,7 +152,7 @@ impl LibraryScanner {
     /// Caps concurrency to avoid USB thrash.
     pub async fn generate_missing_thumbs(
         db: Arc<Database>,
-        app: AppHandle,
+        runtime: AppRuntime,
         concurrency: usize,
     ) -> AppResult<crate::models::ThumbGenResult> {
         let missing = db.list_scenes_missing_thumbs()?;
@@ -180,7 +180,7 @@ impl LibraryScanner {
                 .await
                 .map_err(|e| crate::error::AppError::Other(format!("thumb semaphore: {e}")))?;
             let db = db.clone();
-            let app = app.clone();
+            let runtime = runtime.clone();
             let generated = generated.clone();
             let errors = errors.clone();
             handles.push(tokio::spawn(async move {
@@ -191,7 +191,7 @@ impl LibraryScanner {
                     return;
                 }
 
-                let ffmpeg = FfmpegProcessor::new(app);
+                let ffmpeg = FfmpegProcessor::new(runtime);
 
                 // Always re-extract thumbnail (don't rely on potentially stale sidecar).
                 match ffmpeg.extract_thumbnail(&video_path, thumb_quality).await {
@@ -268,14 +268,14 @@ impl LibraryScanner {
                 Ok(p) => p,
                 Err(_) => break,
             };
-            let app = app.clone();
+            let runtime = runtime.clone();
             board_handles.push(tokio::spawn(async move {
                 let _permit = permit;
                 let video_path = PathBuf::from(&path_str);
                 if !video_path.is_file() {
                     return;
                 }
-                let ffmpeg = FfmpegProcessor::new(app);
+                let ffmpeg = FfmpegProcessor::new(runtime);
                 let _ = ffmpeg.extract_storyboard(&video_path, 5, 5).await;
                 let _ = scene_id; // keep id for future progress reporting
             }));
@@ -295,7 +295,7 @@ impl LibraryScanner {
     /// successfully probed.
     pub async fn probe_library_durations(
         db: Arc<Database>,
-        app: AppHandle,
+        runtime: AppRuntime,
         concurrency: usize,
     ) -> AppResult<crate::models::DurationProbeResult> {
         let mut missing = db.list_scenes_missing_durations()?;
@@ -325,7 +325,7 @@ impl LibraryScanner {
                 .await
                 .map_err(|e| crate::error::AppError::Other(format!("probe semaphore: {e}")))?;
             let db = db.clone();
-            let app = app.clone();
+            let runtime = runtime.clone();
             let probed = probed.clone();
             let errors = errors.clone();
             handles.push(tokio::spawn(async move {
@@ -336,7 +336,7 @@ impl LibraryScanner {
                     return;
                 }
 
-                let ffmpeg = FfmpegProcessor::new(app);
+                let ffmpeg = FfmpegProcessor::new(runtime);
                 if let Some((width, height)) = ffmpeg.probe_resolution(&video_path).await {
                     let _ = db.update_scene_resolution(&scene_id, width, height);
                 }
@@ -364,11 +364,11 @@ impl LibraryScanner {
 
     pub async fn post_process_file(
         db: &Database,
-        app: AppHandle,
+        runtime: AppRuntime,
         scene_id: &str,
         video_path: &Path,
     ) -> AppResult<(Option<String>, Option<String>, Option<String>)> {
-        let ffmpeg = FfmpegProcessor::new(app.clone());
+        let ffmpeg = FfmpegProcessor::new(runtime.clone());
         let thumb_quality = db
             .get_settings()
             .map(|s| s.thumb_quality)

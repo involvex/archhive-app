@@ -1,22 +1,25 @@
 use crate::error::{AppError, AppResult};
+use crate::runtime::AppRuntime;
 use regex::Regex;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 #[cfg(target_os = "android")]
 use tauri::path::BaseDirectory;
-use tauri::AppHandle;
 use tauri::Manager;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::process::Command as TokioCommand;
 
 pub struct SidecarRunner {
-    app: AppHandle,
+    runtime: AppRuntime,
 }
 
 impl SidecarRunner {
-    pub fn new(app: AppHandle) -> Self {
-        Self { app }
+    pub fn new(runtime: AppRuntime) -> Self {
+        Self { runtime }
     }
 
     fn resolve_binary_path(&self, name: &str) -> Option<PathBuf> {
@@ -34,12 +37,7 @@ impl SidecarRunner {
             return None;
         }
 
-        let data_dir = self.app.path().app_data_dir().ok()?;
-        let installed = data_dir.join("bin").join(name);
-        if installed.exists() {
-            return Some(installed);
-        }
-        None
+        self.runtime.resolve_bin(name)
     }
 
     fn spawn_from_path(
@@ -47,14 +45,279 @@ impl SidecarRunner {
         path: &Path,
         args: &[String],
     ) -> AppResult<(tauri::async_runtime::Receiver<CommandEvent>, CommandChild)> {
-        let (rx, child) = self
-            .app
+        let app = self.runtime.require_app_handle()?;
+        let (rx, child) = app
             .shell()
             .command(path.to_string_lossy().as_ref())
             .args(args)
             .spawn()
             .map_err(|e| AppError::Download(format!("spawn {}: {e}", path.display())))?;
         Ok((rx, child))
+    }
+
+    /// Headless / Docker: spawn via tokio and stream stdout/stderr lines.
+    async fn run_std_cancellable(
+        &self,
+        name: &str,
+        args: &[String],
+        cancel: Arc<AtomicBool>,
+        on_line: impl FnMut(&str),
+        output_dir: Option<&str>,
+    ) -> AppResult<String> {
+        let mut on_line = on_line;
+        let bin = self
+            .resolve_binary_path(name)
+            .unwrap_or_else(|| PathBuf::from(name));
+        let mut child = TokioCommand::new(&bin)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| AppError::Download(format!("spawn {}: {e}", bin.display())))?;
+
+        let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        if let Some(out) = child.stdout.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(out).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        if let Some(err) = child.stderr.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(err).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(line_tx);
+
+        let mut destination = String::new();
+        loop {
+            if !cancel.load(Ordering::Relaxed) {
+                let _ = child.kill().await;
+                return Err(AppError::Download("stopped".into()));
+            }
+            tokio::select! {
+                biased;
+                _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
+                    if let Ok(Some(status)) = child.try_wait() {
+                        if !status.success() {
+                            return Err(AppError::Download(format!(
+                                "{name} exited with code {:?}",
+                                status.code()
+                            )));
+                        }
+                        break;
+                    }
+                }
+                line = line_rx.recv() => {
+                    match line {
+                        Some(line) => {
+                            on_line(&line);
+                            if let Some(path) = Self::parse_destination(&line) {
+                                destination = path;
+                            }
+                        }
+                        None => {
+                            let status = child.wait().await.map_err(|e| {
+                                AppError::Download(format!("{name} wait: {e}"))
+                            })?;
+                            if !cancel.load(Ordering::Relaxed) {
+                                return Err(AppError::Download("stopped".into()));
+                            }
+                            if !status.success() {
+                                return Err(AppError::Download(format!(
+                                    "{name} exited with code {:?}",
+                                    status.code()
+                                )));
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        if destination.trim().is_empty() {
+            if let Some(dir) = output_dir {
+                if let Some(found) = resolve_newest_media(Path::new(dir)) {
+                    return Ok(found);
+                }
+            }
+            return Err(AppError::Download(format!(
+                "{name} finished but no output destination was reported"
+            )));
+        }
+        Ok(destination)
+    }
+
+    async fn run_std_capture(&self, name: &str, args: &[String]) -> AppResult<String> {
+        let bin = self
+            .resolve_binary_path(name)
+            .unwrap_or_else(|| PathBuf::from(name));
+        let output = TokioCommand::new(&bin)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .await
+            .map_err(|e| AppError::Download(format!("spawn {}: {e}", bin.display())))?;
+        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
+        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        if !output.status.success() {
+            let detail = if stderr.trim().is_empty() {
+                stdout.trim().to_string()
+            } else {
+                stderr.trim().to_string()
+            };
+            return Err(AppError::Download(format!(
+                "{name} exited with code {:?}{}",
+                output.status.code(),
+                if detail.is_empty() {
+                    String::new()
+                } else {
+                    format!(": {detail}")
+                }
+            )));
+        }
+        Ok(stdout)
+    }
+
+    async fn run_std_lines(
+        &self,
+        name: &str,
+        args: &[String],
+        mut on_line: impl FnMut(&str),
+    ) -> AppResult<String> {
+        let bin = self
+            .resolve_binary_path(name)
+            .unwrap_or_else(|| PathBuf::from(name));
+        let mut child = TokioCommand::new(&bin)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| AppError::Download(format!("spawn {}: {e}", bin.display())))?;
+
+        let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        if let Some(out) = child.stdout.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(out).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        if let Some(err) = child.stderr.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(err).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(line_tx);
+
+        let mut destination = String::new();
+        while let Some(line) = line_rx.recv().await {
+            on_line(&line);
+            if let Some(path) = Self::parse_destination(&line) {
+                destination = path;
+            }
+        }
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| AppError::Download(format!("{name} wait: {e}")))?;
+        if !status.success() {
+            return Err(AppError::Download(format!(
+                "{name} exited with code {:?}",
+                status.code()
+            )));
+        }
+        Ok(destination)
+    }
+
+    async fn run_std_gallery_dl(
+        &self,
+        name: &str,
+        args: &[String],
+        on_line: impl Fn(&str),
+    ) -> AppResult<Vec<String>> {
+        let bin = self
+            .resolve_binary_path(name)
+            .unwrap_or_else(|| PathBuf::from(name));
+        let mut child = TokioCommand::new(&bin)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(|e| AppError::Download(format!("spawn {}: {e}", bin.display())))?;
+
+        let (line_tx, mut line_rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        if let Some(out) = child.stdout.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(out).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        if let Some(err) = child.stderr.take() {
+            let tx = line_tx.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(err).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(line_tx);
+
+        let mut destinations = Vec::new();
+        while let Some(line) = line_rx.recv().await {
+            on_line(&line);
+            if let Some(path) = crate::downloads::gallery_dl::parse_gallery_dl_path(&line) {
+                destinations.push(path);
+            }
+            if let Some(path) = Self::parse_destination(&line) {
+                destinations.push(path);
+            }
+        }
+        let status = child
+            .wait()
+            .await
+            .map_err(|e| AppError::Download(format!("{name} wait: {e}")))?;
+        if !status.success() {
+            return Err(AppError::Download(format!(
+                "{name} exited with code {:?}",
+                status.code()
+            )));
+        }
+        Ok(destinations)
     }
 
     pub async fn run_yt_dlp(
@@ -166,8 +429,11 @@ impl SidecarRunner {
         args: &[String],
         on_line: impl Fn(&str),
     ) -> AppResult<Vec<String>> {
-        let sidecar_result = self
-            .app
+        if self.runtime.is_headless() {
+            return self.run_std_gallery_dl(name, args, on_line).await;
+        }
+        let app = self.runtime.require_app_handle()?;
+        let sidecar_result = app
             .shell()
             .sidecar(format!("binaries/{name}"))
             .map(|cmd| cmd.args(args).spawn());
@@ -175,8 +441,7 @@ impl SidecarRunner {
         match sidecar_result {
             Ok(Ok((rx, _child))) => self.consume_gallery_dl(rx, name, on_line).await,
             _ => {
-                let (rx, _child) = self
-                    .app
+                let (rx, _child) = app
                     .shell()
                     .command(name)
                     .args(args)
@@ -245,7 +510,8 @@ impl SidecarRunner {
         // On Android, use the youtubedl-android Kotlin plugin for yt-dlp downloads.
         #[cfg(target_os = "android")]
         if name == "yt-dlp" {
-            let output = crate::mobile::ytdlp_bridge::execute(&self.app, args)?;
+            let app = self.runtime.require_app_handle()?;
+            let output = crate::mobile::ytdlp_bridge::execute(app, args)?;
             // Feed all output lines to the callback (progress won't stream in real-time).
             for line in output.stdout.lines() {
                 on_line(line);
@@ -266,6 +532,12 @@ impl SidecarRunner {
             return Ok(destination);
         }
 
+        if self.runtime.is_headless() {
+            return self
+                .run_std_cancellable(name, args, cancel, on_line, output_dir)
+                .await;
+        }
+
         if let Some(path) = self.resolve_binary_path(name) {
             let (rx, child) = self.spawn_from_path(&path, args)?;
             return self
@@ -273,8 +545,8 @@ impl SidecarRunner {
                 .await;
         }
 
-        let (rx, child) = self
-            .app
+        let app = self.runtime.require_app_handle()?;
+        let (rx, child) = app
             .shell()
             .command(name)
             .args(args)
@@ -382,19 +654,24 @@ impl SidecarRunner {
         // On Android, use the youtubedl-android Kotlin plugin for yt-dlp commands.
         #[cfg(target_os = "android")]
         if name == "yt-dlp" {
-            let output = crate::mobile::ytdlp_bridge::execute(&self.app, args)?;
+            let app = self.runtime.require_app_handle()?;
+            let output = crate::mobile::ytdlp_bridge::execute(app, args)?;
             if let Some(err) = android_bridge_error(&output) {
                 return Err(err);
             }
             return Ok(output.stdout);
         }
 
+        if self.runtime.is_headless() {
+            return self.run_std_capture(name, args).await;
+        }
+
+        let app = self.runtime.require_app_handle()?;
         let mut rx = if let Some(path) = self.resolve_binary_path(name) {
             let (rx, _child) = self.spawn_from_path(&path, args)?;
             rx
         } else {
-            let sidecar_result = self
-                .app
+            let sidecar_result = app
                 .shell()
                 .sidecar(format!("binaries/{name}"))
                 .map(|cmd| cmd.args(args).spawn());
@@ -402,8 +679,7 @@ impl SidecarRunner {
             match sidecar_result {
                 Ok(Ok((rx, _child))) => rx,
                 _ => {
-                    let (rx, _child) = self
-                        .app
+                    let (rx, _child) = app
                         .shell()
                         .command(name)
                         .args(args)
@@ -458,8 +734,8 @@ impl SidecarRunner {
     #[cfg(target_os = "android")]
     #[allow(dead_code)]
     pub fn extract_android_binary(&self, name: &str) -> Option<PathBuf> {
-        let resource_path = self
-            .app
+        let app = self.runtime.app_handle()?;
+        let resource_path = app
             .path()
             .resolve(format!("binaries/{name}"), BaseDirectory::Resource)
             .ok()?;
@@ -467,7 +743,7 @@ impl SidecarRunner {
             return None;
         }
 
-        let data_dir = self.app.path().app_data_dir().ok()?;
+        let data_dir = self.runtime.data_dir().ok()?;
         let bin_dir = data_dir.join("bin");
         let _ = std::fs::create_dir_all(&bin_dir);
         let dest = bin_dir.join(name);
@@ -529,7 +805,7 @@ impl SidecarRunner {
             if !cancel.load(Ordering::Relaxed) {
                 return Err(AppError::Download("stopped".into()));
             }
-            let app = self.app.clone();
+            let app = self.runtime.require_app_handle()?.clone();
             let args = args.to_vec();
             let text = tokio::task::spawn_blocking(move || {
                 let _ = crate::mobile::ytdlp_bridge::ensure_media_tools(&app);
@@ -548,6 +824,12 @@ impl SidecarRunner {
 
         #[cfg(not(target_os = "android"))]
         {
+            if self.runtime.is_headless() {
+                return self
+                    .run_std_cancellable("ffmpeg", args, cancel, on_line, None)
+                    .await;
+            }
+
             if let Some(path) = self.resolve_binary_path("ffmpeg") {
                 let (rx, child) = self.spawn_from_path(&path, args)?;
                 return self
@@ -555,8 +837,8 @@ impl SidecarRunner {
                     .await;
             }
 
-            let sidecar_result = self
-                .app
+            let app = self.runtime.require_app_handle()?;
+            let sidecar_result = app
                 .shell()
                 .sidecar("binaries/ffmpeg")
                 .map(|cmd| cmd.args(args).spawn());
@@ -567,8 +849,7 @@ impl SidecarRunner {
                         .await
                 }
                 _ => {
-                    let (rx, child) = self
-                        .app
+                    let (rx, child) = app
                         .shell()
                         .command("ffmpeg")
                         .args(args)
@@ -623,7 +904,7 @@ impl SidecarRunner {
         // paths are asset:// URIs that std::fs cannot open.
         #[cfg(target_os = "android")]
         if name == "ffmpeg" || name == "ffprobe" {
-            let app = self.app.clone();
+            let app = self.runtime.require_app_handle()?.clone();
             let tool = name.to_string();
             let args = args.to_vec();
             let text = tokio::task::spawn_blocking(move || {
@@ -641,13 +922,17 @@ impl SidecarRunner {
             return Ok(text);
         }
 
+        if self.runtime.is_headless() {
+            return self.run_std_lines(name, args, on_line).await;
+        }
+
         if let Some(path) = self.resolve_binary_path(name) {
             let (rx, _child) = self.spawn_from_path(&path, args)?;
             return self.consume(rx, name, on_line).await;
         }
 
-        let sidecar_result = self
-            .app
+        let app = self.runtime.require_app_handle()?;
+        let sidecar_result = app
             .shell()
             .sidecar(format!("binaries/{name}"))
             .map(|cmd| cmd.args(args).spawn());
@@ -655,8 +940,7 @@ impl SidecarRunner {
         match sidecar_result {
             Ok(Ok((rx, _child))) => self.consume(rx, name, on_line).await,
             _ => {
-                let (rx, _child) = self
-                    .app
+                let (rx, _child) = app
                     .shell()
                     .command(name)
                     .args(args)

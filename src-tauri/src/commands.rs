@@ -855,13 +855,12 @@ pub async fn transcode_scenes(
 
 #[tauri::command]
 pub async fn probe_library_durations(
-    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     concurrency: Option<u32>,
 ) -> CmdResult<crate::models::DurationProbeResult> {
     map_err(
         state
-            .probe_library_durations(app, concurrency.unwrap_or(2) as usize)
+            .probe_library_durations(concurrency.unwrap_or(2) as usize)
             .await,
     )
 }
@@ -1245,7 +1244,8 @@ pub async fn probe_sidecar(
                 detail: format!("sidecar not bundled in this build: {e}"),
             });
         }
-        let runner = crate::sites::yt_dlp::SidecarRunner::new(app);
+        let runner =
+            crate::sites::yt_dlp::SidecarRunner::new(crate::runtime::AppRuntime::tauri(app));
         match runner.probe_version(&name).await {
             Ok(detail) => Ok(crate::models::SidecarProbe {
                 name,

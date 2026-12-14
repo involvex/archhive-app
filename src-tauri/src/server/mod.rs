@@ -1790,7 +1790,7 @@ async fn probe_library_durations(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let result = state
         .app
-        .probe_library_durations(state.app.site_ctx.app().clone(), 2)
+        .probe_library_durations(2)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(result)))

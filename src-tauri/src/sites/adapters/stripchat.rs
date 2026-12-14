@@ -311,13 +311,10 @@ impl StripchatAdapter {
 
         // Tertiary: webview bridge (desktop only).
         #[cfg(desktop)]
-        {
-            let rooms = crate::sites::adapters::stripchat_webview::_fetch_listing(
-                ctx.app(),
-                ctx._vault(),
-                &url,
-            )
-            .await?;
+        if let Some(app) = ctx.app().app_handle() {
+            let rooms =
+                crate::sites::adapters::stripchat_webview::_fetch_listing(app, ctx._vault(), &url)
+                    .await?;
             if !rooms.is_empty() {
                 return Ok(build_webview_browse_page(rooms, query.page));
             }

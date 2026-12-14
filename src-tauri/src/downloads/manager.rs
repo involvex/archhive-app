@@ -6,6 +6,7 @@ use crate::library::thumbnail::download_remote_thumbnail;
 use crate::library::LibraryScanner;
 use crate::media::FfmpegProcessor;
 use crate::models::{DownloadJob, DownloadPlan, DownloadStatus, DownloadTool};
+use crate::runtime::AppRuntime;
 use crate::sites::yt_dlp::{enrich_metadata_from_ytdlp_json, SidecarRunner};
 use crate::vault::CookieVault;
 use parking_lot::Mutex;
@@ -13,7 +14,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(mobile)]
+use tauri::AppHandle;
+use tauri::Manager;
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, Semaphore};
 
@@ -66,19 +69,19 @@ pub fn register_download_channels(app: &AppHandle) {
 
 pub struct DownloadManager {
     db: Arc<Database>,
-    app: AppHandle,
+    runtime: AppRuntime,
     cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     queue_tx: mpsc::UnboundedSender<String>,
 }
 
 impl DownloadManager {
-    pub fn new(db: Arc<Database>, app: AppHandle, vault: Arc<CookieVault>) -> Self {
+    pub fn new(db: Arc<Database>, runtime: AppRuntime, vault: Arc<CookieVault>) -> Self {
         let cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>> =
             Arc::new(Mutex::new(HashMap::new()));
         let (queue_tx, queue_rx) = mpsc::unbounded_channel();
 
         let worker_db = db.clone();
-        let worker_app = app.clone();
+        let worker_runtime = runtime.clone();
         let worker_vault = vault.clone();
         let worker_flags = cancel_flags.clone();
         let worker_queue_tx = queue_tx.clone();
@@ -86,7 +89,7 @@ impl DownloadManager {
         tauri::async_runtime::spawn(worker_loop(
             queue_rx,
             worker_db,
-            worker_app,
+            worker_runtime,
             worker_vault,
             worker_flags,
             worker_queue_tx,
@@ -94,7 +97,7 @@ impl DownloadManager {
 
         let manager = Self {
             db: db.clone(),
-            app,
+            runtime,
             cancel_flags,
             queue_tx,
         };
@@ -190,8 +193,8 @@ impl DownloadManager {
         if !matches!(job.status, DownloadStatus::WaitingForWifi) {
             self.enqueue(&job.id)?;
         } else {
-            let _ = self.app.emit("download:progress", &job);
-            sync_android_download_lifecycle(&self.db, &self.app);
+            self.runtime.emit("download:progress", &job);
+            sync_android_download_lifecycle(&self.db, &self.runtime);
         }
         Ok(job)
     }
@@ -206,7 +209,7 @@ impl DownloadManager {
         self.stop_flag(id);
         job.status = DownloadStatus::Paused;
         self.db.update_download_job(&job)?;
-        let _ = self.app.emit("download:progress", &job);
+        self.runtime.emit("download:progress", &job);
         Ok(())
     }
 
@@ -224,7 +227,7 @@ impl DownloadManager {
         job.status = DownloadStatus::Pending;
         job.error = None;
         self.db.update_download_job(&job)?;
-        let _ = self.app.emit("download:progress", &job);
+        self.runtime.emit("download:progress", &job);
         self.enqueue(id)?;
         Ok(())
     }
@@ -247,7 +250,7 @@ impl DownloadManager {
         job.retry_count = 0;
         job.last_retry_at = None;
         self.db.update_download_job(&job)?;
-        let _ = self.app.emit("download:progress", &job);
+        self.runtime.emit("download:progress", &job);
         self.enqueue(id)?;
         Ok(())
     }
@@ -265,7 +268,7 @@ impl DownloadManager {
         self.stop_flag(id);
         job.status = DownloadStatus::Cancelled;
         self.db.update_download_job(&job)?;
-        let _ = self.app.emit("download:progress", &job);
+        self.runtime.emit("download:progress", &job);
         Ok(())
     }
 
@@ -277,7 +280,7 @@ impl DownloadManager {
         }
         self.clear_cancel(id);
         self.db.delete_download_job(id)?;
-        let _ = self.app.emit("download:deleted", id);
+        self.runtime.emit("download:deleted", id);
         Ok(())
     }
 }
@@ -339,7 +342,7 @@ fn deserialize_job_metadata(
 
 pub(crate) fn mark_job_failed(
     db: Arc<Database>,
-    app: &AppHandle,
+    runtime: &AppRuntime,
     queue_tx: &mpsc::UnboundedSender<String>,
     job_id: &str,
     error: &str,
@@ -359,8 +362,8 @@ pub(crate) fn mark_job_failed(
     job.status = DownloadStatus::Failed;
     job.error = Some(error.to_string());
     let _ = db.update_download_job(&job);
-    let _ = app.emit("download:progress", &job);
-    sync_android_download_lifecycle(&db, app);
+    runtime.emit("download:progress", &job);
+    sync_android_download_lifecycle(&db, runtime);
 
     let settings = db.get_settings().ok();
     let max_retries = settings
@@ -383,21 +386,23 @@ pub(crate) fn mark_job_failed(
                 .map(|s| s.notifications_allowed())
                 .unwrap_or(true);
             if quiet_ok {
-                let title = job.title.as_deref().unwrap_or("Download failed");
-                let _ = app
-                    .notification()
-                    .builder()
-                    .channel_id(NOTIF_CHANNEL_ERROR)
-                    .title("Download failed")
-                    .body(title)
-                    .show();
+                if let Some(app) = runtime.app_handle() {
+                    let title = job.title.as_deref().unwrap_or("Download failed");
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .channel_id(NOTIF_CHANNEL_ERROR)
+                        .title("Download failed")
+                        .body(title)
+                        .show();
+                }
             }
         }
         return;
     }
 
     let db = db.clone();
-    let app = app.clone();
+    let runtime = runtime.clone();
     let queue_tx = queue_tx.clone();
     let job_id = job_id.to_string();
     tauri::async_runtime::spawn(async move {
@@ -415,7 +420,7 @@ pub(crate) fn mark_job_failed(
         job.error = None;
         job.output_path = None;
         let _ = db.update_download_job(&job);
-        let _ = app.emit("download:progress", &job);
+        runtime.emit("download:progress", &job);
         let _ = queue_tx.send(job_id);
     });
 }
@@ -423,7 +428,7 @@ pub(crate) fn mark_job_failed(
 async fn worker_loop(
     mut queue_rx: mpsc::UnboundedReceiver<String>,
     db: Arc<Database>,
-    app: AppHandle,
+    runtime: AppRuntime,
     vault: Arc<CookieVault>,
     cancel_flags: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     queue_tx: mpsc::UnboundedSender<String>,
@@ -446,7 +451,7 @@ async fn worker_loop(
             tokio::time::sleep(std::time::Duration::from_millis(75)).await;
         };
         let db = db.clone();
-        let app = app.clone();
+        let runtime = runtime.clone();
         let vault = vault.clone();
         let cancel_flags = cancel_flags.clone();
         let queue_tx = queue_tx.clone();
@@ -477,7 +482,7 @@ async fn worker_loop(
                     if j.status == DownloadStatus::Active {
                         j.status = DownloadStatus::Paused;
                         let _ = db.update_download_job(&j);
-                        let _ = app.emit("download:progress", &j);
+                        runtime.emit("download:progress", &j);
                     }
                 }
                 return;
@@ -485,7 +490,7 @@ async fn worker_loop(
             let plan = match plan_from_job(&db, &job) {
                 Ok(p) => p,
                 Err(e) => {
-                    mark_job_failed(db.clone(), &app, &queue_tx, &job_id, &e.to_string());
+                    mark_job_failed(db.clone(), &runtime, &queue_tx, &job_id, &e.to_string());
                     return;
                 }
             };
@@ -498,7 +503,7 @@ async fn worker_loop(
             // -> EROFS). Fall back to the app-data downloads dir, mirroring
             // the mobile bootstrap default.
             let library_path = if settings_path.trim().is_empty() {
-                match app.path().app_data_dir() {
+                match runtime.data_dir() {
                     Ok(dir) => {
                         let fallback = dir.join("downloads");
                         if std::fs::create_dir_all(&fallback).is_ok() {
@@ -517,7 +522,7 @@ async fn worker_loop(
             if library_path.trim().is_empty() {
                 mark_job_failed(
                     db.clone(),
-                    &app,
+                    &runtime,
                     &queue_tx,
                     &job_id,
                     "Library path is not configured. Set it in Settings → Library.",
@@ -526,7 +531,7 @@ async fn worker_loop(
             }
             if let Err(e) = run_job_with_plan(
                 db.clone(),
-                app.clone(),
+                runtime.clone(),
                 vault,
                 cancel,
                 job_id.clone(),
@@ -536,7 +541,7 @@ async fn worker_loop(
             .await
             {
                 // run_job_with_plan marks Failed for tool errors; catch early ? failures too
-                mark_job_failed(db.clone(), &app, &queue_tx, &job_id, &e.to_string());
+                mark_job_failed(db.clone(), &runtime, &queue_tx, &job_id, &e.to_string());
             }
         });
     }
@@ -544,7 +549,7 @@ async fn worker_loop(
 
 async fn run_job_with_plan(
     db: Arc<Database>,
-    app: AppHandle,
+    runtime: AppRuntime,
     vault: Arc<CookieVault>,
     cancel: Arc<AtomicBool>,
     job_id: String,
@@ -566,21 +571,21 @@ async fn run_job_with_plan(
     job.status = DownloadStatus::Active;
     job.error = None;
     db.update_download_job(&job)?;
-    let _ = app.emit("download:progress", &job);
-    sync_android_download_lifecycle(&db, &app);
+    runtime.emit("download:progress", &job);
+    sync_android_download_lifecycle(&db, &runtime);
 
     std::fs::create_dir_all(library_path)?;
 
-    let runner = SidecarRunner::new(app.clone());
+    let runner = SidecarRunner::new(runtime.clone());
     let db_emit = db.clone();
-    let app_emit = app.clone();
+    let runtime_emit = runtime.clone();
     let job_id_emit = job_id.clone();
     let cookies = vault.cookie_file_for_site(&plan.adapter_id);
 
     let result: AppResult<Vec<String>> = match plan.tool {
         DownloadTool::GalleryDl => {
             if !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             // Per-job subdir so DirSnapshot stays cheap (no full-library walk).
             let job_dir = Path::new(library_path).join("_dl").join(&job_id);
@@ -589,11 +594,11 @@ async fn run_job_with_plan(
             let snapshot = crate::downloads::gallery_dl::DirSnapshot::capture(&job_dir_str)?;
             let parsed = runner
                 .run_gallery_dl(&plan.url, &job_dir_str, |line| {
-                    update_progress(&db_emit, &app_emit, &job_id_emit, line, None);
+                    update_progress(&db_emit, &runtime_emit, &job_id_emit, line, None);
                 })
                 .await;
             if parsed.is_err() && !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             let parsed = parsed?;
             let paths = crate::downloads::gallery_dl::resolve_output_paths(
@@ -605,7 +610,7 @@ async fn run_job_with_plan(
         }
         DownloadTool::DirectHttp => {
             if !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             let cookie_header = vault.cookie_header(&plan.adapter_id).ok().flatten();
             let mut last_reported = 0u64;
@@ -627,19 +632,19 @@ async fn run_job_with_plan(
                                 None
                             }
                         });
-                        update_progress(&db_emit, &app_emit, &job_id_emit, "", progress);
+                        update_progress(&db_emit, &runtime_emit, &job_id_emit, "", progress);
                     }
                 }),
             )
             .await;
             if path.is_err() && !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             Ok(vec![path?])
         }
         DownloadTool::FfmpegHls => {
             if !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             let cookie_header = vault.cookie_header(&plan.adapter_id).ok().flatten();
             std::fs::create_dir_all(library_path)?;
@@ -670,7 +675,7 @@ async fn run_job_with_plan(
             };
             let out_path =
                 crate::downloads::image::unique_path(Path::new(library_path).join(&filename));
-            let processor = crate::media::FfmpegProcessor::new(app.clone());
+            let processor = crate::media::FfmpegProcessor::new(runtime.clone());
             let progress_secs = plan.max_duration_secs.or(plan.duration);
             let result = processor
                 .download_hls(
@@ -683,7 +688,7 @@ async fn run_job_with_plan(
                     plan.audio_url.as_deref(),
                     cancel.clone(),
                     Some(|fraction: Option<f32>| {
-                        update_progress(&db_emit, &app_emit, &job_id_emit, "", fraction);
+                        update_progress(&db_emit, &runtime_emit, &job_id_emit, "", fraction);
                     }),
                 )
                 .await;
@@ -694,7 +699,7 @@ async fn run_job_with_plan(
                 Err(_) if !cancel.load(Ordering::Relaxed) && nonempty => {}
                 Err(_) if !cancel.load(Ordering::Relaxed) => {
                     let _ = std::fs::remove_file(&out_path);
-                    return handle_stopped(&db, &app, &job_id);
+                    return handle_stopped(&db, &runtime, &job_id);
                 }
                 Err(_) => {
                     // Real failure — drop empty/corrupt output.
@@ -707,9 +712,12 @@ async fn run_job_with_plan(
         DownloadTool::YtDlp => {
             let cancel_clone = cancel.clone();
             let settings = db.get_settings().unwrap_or_default();
-            let is_metered = app
-                .try_state::<Arc<crate::state::AppState>>()
-                .map(|s| s.network_monitor.is_metered())
+            let is_metered = runtime
+                .app_handle()
+                .and_then(|app| {
+                    app.try_state::<Arc<crate::state::AppState>>()
+                        .map(|s| s.network_monitor.is_metered())
+                })
                 .unwrap_or(false);
             let quality =
                 crate::downloads::network::effective_download_quality(&settings, is_metered);
@@ -728,13 +736,13 @@ async fn run_job_with_plan(
                     cancel_clone,
                     |line| {
                         let progress = SidecarRunner::parse_progress(line);
-                        update_progress(&db_emit, &app_emit, &job_id_emit, line, progress);
+                        update_progress(&db_emit, &runtime_emit, &job_id_emit, line, progress);
                     },
                     &format_args,
                 )
                 .await;
             if path_result.is_err() && !cancel.load(Ordering::Relaxed) {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             Ok(vec![path_result?])
         }
@@ -745,7 +753,7 @@ async fn run_job_with_plan(
         let keep_partial =
             matches!(&result, Ok(paths) if paths.iter().any(|p| path_nonempty(Path::new(p))));
         if !keep_partial {
-            return handle_stopped(&db, &app, &job_id);
+            return handle_stopped(&db, &runtime, &job_id);
         }
     }
 
@@ -760,7 +768,7 @@ async fn run_job_with_plan(
                 job.status = DownloadStatus::Failed;
                 job.error = Some(err.to_string());
                 db.update_download_job(&job)?;
-                let _ = app.emit("download:progress", &job);
+                runtime.emit("download:progress", &job);
                 return Err(err);
             }
             job.status = DownloadStatus::Completed;
@@ -768,18 +776,20 @@ async fn run_job_with_plan(
             job.error = None;
             job.output_path = Some(existing.last().cloned().unwrap_or_default());
             db.update_download_job(&job)?;
-            let _ = app.emit("download:progress", &job);
-            sync_android_download_lifecycle(&db, &app);
+            runtime.emit("download:progress", &job);
+            sync_android_download_lifecycle(&db, &runtime);
             let settings_after = db.get_settings().unwrap_or_default();
             if settings_after.notify_download_complete && settings_after.notifications_allowed() {
-                let title = job.title.as_deref().unwrap_or("Download complete");
-                let _ = app
-                    .notification()
-                    .builder()
-                    .channel_id(NOTIF_CHANNEL_DONE)
-                    .title("Download complete")
-                    .body(title)
-                    .show();
+                if let Some(app) = runtime.app_handle() {
+                    let title = job.title.as_deref().unwrap_or("Download complete");
+                    let _ = app
+                        .notification()
+                        .builder()
+                        .channel_id(NOTIF_CHANNEL_DONE)
+                        .title("Download complete")
+                        .body(title)
+                        .show();
+                }
             }
 
             let mut enriched_performers = plan.performers.clone();
@@ -861,7 +871,7 @@ async fn run_job_with_plan(
                 let thumb_path = match downloaded_thumb {
                     Some(p) => Some(p.to_string_lossy().to_string()),
                     None => {
-                        let ffmpeg = FfmpegProcessor::new(app.clone());
+                        let ffmpeg = FfmpegProcessor::new(runtime.clone());
                         match ffmpeg
                             .extract_thumbnail(Path::new(output_path), thumb_quality)
                             .await
@@ -974,19 +984,23 @@ async fn run_job_with_plan(
                 } else {
                     PathBuf::from(output_path)
                 };
-                let _ =
-                    LibraryScanner::post_process_file(&db, app.clone(), &scene_id, &process_path)
-                        .await;
+                let _ = LibraryScanner::post_process_file(
+                    &db,
+                    runtime.clone(),
+                    &scene_id,
+                    &process_path,
+                )
+                .await;
             }
         }
         Err(e) => {
             if !cancel.load(Ordering::Relaxed) || e.to_string().contains("stopped") {
-                return handle_stopped(&db, &app, &job_id);
+                return handle_stopped(&db, &runtime, &job_id);
             }
             job.status = DownloadStatus::Failed;
             job.error = Some(e.to_string());
             db.update_download_job(&job)?;
-            let _ = app.emit("download:progress", &job);
+            runtime.emit("download:progress", &job);
             return Err(e);
         }
     }
@@ -1000,7 +1014,7 @@ fn path_nonempty(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn handle_stopped(db: &Database, app: &AppHandle, job_id: &str) -> AppResult<DownloadJob> {
+fn handle_stopped(db: &Database, runtime: &AppRuntime, job_id: &str) -> AppResult<DownloadJob> {
     let Some(mut job) = db.get_download_job(job_id)? else {
         return Err(AppError::NotFound(job_id.to_string()));
     };
@@ -1012,13 +1026,13 @@ fn handle_stopped(db: &Database, app: &AppHandle, job_id: &str) -> AppResult<Dow
     }
     job.status = DownloadStatus::Paused;
     db.update_download_job(&job)?;
-    let _ = app.emit("download:progress", &job);
+    runtime.emit("download:progress", &job);
     Ok(job)
 }
 
 fn update_progress(
     db: &Database,
-    app: &AppHandle,
+    runtime: &AppRuntime,
     job_id: &str,
     _line: &str,
     progress: Option<f32>,
@@ -1035,23 +1049,28 @@ fn update_progress(
         }
         job.status = DownloadStatus::Active;
         let _ = db.update_download_job(&job);
-        let _ = app.emit("download:progress", &job);
+        runtime.emit("download:progress", &job);
         let pct = job.progress.round() as i32;
-        crate::mobile::ytdlp_bridge::update_keep_alive(
-            app,
-            "ArcHive downloads",
-            &format!(
-                "{}% — {}",
-                pct,
-                job.title.as_deref().unwrap_or("Downloading")
-            ),
-            pct.clamp(0, 100),
-        );
+        if let Some(app) = runtime.app_handle() {
+            crate::mobile::ytdlp_bridge::update_keep_alive(
+                app,
+                "ArcHive downloads",
+                &format!(
+                    "{}% — {}",
+                    pct,
+                    job.title.as_deref().unwrap_or("Downloading")
+                ),
+                pct.clamp(0, 100),
+            );
+        }
     }
 }
 
 /// Keep Android foreground service / WorkManager in sync with the download queue.
-fn sync_android_download_lifecycle(db: &Database, app: &AppHandle) {
+fn sync_android_download_lifecycle(db: &Database, runtime: &AppRuntime) {
+    let Some(app) = runtime.app_handle() else {
+        return;
+    };
     let Ok(jobs) = db.list_download_jobs() else {
         return;
     };

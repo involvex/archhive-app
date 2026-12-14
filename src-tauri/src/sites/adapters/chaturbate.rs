@@ -137,13 +137,10 @@ impl ChaturbateAdapter {
 
         // Tertiary: webview bridge (desktop only).
         #[cfg(desktop)]
-        {
-            let rooms = crate::sites::adapters::chaturbate_webview::_fetch_listing(
-                ctx.app(),
-                ctx._vault(),
-                &url,
-            )
-            .await?;
+        if let Some(app) = ctx.app().app_handle() {
+            let rooms =
+                crate::sites::adapters::chaturbate_webview::_fetch_listing(app, ctx._vault(), &url)
+                    .await?;
             if !rooms.is_empty() {
                 let items: Vec<MediaItem> = rooms.into_iter().map(_map_room).collect();
                 let has_more = items.len() >= 30;
