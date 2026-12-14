@@ -9,10 +9,13 @@ import {
   List,
   Search,
   SlidersHorizontal,
+  UserCheck,
+  UserPlus,
 } from "lucide-react";
 import { api, browseFiltersKey } from "@/lib/api/client";
 import { useSiteInfo } from "@/lib/sites/useSiteInfo";
 import { siteHasCategories } from "@/lib/sites/catalog";
+import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import { groupForText, loadSiteCategories } from "@/components/SiteCategoryBrowser";
 import { CategoryIncludeExclude } from "@/components/CategoryIncludeExclude";
 import { CategoryTagNarrow } from "@/components/CategoryTagNarrow";
@@ -190,6 +193,9 @@ function BrowseDetailPage() {
     setCache(cacheKey, { items, page, hasMore, querySlug, filters });
   }, [cacheKey, items, page, hasMore, querySlug, filters, setCache]);
 
+  const recordSiteError = useSiteStatusStore((s) => s.recordError);
+  const clearSiteError = useSiteStatusStore((s) => s.clearError);
+
   const load = useCallback(
     async (p: number, append = false) => {
       if (!querySlug.trim()) return;
@@ -211,17 +217,20 @@ function BrowseDetailPage() {
         setFromCache(Boolean(result.from_cache));
         setCacheAgeSecs(result.cache_age_secs ?? null);
         setInitial(false);
+        clearSiteError(site);
       } catch (e) {
         // Tauri rejects with plain strings, not Error objects.
         const msg = errorText(e) || "Browse failed";
-        setError(msg.replace(/^site error:\s*/i, ""));
+        const cleaned = msg.replace(/^site error:\s*/i, "");
+        setError(cleaned);
+        recordSiteError(site, cleaned);
         if (!append) setItems([]);
         console.error(e);
       } finally {
         setLoading(false);
       }
     },
-    [site, kind, querySlug, orientation, isPornhubAnimal, filters],
+    [site, kind, querySlug, orientation, isPornhubAnimal, filters, clearSiteError, recordSiteError],
   );
 
   // Changing a site-side sort/filter reloads from page 1. `load` is read via
@@ -299,13 +308,18 @@ function BrowseDetailPage() {
       .catch(() => {});
   }, [site, kind, browseSlug, orientation, isPornhubAnimal, filtersKey]);
 
+  const isFollowKind = kind === "model" || kind === "channel";
+
   async function toggleSavedSearch() {
     if (savingSearch) return;
     setSavingSearch(true);
+    const removeVerb = isFollowKind ? "unfollow" : "remove";
+    const saveVerb = isFollowKind ? "follow" : "save";
     try {
       if (savedId) {
         await api.deleteSavedSearch(savedId);
         setSavedId(null);
+        toast.success(isFollowKind ? "Unfollowed" : "Removed saved search");
       } else {
         const saved = await api.saveSearch({
           name: `${siteInfo?.display_name ?? site} ${kind}: ${browseSlug}${filtersKey ? " (filtered)" : ""}`,
@@ -316,11 +330,27 @@ function BrowseDetailPage() {
           filters: filtersKey ? filters : undefined,
         });
         setSavedId(saved.id);
-        toast.success("Saved — find it under Browse → Saved searches");
+        // Seed the saved-search baseline immediately (first check reports 0 new).
+        try {
+          await api.checkSavedSearch(saved.id);
+          toast.success(
+            isFollowKind
+              ? "Following — new posts show on Feed"
+              : "Saved — find it under Browse → Saved searches",
+          );
+        } catch (checkErr) {
+          console.error(checkErr);
+          toast.success(
+            isFollowKind
+              ? "Following — baseline check failed; try Check later from Feed"
+              : "Saved — baseline check failed; try Check later from Browse",
+          );
+          toast.error(`Could not run first check: ${errorText(checkErr)}`);
+        }
       }
     } catch (e) {
       console.error(e);
-      toast.error(`Could not ${savedId ? "remove" : "save"} search: ${errorText(e)}`);
+      toast.error(`Could not ${savedId ? removeVerb : saveVerb}: ${errorText(e)}`);
     } finally {
       setSavingSearch(false);
     }
@@ -526,11 +556,39 @@ function BrowseDetailPage() {
             variant={savedId ? "default" : "outline"}
             onClick={() => void toggleSavedSearch()}
             disabled={savingSearch || !browseSlug}
-            title={savedId ? "Remove saved search" : "Save this search"}
-            aria-label={savedId ? "Remove saved search" : "Save this search"}
+            title={
+              isFollowKind
+                ? savedId
+                  ? "Unfollow"
+                  : "Follow"
+                : savedId
+                  ? "Remove saved search"
+                  : "Save this search"
+            }
+            aria-label={
+              isFollowKind
+                ? savedId
+                  ? "Unfollow"
+                  : "Follow"
+                : savedId
+                  ? "Remove saved search"
+                  : "Save this search"
+            }
           >
-            {savedId ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />}
-            <span className="hidden sm:inline">{savedId ? "Saved" : "Save"}</span>
+            {isFollowKind ? (
+              savedId ? (
+                <UserCheck className="h-4 w-4" />
+              ) : (
+                <UserPlus className="h-4 w-4" />
+              )
+            ) : savedId ? (
+              <BookmarkCheck className="h-4 w-4" />
+            ) : (
+              <Bookmark className="h-4 w-4" />
+            )}
+            <span className="hidden sm:inline">
+              {isFollowKind ? (savedId ? "Following" : "Follow") : savedId ? "Saved" : "Save"}
+            </span>
           </Button>
           {!isPhone && (
             <>
