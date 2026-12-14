@@ -11,6 +11,7 @@ import {
   Clock,
   Download,
   Eye,
+  Film,
   Info,
   Play,
   Pencil,
@@ -158,9 +159,12 @@ function ThumbWithScrub({
   const [scrubFrame, setScrubFrame] = useState<number | null>(null);
   const [readySrc, setReadySrc] = useState<string | null>(null);
   const [loadGen, setLoadGen] = useState(0);
+  /** URL that failed to load; a different `thumb` can try again. */
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [hoverCapable] = useState(() => canHoverScrub());
   const rootRef = useRef<HTMLDivElement>(null);
   const sheetReady = Boolean(storyboardSrc) && readySrc === storyboardSrc;
+  const showImage = Boolean(thumb) && failedSrc !== thumb;
 
   // Defer fetch until first hover; bump loadGen on each enter so a failed
   // preload (sheet not ready yet) retries when the sidecar appears later.
@@ -225,19 +229,23 @@ function ThumbWithScrub({
       onMouseMove={hoverCapable ? onMove : undefined}
       onMouseLeave={hoverCapable ? onLeave : undefined}
     >
-      {thumb ? (
+      {showImage ? (
         <img
           src={thumb}
           alt={privateMode ? "" : title}
           className={cn(thumbClass, scrubbing && "opacity-0")}
           loading="lazy"
-          onError={(e) => {
-            (e.target as HTMLImageElement).style.display = "none";
+          onError={() => {
+            if (thumb) setFailedSrc(thumb);
           }}
         />
       ) : (
-        <div className="flex h-full items-center justify-center text-[var(--color-muted-foreground)] text-xs">
-          No preview
+        <div
+          role="img"
+          aria-label="No preview"
+          className="flex h-full items-center justify-center text-[var(--color-muted-foreground)]"
+        >
+          <Film className="h-8 w-8" aria-hidden />
         </div>
       )}
       {scrubbing && storyboardSrc && (

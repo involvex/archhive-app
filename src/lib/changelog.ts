@@ -10,9 +10,14 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-09",
     changes: [
       {
+        type: "fixed",
+        text: "Missing or broken cover thumbs show a film icon on library and browse cards instead of an empty tile",
+      },
+      {
         type: "changed",
         text: "Continue watching on Home, Library, and Feed lists scenes with playback started and not finished (newest first), links to History, and points an empty rail at Browse",
       },
+
       {
         type: "changed",
         text: "Continue watching resolves the top unfinished rows via getScene so older library items are not dropped by the newest-100 listScenes page",
