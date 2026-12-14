@@ -39,6 +39,12 @@ import { clearTrendingCache, useTrending } from "@/lib/hooks/useTrending";
 import { useRefreshGuard } from "@/lib/hooks/useRefreshGuard";
 import { NewMatchesCard } from "@/components/NewMatchesCard";
 import { SitePicker } from "@/components/SitePicker";
+import {
+  appendRecentSearch,
+  clearRecentSearchesStorage,
+  loadRecentSearches,
+  type RecentSearchEntry,
+} from "@/lib/recentSearches";
 
 const ORIENTATIONS: { value: BrowseOrientation; label: string }[] = [
   { value: "straight", label: "Straight" },
@@ -52,35 +58,15 @@ export const Route = createFileRoute("/browse/")({
 });
 
 function useRecentSearches() {
-  const [recent, setRecent] = useState<Array<{ site: string; kind: string; slug: string }>>(() => {
-    try {
-      const raw = localStorage.getItem("archhive_recent_searches");
-      return raw ? JSON.parse(raw) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [recent, setRecent] = useState<RecentSearchEntry[]>(() => loadRecentSearches());
 
-  const addRecent = useCallback((entry: { site: string; kind: string; slug: string }) => {
-    setRecent((prev) => {
-      const filtered = prev.filter((r) => r.slug !== entry.slug || r.site !== entry.site);
-      const next = [entry, ...filtered].slice(0, 10);
-      try {
-        localStorage.setItem("archhive_recent_searches", JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+  const addRecent = useCallback((entry: RecentSearchEntry) => {
+    setRecent((prev) => appendRecentSearch(prev, entry));
   }, []);
 
   const clearRecent = useCallback(() => {
     setRecent([]);
-    try {
-      localStorage.removeItem("archhive_recent_searches");
-    } catch {
-      /* ignore */
-    }
+    clearRecentSearchesStorage();
   }, []);
 
   return { recent, addRecent, clearRecent };

@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api/client";
 import { openExternal } from "@/lib/external";
+import { incognitoBlocks } from "@/lib/incognito";
 import type { Performer, Scene } from "@/lib/types";
 import {
   buildBodyMatchLinks,
@@ -36,6 +37,24 @@ function loadRecent(): RecentEntry[] {
   } catch {
     return [];
   }
+}
+
+/** Append a Cup & Color recent, or leave unchanged while incognito (R45). */
+export function appendBodyMatchRecent(
+  prev: RecentEntry[],
+  entry: RecentEntry,
+  storage: Pick<Storage, "setItem"> | null = typeof localStorage !== "undefined"
+    ? localStorage
+    : null,
+): RecentEntry[] {
+  if (incognitoBlocks("recently-viewed")) return prev;
+  const next = [entry, ...prev].slice(0, RECENT_MAX);
+  try {
+    storage?.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* ignore */
+  }
+  return next;
 }
 
 interface LibraryMatches {
@@ -79,15 +98,7 @@ function BodyMatchPage() {
     const built = buildBodyMatchLinks({ cup, hair });
     setLinks(built);
     loadLibrary(cup, hair);
-    setRecent((prev) => {
-      const next = [{ cup, hair, at: new Date().toISOString() }, ...prev].slice(0, RECENT_MAX);
-      try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify(next));
-      } catch {
-        /* ignore */
-      }
-      return next;
-    });
+    setRecent((prev) => appendBodyMatchRecent(prev, { cup, hair, at: new Date().toISOString() }));
   }, [cup, hair, loadLibrary]);
 
   const applyRecent = useCallback(
