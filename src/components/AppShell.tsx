@@ -15,15 +15,18 @@ import {
   Contrast,
   Copy,
   EyeOff,
+  HatGlasses,
   Plus,
   Lock,
 } from "lucide-react";
 import { isAmoled, setAmoled } from "@/lib/amoled";
 import { useSettingsStore } from "@/lib/stores/settings";
+import { useIncognitoStore } from "@/lib/stores/incognito";
 import { useVaultStore } from "@/lib/stores/vault";
 import { MobileSearchSheet } from "@/components/MobileSearchSheet";
 import { MobileQuickActionsSheet } from "@/components/MobileQuickActionsSheet";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { IncognitoBanner } from "@/components/IncognitoBanner";
 import { resolveAppVersion } from "@/lib/appVersion";
 import { getPluginNavItems } from "@/lib/plugins/loader";
 import { cn } from "@/lib/utils";
@@ -99,6 +102,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
   const privateMode = useSettingsStore((s) => s.settings.private_mode === true);
   const updateSettings = useSettingsStore((s) => s.updateSettings);
+  const incognito = useIncognitoStore((s) => s.enabled);
+  const setIncognito = useIncognitoStore((s) => s.setEnabled);
   const vaultExpiresAt = useVaultStore((s) => s.status?.expires_at);
 
   // Vault: learn the vault path + lock state once per session, so media URLs
@@ -551,6 +556,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <EyeOff className="h-3.5 w-3.5" />
           </button>
+          {/* R45: Incognito — session-only; do not persist to settings. */}
+          <button
+            type="button"
+            onClick={() => setIncognito(!incognito)}
+            title={incognito ? "Incognito session: on" : "Incognito session: off"}
+            aria-label="Toggle incognito session"
+            aria-pressed={incognito}
+            className={cn(
+              "rounded-md p-1.5 transition-colors",
+              incognito
+                ? "bg-[var(--color-primary)] text-[var(--color-primary-foreground)]"
+                : "text-[var(--color-muted-foreground)] hover:bg-[var(--color-accent)]",
+            )}
+          >
+            <HatGlasses className="h-3.5 w-3.5" />
+          </button>
         </div>
         {appVersion && (
           <p className="mt-auto px-2 pt-4 text-[10px] text-[var(--color-muted-foreground)]">
@@ -562,6 +583,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <main className="flex-1 overflow-x-clip p-4 pb-24 pt-safe-top landscape-side-pad md:p-6 md:pb-6">
           <OfflineBanner />
+          <IncognitoBanner />
           {children}
         </main>
         <nav

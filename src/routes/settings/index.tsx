@@ -5,6 +5,7 @@ import { resolveAppVersion } from "@/lib/appVersion";
 import { ConnectionStatusChip } from "@/components/ConnectionStatusChip";
 import { useUnifiedSettings } from "@/hooks/useUnifiedSettings";
 import { useSettingsStore } from "@/lib/stores/settings";
+import { useIncognitoStore } from "@/lib/stores/incognito";
 import { hasLocalBackend } from "@/lib/runtime";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { isAndroidTauri, mergeDiscoveredHosts } from "@/lib/lan-discovery";
@@ -187,6 +188,8 @@ function SettingsPage() {
     loading,
     error,
   } = useUnifiedSettings();
+  const incognitoEnabled = useIncognitoStore((s) => s.enabled);
+  const setIncognitoEnabled = useIncognitoStore((s) => s.setEnabled);
 
   const [runtimeLanToken, setRuntimeLanToken] = useState("");
   const displayLanToken = settings.lan_token ?? runtimeLanToken;
@@ -3344,6 +3347,24 @@ function SettingsPage() {
                   <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white transition data-[state=checked]:translate-x-[18px]" />
                 </Switch.Root>
                 <span className="text-sm">Private mode (blur thumbnails)</span>
+              </div>
+
+              <div className="space-y-2 border-t border-[var(--color-border)] pt-4">
+                <div className="flex items-center gap-3">
+                  <Switch.Root
+                    checked={incognitoEnabled}
+                    onCheckedChange={(checked) => setIncognitoEnabled(checked)}
+                    className="h-5 w-9 rounded-full bg-[var(--color-secondary)] data-[state=checked]:bg-[var(--color-primary)]"
+                  >
+                    <Switch.Thumb className="block h-4 w-4 translate-x-0.5 rounded-full bg-white transition data-[state=checked]:translate-x-[18px]" />
+                  </Switch.Root>
+                  <span className="text-sm">Incognito session</span>
+                </div>
+                <p className="ml-7 text-xs text-[var(--color-muted-foreground)]">
+                  Session-only: stops saving watch progress and recent searches until you exit or
+                  restart. Downloads and saved searches still save. Does not clear history already
+                  stored.
+                </p>
               </div>
             </CardContent>
           </Card>

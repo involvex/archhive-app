@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Incognito session (sidebar + Settings → Privacy): session-only banner that skips watch progress and recent-search writes; downloads and saved searches still work",
+      },
+      {
+        type: "added",
         text: "Tag blocklist in Settings → Privacy: hide library and browse cards by tag, with session-only Show this item",
       },
       {

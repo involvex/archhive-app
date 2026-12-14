@@ -19,6 +19,7 @@ import {
   type TouchPoint,
 } from "@/lib/playerGestures";
 import { getCapabilities, hasLocalBackend } from "@/lib/runtime";
+import { incognitoBlocks } from "@/lib/incognito";
 import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { FrameThumbScrubber } from "@/components/FrameThumbScrubber";
@@ -274,6 +275,8 @@ function ScenePlayerBody({
       posRef.current = position;
       durRef.current = duration;
       lastSavedRef.current = Date.now();
+      // R45: skip history writes while an incognito session is on (read at call time).
+      if (incognitoBlocks("watch-progress")) return;
       void api.recordWatchProgress(scene.id, position, duration).catch(() => {});
     },
     [scene.id],
@@ -300,7 +303,7 @@ function ScenePlayerBody({
   // Flush final position when the dialog closes / scene changes.
   useEffect(() => {
     return () => {
-      if (posRef.current > 0) {
+      if (posRef.current > 0 && !incognitoBlocks("watch-progress")) {
         void api.recordWatchProgress(scene.id, posRef.current, durRef.current).catch(() => {});
       }
     };
