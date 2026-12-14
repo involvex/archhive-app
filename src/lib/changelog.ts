@@ -15,7 +15,11 @@ export const CHANGELOG: ChangelogEntry[] = [
       },
       {
         type: "changed",
-        text: "Continue watching drops the local recently-opened store; vaulted scenes leave with the library list, and an empty library skips the Browse empty state",
+        text: "Continue watching resolves the top unfinished rows via getScene so older library items are not dropped by the newest-100 listScenes page",
+      },
+      {
+        type: "changed",
+        text: "Continue watching drops the local recently-opened store; missing scenes are skipped when getScene fails",
       },
       {
         type: "added",

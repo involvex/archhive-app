@@ -5,8 +5,7 @@ import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { getPluginBrowseSites } from "@/lib/plugins/loader";
 import { mergeSiteLists } from "@/lib/sites/catalog";
 import { useSettingsStore } from "@/lib/stores/settings";
-import type { MediaItem, Scene, SiteInfo } from "@/lib/types";
-import { toWatchMap, type WatchMap } from "@/lib/watch";
+import type { MediaItem, SiteInfo } from "@/lib/types";
 import { SceneCard } from "@/components/SceneCard";
 import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { ErrorState } from "@/components/ErrorState";
@@ -98,24 +97,6 @@ function FeedPage() {
     return /^[a-zA-Z0-9_-]{1,64}$/.test(raw) ? raw : "";
   }
 
-  // --- Continue watching (real watch_history, not recently-opened snapshots) ---
-  const [libraryScenes, setLibraryScenes] = useState<Scene[]>([]);
-  const [watchMap, setWatchMap] = useState<WatchMap>(new Map());
-  const [watchReady, setWatchReady] = useState(false);
-
-  const loadWatch = useCallback(async () => {
-    try {
-      const [all, library] = await Promise.all([
-        api.listWatchProgress().catch(() => []),
-        api.listScenes().catch(() => [] as Scene[]),
-      ]);
-      setWatchMap(toWatchMap(all));
-      setLibraryScenes(library);
-    } finally {
-      setWatchReady(true);
-    }
-  }, []);
-
   const loadSites = useCallback(async () => {
     try {
       const apiSites = await api.listSites();
@@ -133,11 +114,10 @@ function FeedPage() {
       refreshSaved(),
       loadTrending(),
       loadLive(),
-      loadWatch(),
       loadSites(),
       refreshDownloads(),
     ]);
-  }, [refreshSaved, loadTrending, loadLive, loadWatch, loadSites, refreshDownloads]);
+  }, [refreshSaved, loadTrending, loadLive, loadSites, refreshDownloads]);
 
   const { refresh: handleRefresh } = useRefreshGuard(refreshAll);
 
@@ -475,12 +455,7 @@ function FeedPage() {
         </CardContent>
       </Card>
 
-      <ContinueWatchingRail
-        scenes={libraryScenes}
-        watchMap={watchMap}
-        ready={watchReady}
-        onPlaybackClose={() => void loadWatch()}
-      />
+      <ContinueWatchingRail />
     </div>
   );
 }

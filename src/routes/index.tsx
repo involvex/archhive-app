@@ -282,12 +282,7 @@ function HomePage() {
         </Card>
       )}
 
-      <ContinueWatchingRail
-        scenes={scenes}
-        watchMap={watchMap}
-        ready={!loading}
-        onPlaybackClose={refreshWatch}
-      />
+      <ContinueWatchingRail />
 
       {recommendations.length > 0 && (
         <div>

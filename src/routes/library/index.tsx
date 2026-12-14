@@ -1,8 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
-import type { LibraryStats, Scene } from "@/lib/types";
-import { toWatchMap, type WatchMap } from "@/lib/watch";
+import type { LibraryStats } from "@/lib/types";
 import { ContinueWatchingRail } from "@/components/ContinueWatchingRail";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -39,36 +38,16 @@ function formatBytes(bytes: number): string {
 function LibraryHubPage() {
   const [stats, setStats] = useState<LibraryStats | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [scenes, setScenes] = useState<Scene[]>([]);
-  const [watchMap, setWatchMap] = useState<WatchMap>(new Map());
-  const [libraryReady, setLibraryReady] = useState(false);
   const vaultEnabled = useSettingsStore((s) => s.settings.vault_enabled === true);
-
-  const refreshWatch = useCallback(async () => {
-    try {
-      const progress = await api.listWatchProgress();
-      setWatchMap(toWatchMap(progress));
-    } catch {
-      /* keep the previous map */
-    }
-  }, []);
 
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [s, allScenes, progress] = await Promise.all([
-        api.getLibraryStats(),
-        api.listScenes().catch(() => [] as Scene[]),
-        api.listWatchProgress().catch(() => []),
-      ]);
-      setStats(s);
-      setScenes(allScenes);
-      setWatchMap(toWatchMap(progress));
+      setStats(await api.getLibraryStats());
     } catch {
       setStats(null);
     } finally {
       setRefreshing(false);
-      setLibraryReady(true);
     }
   }, []);
 
@@ -152,12 +131,7 @@ function LibraryHubPage() {
         </Card>
       </div>
 
-      <ContinueWatchingRail
-        scenes={scenes}
-        watchMap={watchMap}
-        ready={libraryReady}
-        onPlaybackClose={() => void refreshWatch()}
-      />
+      <ContinueWatchingRail />
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Link to="/library/history" className="block">
