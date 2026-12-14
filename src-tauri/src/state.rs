@@ -6,6 +6,7 @@ use crate::models::{
     DownloadJob, DuplicateGroup, HealthResponse, MediaItem, Performer, ScanResult, Scene, SiteInfo,
     Tag, UpdateCollectionRequest, VaultScene, VaultStatus,
 };
+use crate::runtime::AppRuntime;
 use crate::server::LanServer;
 use crate::sites::registry::SiteRegistry;
 use crate::sites::SiteContext;
@@ -13,9 +14,6 @@ use crate::vault::{CookieSiteInfo, CookieVault};
 use parking_lot::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use tauri::Emitter;
-#[cfg(not(target_os = "android"))]
-use tauri_plugin_shell::ShellExt;
 
 /// iOS (and other non-Android mobile) never expose the API on the network.
 /// Android may opt in via Settings → LAN (token required, foreground service).
@@ -48,7 +46,7 @@ pub struct AppState {
     scheduled_backup_last_message: Arc<Mutex<Option<String>>>,
     /// Prevent overlapping VACUUM INTO runs (manual + scheduled).
     scheduled_backup_running: Arc<Mutex<bool>>,
-    app: tauri::AppHandle,
+    runtime: AppRuntime,
 }
 
 impl AppState {
@@ -58,21 +56,39 @@ impl AppState {
         app: tauri::AppHandle,
         static_ui_dir: Option<PathBuf>,
     ) -> AppResult<Self> {
+        Self::with_runtime(db, data_dir, AppRuntime::tauri(app), static_ui_dir)
+    }
+
+    pub fn with_runtime(
+        db: Arc<Database>,
+        data_dir: PathBuf,
+        runtime: AppRuntime,
+        static_ui_dir: Option<PathBuf>,
+    ) -> AppResult<Self> {
         let vault = Arc::new(CookieVault::new(data_dir.clone(), db.connection())?);
         #[cfg(target_os = "android")]
-        let media_vault =
-            Arc::new(crate::secure_vault::MediaVault::new(&data_dir)?.with_app_handle(app.clone()));
+        let media_vault = {
+            let mut vault = crate::secure_vault::MediaVault::new(&data_dir)?;
+            if let Some(app) = runtime.app_handle() {
+                vault = vault.with_app_handle(app.clone());
+            }
+            Arc::new(vault)
+        };
         #[cfg(not(target_os = "android"))]
         let media_vault = Arc::new(crate::secure_vault::MediaVault::new(&data_dir)?);
         let sites = Arc::new(SiteRegistry::new());
         let lan_port = db.get_settings().map(|s| s.lan_port).unwrap_or(8787);
         let site_ctx = Arc::new(SiteContext::with_lan_port(
             vault.clone(),
-            app.clone(),
+            runtime.clone(),
             lan_port,
         )?);
-        let downloads = Arc::new(DownloadManager::new(db.clone(), app.clone(), vault.clone()));
-        let network_monitor = Arc::new(NetworkMonitor::new(db.clone(), app.clone()));
+        let downloads = Arc::new(DownloadManager::new(
+            db.clone(),
+            runtime.clone(),
+            vault.clone(),
+        ));
+        let network_monitor = Arc::new(NetworkMonitor::new(db.clone(), runtime.clone()));
         network_monitor.bind_downloads(downloads.clone());
 
         // Start network/battery monitoring task
@@ -104,12 +120,18 @@ impl AppState {
             watch_folder_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_running: Arc::new(Mutex::new(false)),
-            app,
+            runtime,
         })
     }
 
     pub fn app_handle(&self) -> &tauri::AppHandle {
-        &self.app
+        self.runtime
+            .app_handle()
+            .expect("ArcHive desktop/mobile requires a Tauri AppHandle")
+    }
+
+    pub fn runtime(&self) -> &AppRuntime {
+        &self.runtime
     }
 
     pub fn cached_library_root(&self) -> AppResult<PathBuf> {
@@ -420,12 +442,12 @@ impl AppState {
             };
         }
         // Call immediately
-        crate::mobile::media_scan::rescan_paths(&self.app, &paths);
-        let status = crate::mobile::media_scan::delete_paths(&self.app, &paths);
+        crate::mobile::media_scan::rescan_paths(self.app_handle(), &paths);
+        let status = crate::mobile::media_scan::delete_paths(self.app_handle(), &paths);
         // On some Android devices, we need to rescan again after a short delay
         #[cfg(target_os = "android")]
         {
-            let app = self.app.clone();
+            let app = self.app_handle().clone();
             let paths_clone = paths.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(500));
@@ -629,7 +651,7 @@ impl AppState {
             job.status = crate::models::DownloadStatus::WaitingForWifi;
             job.error = Some("Waiting for Wi-Fi connection".to_string());
             self.db.update_download_job(&job)?;
-            let _ = self.app.emit("download:progress", &job);
+            self.runtime.emit("download:progress", &job);
         }
         Ok(job)
     }
@@ -688,7 +710,7 @@ impl AppState {
                     crate::models::DownloadStatus::Pending
                         | crate::models::DownloadStatus::WaitingForWifi
                 ) {
-                    let _ = self.app.emit("download:progress", &job);
+                    self.runtime.emit("download:progress", &job);
                 }
             }
         }
@@ -1380,11 +1402,17 @@ impl AppState {
             };
 
             let db = self.db.clone();
-            let app = self.app.clone();
+            let runtime = self.runtime.clone();
             let last_message = self.watch_folder_last_message.clone();
             let library_root = lib.clone();
             let handle = crate::library::watch::start_watcher(watch_root.clone(), move |path| {
-                Self::handle_watch_path_inner(&db, &app, &last_message, library_root.clone(), path);
+                Self::handle_watch_path_inner(
+                    &db,
+                    &runtime,
+                    &last_message,
+                    library_root.clone(),
+                    path,
+                );
             });
             match handle {
                 Ok(h) => {
@@ -1404,7 +1432,7 @@ impl AppState {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn handle_watch_path_inner(
         db: &Arc<Database>,
-        app: &tauri::AppHandle,
+        runtime: &AppRuntime,
         last_message: &Arc<Mutex<Option<String>>>,
         library_root: PathBuf,
         path: PathBuf,
@@ -1432,14 +1460,14 @@ impl AppState {
                 title,
                 path: path_str,
             } => {
-                let app_post = app.clone();
+                let runtime_post = runtime.clone();
                 let db_post = db.clone();
                 let video = PathBuf::from(&path_str);
                 let scene_id_post = scene_id.clone();
                 tauri::async_runtime::spawn(async move {
                     let _ = crate::library::LibraryScanner::post_process_file(
                         &db_post,
-                        app_post,
+                        runtime_post,
                         &scene_id_post,
                         &video,
                     )
@@ -1452,16 +1480,18 @@ impl AppState {
                     title: title.clone(),
                     path: path_str,
                 };
-                let _ = app.emit("library:watch-import", &event);
+                runtime.emit("library:watch-import", &event);
                 let settings = db.get_settings().unwrap_or_default();
                 if settings.notify_watch_import && settings.notifications_allowed() {
-                    use tauri_plugin_notification::NotificationExt;
-                    let _ = app
-                        .notification()
-                        .builder()
-                        .title("Library auto-import")
-                        .body(msg)
-                        .show();
+                    if let Some(app) = runtime.app_handle() {
+                        use tauri_plugin_notification::NotificationExt;
+                        let _ = app
+                            .notification()
+                            .builder()
+                            .title("Library auto-import")
+                            .body(msg)
+                            .show();
+                    }
                 }
             }
             crate::library::watch::ImportAttempt::Skipped(reason) => {
@@ -2514,7 +2544,7 @@ impl AppState {
     pub async fn generate_missing_thumbs(&self) -> AppResult<crate::models::ThumbGenResult> {
         crate::library::LibraryScanner::generate_missing_thumbs(
             self.db.clone(),
-            self.site_ctx.app().clone(),
+            self.runtime.clone(),
             2,
         )
         .await
@@ -2545,7 +2575,7 @@ impl AppState {
         for (i, scene_id) in request.scene_ids.iter().enumerate() {
             let index = i as u32;
             let emit = |phase: &str, fraction: Option<f32>, message: Option<String>| {
-                let _ = self.app.emit(
+                self.runtime.emit(
                     "library:transcode-progress",
                     &crate::models::TranscodeProgress {
                         scene_id: scene_id.clone(),
@@ -2584,7 +2614,7 @@ impl AppState {
                 let final_path = optimized_output_path(&path);
                 let _ = tokio::fs::remove_file(&temp).await;
 
-                let app = self.app.clone();
+                let runtime_emit = self.runtime.clone();
                 let sid = scene_id.clone();
                 ffmpeg
                     .transcode(
@@ -2593,7 +2623,7 @@ impl AppState {
                         max_height,
                         duration_secs,
                         Some(|fraction: Option<f32>| {
-                            let _ = app.emit(
+                            runtime_emit.emit(
                                 "library:transcode-progress",
                                 &crate::models::TranscodeProgress {
                                     scene_id: sid.clone(),
@@ -2865,17 +2895,20 @@ impl AppState {
 
     pub async fn probe_library_durations(
         &self,
-        app: tauri::AppHandle,
         concurrency: usize,
     ) -> AppResult<crate::models::DurationProbeResult> {
-        crate::library::LibraryScanner::probe_library_durations(self.db.clone(), app, concurrency)
-            .await
+        crate::library::LibraryScanner::probe_library_durations(
+            self.db.clone(),
+            self.runtime.clone(),
+            concurrency,
+        )
+        .await
     }
 
     pub async fn ffmpeg_status(&self) -> AppResult<crate::models::FfmpegStatus> {
         #[cfg(target_os = "android")]
         {
-            let app = self.site_ctx.app().clone();
+            let app = self.app_handle().clone();
             let status = tokio::task::spawn_blocking(move || {
                 crate::mobile::ytdlp_bridge::ensure_media_tools(&app)
             })
@@ -2902,35 +2935,11 @@ impl AppState {
 
         #[cfg(not(target_os = "android"))]
         {
-            let ffmpeg = crate::media::FfmpegProcessor::new(self.site_ctx.app().clone());
+            let ffmpeg = crate::media::FfmpegProcessor::new(self.runtime.clone());
             let available = ffmpeg.check_availability().await.is_ok();
-            if available {
-                return Ok(crate::models::FfmpegStatus {
-                    ffmpeg_available: true,
-                    ffprobe_available: true,
-                });
-            }
-            let ffmpeg_ok = {
-                let args = vec!["-version".to_string()];
-                self.site_ctx
-                    .app()
-                    .shell()
-                    .sidecar("binaries/ffmpeg")
-                    .and_then(|cmd| cmd.args(&args).spawn())
-                    .is_ok()
-            };
-            let ffprobe_ok = {
-                let args = vec!["-version".to_string()];
-                self.site_ctx
-                    .app()
-                    .shell()
-                    .sidecar("binaries/ffprobe")
-                    .and_then(|cmd| cmd.args(&args).spawn())
-                    .is_ok()
-            };
             Ok(crate::models::FfmpegStatus {
-                ffmpeg_available: ffmpeg_ok,
-                ffprobe_available: ffprobe_ok,
+                ffmpeg_available: available,
+                ffprobe_available: available,
             })
         }
     }
@@ -3419,13 +3428,13 @@ impl AppState {
         };
         // Always emit the IPC event so the UI can refresh badges; quiet hours
         // only suppress the OS toast (and the frontend toast via shouldNotify).
-        let _ = self.app.emit("watchlist:matches", result);
+        self.runtime.emit("watchlist:matches", result);
         if !settings.notifications_allowed() {
             return;
         }
         use tauri_plugin_notification::NotificationExt;
         let _ = self
-            .app
+            .app_handle()
             .notification()
             .builder()
             .title("Watchlist matches")
@@ -3502,7 +3511,7 @@ impl AppState {
         // Kotlin plugin — query that path directly (shell sidecar probing fails).
         #[cfg(target_os = "android")]
         {
-            let app = self.site_ctx.app().clone();
+            let app = self.app_handle().clone();
             let ytdlp = crate::mobile::ytdlp_bridge::version(&app).ok();
             let (ffmpeg, ffprobe) = match tokio::task::spawn_blocking(move || {
                 crate::mobile::ytdlp_bridge::ensure_media_tools(&app)

@@ -2,6 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::{
     BrowseKind, BrowseOptions, BrowsePage, BrowseQuery, DownloadPlan, MediaItem, SiteCategory,
 };
+use crate::runtime::AppRuntime;
 use crate::vault::CookieVault;
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -41,18 +42,18 @@ pub struct SiteContext {
     pub client: reqwest::Client,
     fallback: reqwest::Client,
     vault: Arc<CookieVault>,
-    app: tauri::AppHandle,
+    runtime: AppRuntime,
     lan_port: u16,
 }
 
 impl SiteContext {
-    pub fn new(vault: Arc<CookieVault>, app: tauri::AppHandle) -> AppResult<Self> {
-        Self::with_lan_port(vault, app, 8787)
+    pub fn new(vault: Arc<CookieVault>, runtime: AppRuntime) -> AppResult<Self> {
+        Self::with_lan_port(vault, runtime, 8787)
     }
 
     pub fn with_lan_port(
         vault: Arc<CookieVault>,
-        app: tauri::AppHandle,
+        runtime: AppRuntime,
         lan_port: u16,
     ) -> AppResult<Self> {
         let client = reqwest::Client::builder()
@@ -64,7 +65,7 @@ impl SiteContext {
             client,
             fallback,
             vault,
-            app,
+            runtime,
             lan_port,
         })
     }
@@ -78,13 +79,18 @@ impl SiteContext {
     /// loopback surface authenticates with query-param tokens.
     pub fn lan_token(&self) -> Option<String> {
         use tauri::Manager;
-        self.app
+        self.runtime
+            .app_handle()?
             .try_state::<std::sync::Arc<crate::state::AppState>>()
             .and_then(|st| st.loopback_token())
     }
 
-    pub fn app(&self) -> &tauri::AppHandle {
-        &self.app
+    pub fn app(&self) -> &AppRuntime {
+        &self.runtime
+    }
+
+    pub fn runtime(&self) -> &AppRuntime {
+        &self.runtime
     }
 
     pub fn _vault(&self) -> &CookieVault {

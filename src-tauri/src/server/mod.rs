@@ -572,13 +572,9 @@ async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
     let settings = state.app.get_settings().ok();
     let library_path = settings.as_ref().map(|s| s.library_path.clone());
     let port = settings.as_ref().map(|s| s.lan_port).unwrap_or(8787);
-    // The mobile loopback server is only reachable on-device: never advertise
-    // a LAN address for it.
-    let lan_url = if state.loopback {
-        format!("http://127.0.0.1:{port}")
-    } else {
-        format!("http://{}:{port}", crate::discovery::local_ipv4_for_mdns())
-    };
+    // Prefer ARCHHIVE_PUBLIC_URL in Docker (bridge IPs like 172.x are unreachable
+    // from the host browser). Loopback never advertises a LAN address.
+    let lan_url = public_lan_url(state.loopback, port);
     Json(serde_json::json!({
         "status": h.status,
         "version": h.version,
@@ -590,6 +586,21 @@ async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
         "library_path": library_path,
         "lan_url": lan_url,
     }))
+}
+
+/// Advertised base URL for QR / Remote LAN clients.
+fn public_lan_url(loopback: bool, port: u16) -> String {
+    if let Ok(public) = std::env::var("ARCHHIVE_PUBLIC_URL") {
+        let trimmed = public.trim().trim_end_matches('/');
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    if loopback {
+        format!("http://127.0.0.1:{port}")
+    } else {
+        format!("http://{}:{port}", crate::discovery::local_ipv4_for_mdns())
+    }
 }
 
 async fn list_sites(State(state): State<ApiState>) -> Json<serde_json::Value> {
@@ -1790,7 +1801,7 @@ async fn probe_library_durations(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let result = state
         .app
-        .probe_library_durations(state.app.site_ctx.app().clone(), 2)
+        .probe_library_durations(2)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(result)))
@@ -2688,5 +2699,26 @@ mod proxy_url_tests {
             proxy_media_url("https://cdn/x.m3u8", "https://www.pornhub.com/", "s3cr3t", 8787),
             "http://127.0.0.1:8787/api/media/proxy?url=https%3A%2F%2Fcdn%2Fx.m3u8&referer=https%3A%2F%2Fwww.pornhub.com%2F&token=s3cr3t"
         );
+    }
+}
+
+#[cfg(test)]
+mod public_lan_url_tests {
+    use super::public_lan_url;
+
+    #[test]
+    fn prefers_archhive_public_url_env() {
+        // SAFETY: test-only; process is single-threaded for this crate's unit tests.
+        unsafe {
+            std::env::set_var("ARCHHIVE_PUBLIC_URL", "http://192.168.1.10:8788/");
+        }
+        assert_eq!(
+            public_lan_url(false, 8787),
+            "http://192.168.1.10:8788"
+        );
+        unsafe {
+            std::env::remove_var("ARCHHIVE_PUBLIC_URL");
+        }
+        assert_eq!(public_lan_url(true, 8787), "http://127.0.0.1:8787");
     }
 }

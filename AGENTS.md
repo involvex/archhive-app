@@ -76,6 +76,15 @@ bun run tauri android init   # One-time Android project setup
 .\scripts\patch-android-lan.ps1  # Enable cleartext HTTP for LAN (release)
 ```
 
+### Self-host (Docker)
+
+```bash
+cp .env.example .env         # set ARCHHIVE_LAN_TOKEN + library path
+docker compose up -d --build # archhive-serve on :8787
+# Guide: DOCKER.md — clients use Settings → Engine → Remote LAN
+cd src-tauri && cargo run --release --bin archhive-serve
+```
+
 ---
 
 ## Tech Stack
@@ -465,6 +474,7 @@ bun run test
 - Optimize / transcode (R25): `FfmpegProcessor::transcode` → H.264+AAC MP4 (720/480); `transcode_scenes` / `POST /api/scenes/transcode`; keep-original `{stem}.orig.{ext}`; force `set_scene_resolution`/`set_scene_duration`; event `library:transcode-progress`
 - Files UI (R26): `apply_naming_template` / `POST /api/library/apply-naming` (always Move); FileEntry.scene_id; orphan owned-path matching (thumb/LQ/storyboard); Files orphan multi-select delete with size totals
 - LAN on port **8787** serves the bundled React SPA (`lan-ui`), REST API, scene streaming, and `/files` (Vite is **1420** only; see `docs/lan-web.md`). Desktop hosts by default; Android Local can opt in to Wi-Fi share on the same port. Remote LAN clients: device `http://<host-lan-ip>:8787`, emulator `http://10.0.2.2:8787`; release APK needs `scripts/patch-android-lan.ps1` (`gen/android` is gitignored — run `bun run android:regen` if missing)
+- Self-host: `archhive-serve` headless binary + `Dockerfile` / `docker-compose.yml` (guide `DOCKER.md`); `AppRuntime` (Tauri vs headless) drives sidecars; clients use existing Remote LAN settings — mDNS often fails in Docker, use manual `http://host:8787` + admin token
 - Android standalone: youtubedl-android + AAR ffmpeg/ffprobe (`FFmpeg.init`, no `setup:binaries:android`); `build:apk` / `build:apk:fast` / `build:apk:release` auto-run `scripts/patch-android-ytdlp.ps1`; `reqwest` uses **rustls** (not OpenSSL)
 - Mobile defaults to `local` engine mode with on-device yt-dlp + loopback media server; Remote LAN is optional when a host is configured; bottom nav must include **Settings** (Home, Browse, Downloads, Library, Settings)
 - `build:apk` uses `--target aarch64` with a typecheck prebuild; `build:apk:fast` skips lint/format and only runs `tsc && vite build` before the APK build

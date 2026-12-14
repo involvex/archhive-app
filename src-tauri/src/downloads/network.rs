@@ -2,13 +2,13 @@ use crate::db::Database;
 use crate::downloads::DownloadManager;
 use crate::error::AppResult;
 use crate::models::{AppSettings, DataSaverMode, DownloadQuality, DownloadStatus};
+use crate::runtime::AppRuntime;
 use parking_lot::RwLock;
 use std::sync::{Arc, Weak};
-use tauri::{AppHandle, Emitter};
 
 pub struct NetworkMonitor {
     db: Arc<Database>,
-    app: AppHandle,
+    runtime: AppRuntime,
     is_wifi: Arc<RwLock<bool>>,
     is_metered: Arc<RwLock<bool>>,
     connection_type: Arc<RwLock<String>>,
@@ -16,10 +16,10 @@ pub struct NetworkMonitor {
 }
 
 impl NetworkMonitor {
-    pub fn new(db: Arc<Database>, app: AppHandle) -> Self {
+    pub fn new(db: Arc<Database>, runtime: AppRuntime) -> Self {
         Self {
             db,
-            app,
+            runtime,
             is_wifi: Arc::new(RwLock::new(true)),
             is_metered: Arc::new(RwLock::new(false)),
             connection_type: Arc::new(RwLock::new("unknown".to_string())),
@@ -81,7 +81,7 @@ impl NetworkMonitor {
 
             if should_update {
                 self.db.update_download_job(&job)?;
-                let _ = self.app.emit("download:progress", &job);
+                self.runtime.emit("download:progress", &job);
 
                 if job.status == DownloadStatus::Pending {
                     if let Some(dm) = self.downloads.read().upgrade() {

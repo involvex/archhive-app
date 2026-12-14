@@ -1,18 +1,18 @@
 use crate::error::AppResult;
+use crate::runtime::AppRuntime;
 use crate::sites::yt_dlp::SidecarRunner;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
-use tauri::AppHandle;
 
 pub struct FfmpegProcessor {
     runner: SidecarRunner,
 }
 
 impl FfmpegProcessor {
-    pub fn new(app: AppHandle) -> Self {
+    pub fn new(runtime: AppRuntime) -> Self {
         Self {
-            runner: SidecarRunner::new(app),
+            runner: SidecarRunner::new(runtime),
         }
     }
 

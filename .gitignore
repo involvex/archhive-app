@@ -49,3 +49,6 @@ src/lib/plugins/registry.generated.ts
 *.keystore
 
 .tanstack/
+
+# Local Docker Compose media bind-mount (see DOCKER.md)
+/library/
