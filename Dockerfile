@@ -50,8 +50,10 @@ COPY --from=frontend /src/dist ./dist
 COPY scripts/setup-binaries.sh ./scripts/setup-binaries.sh
 COPY src-tauri ./src-tauri
 # tauri_build externalBin requires host-triple sidecars under binaries/.
-RUN chmod +x scripts/setup-binaries.sh \
-    && ./scripts/setup-binaries.sh "$(rustc -vV | awk '/^host:/ {print $2}')"
+# Strip CRLF (Windows checkouts) so the bash shebang works in Linux containers.
+RUN sed -i 's/\r$//' scripts/setup-binaries.sh \
+    && chmod +x scripts/setup-binaries.sh \
+    && bash scripts/setup-binaries.sh "$(rustc -vV | awk '/^host:/ {print $2}')"
 WORKDIR /src/src-tauri
 RUN cargo build --release --bin archhive-serve --bin archhive-db
 
