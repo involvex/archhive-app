@@ -17,7 +17,6 @@ function StudiosPage() {
 
   useEffect(() => {
     let cancelled = false;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- async load keyed by query
     void (async () => {
       setLoading(true);
       try {

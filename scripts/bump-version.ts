@@ -30,7 +30,7 @@ async function main(): Promise<void> {
   await writeFile(cargoPath, cargo, "utf8");
 
   const lockPath = path.join(ROOT, "src-tauri", "Cargo.lock");
-  let lock = await readFile(lockPath, "utf8");
+  const lock = await readFile(lockPath, "utf8");
   // Allow CRLF checkouts on Windows — `\r?` before each newline.
   const nextLock = lock.replace(
     /(\[\[package\]\]\r?\nname = "archhive-app"\r?\nversion = )"[^"]+"/,
