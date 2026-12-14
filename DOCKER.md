@@ -7,6 +7,7 @@ This is **not** a thin library-only streamer. The container runs `archhive-serve
 ## Requirements
 
 - Docker Engine + Compose v2
+- Image build uses **Rust ≥ 1.90** (matches current Tauri/rusqlite MSRV; override with `--build-arg RUST_VERSION=…`)
 - A folder for media (videos; optional `{stem}.jpg` / `.lq.jpg` / `.storyboard.jpg` sidecars)
 - Clients on the same network (or a reverse proxy — see below)
 

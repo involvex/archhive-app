@@ -2,7 +2,8 @@
 # Multi-stage: Vite SPA + Rust archhive-serve + yt-dlp/ffmpeg runtime.
 # See DOCKER.md.
 
-ARG RUST_VERSION=1.85
+# Tauri 2.12+ / rusqlite 0.41 / zip 9 need rustc >= 1.90 (1.85 fails resolve).
+ARG RUST_VERSION=1.90
 ARG BUN_VERSION=1.2.5
 
 # ---------- Frontend (lan-ui) ----------
