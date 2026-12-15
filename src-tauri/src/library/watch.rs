@@ -23,7 +23,10 @@ pub fn normalize_extensions(raw: &[String]) -> Vec<String> {
     out.sort();
     out.dedup();
     if out.is_empty() {
-        DEFAULT_EXTENSIONS.iter().map(|s| (*s).to_string()).collect()
+        DEFAULT_EXTENSIONS
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect()
     } else {
         out
     }
@@ -73,8 +76,7 @@ pub fn resolve_watch_root(
         return Err("library path is empty".into());
     }
     if !library_path.exists() {
-        std::fs::create_dir_all(library_path)
-            .map_err(|e| format!("create library root: {e}"))?;
+        std::fs::create_dir_all(library_path).map_err(|e| format!("create library root: {e}"))?;
     }
     let lib = library_path
         .canonicalize()
@@ -95,8 +97,7 @@ pub fn resolve_watch_root(
     };
 
     if !candidate.exists() {
-        std::fs::create_dir_all(&candidate)
-            .map_err(|e| format!("create watch folder: {e}"))?;
+        std::fs::create_dir_all(&candidate).map_err(|e| format!("create watch folder: {e}"))?;
     }
 
     let canon = candidate
@@ -163,7 +164,11 @@ pub const MAX_WATCH_DEPTH: usize = 5;
 /// Result of attempting to import one settled path.
 #[derive(Debug, Clone)]
 pub enum ImportAttempt {
-    Imported { scene_id: String, title: String, path: String },
+    Imported {
+        scene_id: String,
+        title: String,
+        path: String,
+    },
     Skipped(&'static str),
     Failed(String),
 }
@@ -224,23 +229,19 @@ pub struct WatchFolderHandle {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl Drop for WatchFolderHandle {
     fn drop(&mut self) {
-        self.stop
-            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.stop.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
 /// Start watching `watch_root` and import settled new files via `on_path`.
 /// `on_path` is invoked on a background thread after debounce coalescing.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn start_watcher<F>(
-    watch_root: PathBuf,
-    mut on_path: F,
-) -> Result<WatchFolderHandle, String>
+pub fn start_watcher<F>(watch_root: PathBuf, mut on_path: F) -> Result<WatchFolderHandle, String>
 where
     F: FnMut(PathBuf) + Send + 'static,
 {
-    use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
     use notify::event::{CreateKind, ModifyKind, RenameMode};
+    use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
@@ -340,7 +341,7 @@ mod tests {
             vec!["mkv".to_string(), "mp4".to_string()]
         );
         assert_eq!(
-            normalize_extensions(&[ "../x".into(), "mp4;rm".into(), "webm".into()]),
+            normalize_extensions(&["../x".into(), "mp4;rm".into(), "webm".into()]),
             vec!["webm".to_string()]
         );
     }

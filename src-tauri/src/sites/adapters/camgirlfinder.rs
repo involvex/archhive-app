@@ -16,8 +16,11 @@ const API_BASE: &str = "https://api.camgirlfinder.net";
 const SITE_BASE: &str = "https://camgirlfinder.net";
 
 /// Meaningful UA required by the free API terms.
-pub(crate) const ARCHHIVE_UA: &str =
-    concat!("ArcHive/", env!("CARGO_PKG_VERSION"), " (+https://github.com/involvex/archhive-app)");
+pub(crate) const ARCHHIVE_UA: &str = concat!(
+    "ArcHive/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/involvex/archhive-app)"
+);
 
 const RANDOM_FEED_SIZE: usize = 24;
 
@@ -55,7 +58,8 @@ impl SiteAdapter for CamgirlfinderAdapter {
                     ));
                 }
                 let (platform, gender) = parse_filters_from_slug("");
-                let items = search_models(ctx, model, platform.as_deref(), gender.as_deref()).await?;
+                let items =
+                    search_models(ctx, model, platform.as_deref(), gender.as_deref()).await?;
                 Ok(BrowsePage {
                     items,
                     page: query.page.max(1),
@@ -82,9 +86,13 @@ impl SiteAdapter for CamgirlfinderAdapter {
                     });
                 }
                 let (platform, gender) = parse_filters_from_slug(slug);
-                let items =
-                    random_feed(ctx, RANDOM_FEED_SIZE, platform.as_deref(), gender.as_deref())
-                        .await?;
+                let items = random_feed(
+                    ctx,
+                    RANDOM_FEED_SIZE,
+                    platform.as_deref(),
+                    gender.as_deref(),
+                )
+                .await?;
                 Ok(BrowsePage {
                     items,
                     page: query.page.max(1),
@@ -96,9 +104,13 @@ impl SiteAdapter for CamgirlfinderAdapter {
             _ => {
                 // Livestream / default → random explore feed (not live)
                 let (platform, gender) = parse_filters_from_slug(&query.slug);
-                let items =
-                    random_feed(ctx, RANDOM_FEED_SIZE, platform.as_deref(), gender.as_deref())
-                        .await?;
+                let items = random_feed(
+                    ctx,
+                    RANDOM_FEED_SIZE,
+                    platform.as_deref(),
+                    gender.as_deref(),
+                )
+                .await?;
                 Ok(BrowsePage {
                     items,
                     page: query.page.max(1),
@@ -189,12 +201,7 @@ pub(crate) fn resolve_underlying_room(url: &str) -> AppResult<(String, String)> 
             let rest = &url[idx + needle.len()..];
             let mut parts = rest.trim_matches('/').split('/');
             let platform = parts.next().unwrap_or("").to_lowercase();
-            let model = parts
-                .next()
-                .unwrap_or("")
-                .split('?')
-                .next()
-                .unwrap_or("");
+            let model = parts.next().unwrap_or("").split('?').next().unwrap_or("");
             if platform.is_empty() || model.is_empty() {
                 return Err(AppError::Site("Invalid CamGirlFinder out URL".into()));
             }
@@ -398,10 +405,7 @@ async fn search_models(
     platform: Option<&str>,
     gender: Option<&str>,
 ) -> AppResult<Vec<MediaItem>> {
-    let mut q = format!(
-        "/models/search?model={}",
-        urlencoding_minimal(model)
-    );
+    let mut q = format!("/models/search?model={}", urlencoding_minimal(model));
     if let Some(p) = platform {
         q.push_str(&format!("&platform={p}"));
     }
@@ -756,13 +760,13 @@ mod tests {
 
     #[test]
     fn maps_cb_sc_rooms() {
-        let (site, url) = resolve_underlying_room("https://api.camgirlfinder.net/out/cb/sexyana04")
-            .unwrap();
+        let (site, url) =
+            resolve_underlying_room("https://api.camgirlfinder.net/out/cb/sexyana04").unwrap();
         assert_eq!(site, "chaturbate");
         assert!(url.contains("chaturbate.com/sexyana04"));
 
-        let (site, url) = resolve_underlying_room("https://api.camgirlfinder.net/out/sc/Maddie")
-            .unwrap();
+        let (site, url) =
+            resolve_underlying_room("https://api.camgirlfinder.net/out/sc/Maddie").unwrap();
         assert_eq!(site, "stripchat");
         assert!(url.contains("stripchat.com/Maddie"));
     }

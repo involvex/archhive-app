@@ -2712,10 +2712,7 @@ mod public_lan_url_tests {
         unsafe {
             std::env::set_var("ARCHHIVE_PUBLIC_URL", "http://192.168.1.10:8788/");
         }
-        assert_eq!(
-            public_lan_url(false, 8787),
-            "http://192.168.1.10:8788"
-        );
+        assert_eq!(public_lan_url(false, 8787), "http://192.168.1.10:8788");
         unsafe {
             std::env::remove_var("ARCHHIVE_PUBLIC_URL");
         }

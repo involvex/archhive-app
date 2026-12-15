@@ -76,10 +76,7 @@ mod tests {
             normalize_rate_limit(Some("500K")).unwrap(),
             Some("500K".into())
         );
-        assert_eq!(
-            normalize_rate_limit(Some("2M")).unwrap(),
-            Some("2M".into())
-        );
+        assert_eq!(normalize_rate_limit(Some("2M")).unwrap(), Some("2M".into()));
         assert_eq!(
             normalize_rate_limit(Some("1.5G")).unwrap(),
             Some("1.5G".into())

@@ -88,12 +88,16 @@ impl MediaVault {
     pub fn mint_unlock_token(&self) -> String {
         let mut bytes = [0u8; 24];
         rand::thread_rng().fill_bytes(&mut bytes);
-        let token = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes);
+        let token =
+            base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, bytes);
         let mut pending = self.pending_tokens.lock();
         // Drop expired entries while we're here.
         let now = Instant::now();
         pending.retain(|_, exp| *exp > now);
-        pending.insert(token.clone(), now + Duration::from_secs(UNLOCK_TOKEN_TTL_SECS));
+        pending.insert(
+            token.clone(),
+            now + Duration::from_secs(UNLOCK_TOKEN_TTL_SECS),
+        );
         token
     }
 
@@ -318,9 +322,9 @@ impl MediaVault {
         // Storyboard contact sheet (R15) — leave no frames in the library.
         let storyboard_src = crate::library::thumbnail::storyboard_path_for_video(source_path);
         if storyboard_src.is_file() && !self.is_vault_path(&storyboard_src.to_string_lossy()) {
-            let dest_board = self
-                .root
-                .join(format!("{}_{}.storyboard.jpg", &scene.id, sanitize(stem)));
+            let dest_board =
+                self.root
+                    .join(format!("{}_{}.storyboard.jpg", &scene.id, sanitize(stem)));
             #[cfg(target_os = "android")]
             let board_res = if let Some(ref app) = self.app_handle {
                 move_file_with_app(&storyboard_src, &dest_board, Some(app.clone()))
@@ -434,14 +438,11 @@ impl MediaVault {
         // Restore storyboard next to the video (`{id}_*.storyboard.jpg` in vault).
         let board_src = std::fs::read_dir(&self.root).ok().and_then(|entries| {
             let prefix = format!("{}_", scene.id);
-            entries
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .find(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".storyboard.jpg"))
-                })
+            entries.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with(&prefix) && n.ends_with(".storyboard.jpg"))
+            })
         });
         if let Some(board_src) = board_src.filter(|p| p.is_file()) {
             let dest_board = crate::library::thumbnail::storyboard_path_for_video(&dest);
@@ -465,7 +466,6 @@ impl MediaVault {
         db.get_scene(&scene.id)
     }
 }
-
 
 /// Resolve a path for comparison without requiring it to exist.
 fn normalize(path: &Path) -> PathBuf {
