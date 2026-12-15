@@ -7,11 +7,15 @@ import { BrowseItemDetailsDialog } from "@/components/BrowseItemDetailsDialog";
 import { ErrorState } from "@/components/ErrorState";
 import { SkeletonGrid } from "@/components/SkeletonGrid";
 import { EmptyState } from "@/components/EmptyState";
+import { SwipeFeed } from "@/components/SwipeFeed";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Search, Shuffle, ScanFace, X, Compass } from "lucide-react";
+import { Search, Shuffle, ScanFace, X, Compass, LayoutGrid, ListVideo, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
+import { useSwipeFeed } from "@/lib/hooks/useSwipeFeed";
+import { SWIPE_SOURCES, useSwipeFeedPrefs } from "@/lib/hooks/useSwipeFeedPrefs";
+import { swipeItemKey } from "@/lib/hooks/useSwipeFeed";
 
 export const Route = createFileRoute("/explore/")({
   component: ExploreIndexPage,
@@ -45,6 +49,16 @@ function liveSiteForPlatform(platform: string): "chaturbate" | "stripchat" | nul
 }
 
 function ExploreIndexPage() {
+  const { prefs, setViewMode, toggleSource, setExcludeCategories, toggleLike } =
+    useSwipeFeedPrefs();
+  const isSwipe = prefs.viewMode === "swipe";
+
+  const swipeFeed = useSwipeFeed({
+    sources: prefs.sources,
+    excludeCategories: prefs.excludeCategories,
+    enabled: isSwipe,
+  });
+
   const [mode, setMode] = useState<Mode>("search");
   const [items, setItems] = useState<MediaItem[]>([]);
   const [query, setQuery] = useState("");
@@ -53,6 +67,8 @@ function ExploreIndexPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [infoItem, setInfoItem] = useState<MediaItem | null>(null);
+  const [excludeDraft, setExcludeDraft] = useState("");
+  const [showFeedControls, setShowFeedControls] = useState(false);
   const isPhone = useMediaQuery("(max-width: 767px)");
 
   const filterSlug = [platform && `platform:${platform}`, gender && `gender:${gender}`]
@@ -122,22 +138,192 @@ function ExploreIndexPage() {
   }, []);
 
   useEffect(() => {
-    if (mode === "random") {
+    if (mode === "random" && !isSwipe) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- load on mode enter
       void loadRandom();
     }
-  }, [mode, loadRandom]);
+  }, [mode, loadRandom, isSwipe]);
+
+  const addExclude = useCallback(() => {
+    const tag = excludeDraft.trim();
+    if (!tag) return;
+    setExcludeCategories([...prefs.excludeCategories, tag]);
+    setExcludeDraft("");
+  }, [excludeDraft, prefs.excludeCategories, setExcludeCategories]);
+
+  const removeExclude = useCallback(
+    (tag: string) => {
+      setExcludeCategories(prefs.excludeCategories.filter((t) => t !== tag));
+    },
+    [prefs.excludeCategories, setExcludeCategories],
+  );
+
+  if (isSwipe) {
+    return (
+      <>
+        <SwipeFeed
+          feed={swipeFeed}
+          likedIds={prefs.likedIds}
+          onClose={() => setViewMode("grid")}
+          onToggleLike={(item) => toggleLike(swipeItemKey(item))}
+          onInfo={(item) => setInfoItem(item)}
+        />
+        <BrowseItemDetailsDialog
+          item={infoItem}
+          open={infoItem !== null}
+          onClose={() => setInfoItem(null)}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Compass className="h-5 w-5 text-[var(--color-primary)]" />
         <h2 className="text-2xl font-bold">Explore</h2>
+        <div
+          role="group"
+          aria-label="Explore view mode"
+          className="ml-auto inline-flex rounded-lg bg-[var(--color-secondary)] p-0.5"
+        >
+          <button
+            type="button"
+            aria-pressed={!isSwipe}
+            onClick={() => setViewMode("grid")}
+            className={cn(
+              "inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
+              !isSwipe
+                ? "bg-[var(--color-primary)]/15 ring-2 ring-[var(--color-primary)]"
+                : "text-[var(--color-muted-foreground)]",
+            )}
+          >
+            <LayoutGrid className="h-4 w-4" />
+            <span className="hidden sm:inline">Grid</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={isSwipe}
+            onClick={() => setViewMode("swipe")}
+            className={cn(
+              "inline-flex min-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm font-medium",
+              isSwipe
+                ? "bg-[var(--color-primary)]/15 ring-2 ring-[var(--color-primary)]"
+                : "text-[var(--color-muted-foreground)]",
+            )}
+          >
+            <ListVideo className="h-4 w-4" />
+            <span className="hidden sm:inline">Swipe</span>
+          </button>
+        </div>
       </div>
       <p className="text-sm text-[var(--color-muted-foreground)]">
         Find cam accounts via CamGirlFinder (name, face, or random). Not a live grid — open
         Chaturbate / Stripchat rooms when available.
       </p>
+
+      <div>
+        <button
+          type="button"
+          aria-expanded={showFeedControls}
+          onClick={() => setShowFeedControls((v) => !v)}
+          className="text-xs font-medium text-[var(--color-primary)] underline-offset-2 hover:underline"
+        >
+          {showFeedControls ? "Hide" : "Feed"} sources &amp; exclusions
+          {prefs.excludeCategories.length > 0
+            ? ` (${prefs.excludeCategories.length} excluded)`
+            : ""}
+        </button>
+        {showFeedControls && (
+          <div className="mt-2 space-y-3 rounded-lg border border-[var(--color-border)] p-3">
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-[var(--color-muted-foreground)]">
+                Swipe feed sources
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {SWIPE_SOURCES.map((s) => {
+                  const active = prefs.sources.includes(s.id);
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => toggleSource(s.id)}
+                      className={cn(
+                        "min-h-9 rounded-md px-2.5 text-xs font-medium",
+                        active
+                          ? "bg-[var(--color-primary)] text-[var(--color-primary-foreground)]"
+                          : "bg-[var(--color-muted)]",
+                      )}
+                    >
+                      {s.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-[var(--color-muted-foreground)]">
+                Hide these tags in the swipe feed
+              </p>
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addExclude();
+                }}
+              >
+                <Input
+                  value={excludeDraft}
+                  onChange={(e) => setExcludeDraft(e.target.value)}
+                  placeholder="e.g. compilation"
+                  aria-label="Tag to exclude from swipe feed"
+                  className="h-9"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={!excludeDraft.trim()}
+                  className="h-9 shrink-0"
+                >
+                  <Plus className="mr-1 h-4 w-4" />
+                  Add
+                </Button>
+              </form>
+              {prefs.excludeCategories.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {prefs.excludeCategories.map((tag) => (
+                    <span
+                      key={tag}
+                      className="inline-flex items-center gap-1 rounded-full bg-[var(--color-secondary)] px-2 py-0.5 text-xs"
+                    >
+                      {tag}
+                      <button
+                        type="button"
+                        aria-label={`Remove exclusion ${tag}`}
+                        onClick={() => removeExclude(tag)}
+                        className="rounded-full p-0.5 hover:bg-[var(--color-muted)]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="mt-3 min-h-10"
+                onClick={() => setViewMode("swipe")}
+              >
+                <ListVideo className="mr-1.5 h-4 w-4" />
+                Open swipe feed
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {(
