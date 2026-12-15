@@ -463,6 +463,7 @@ export const api = {
       "/api/network/state",
       {
         method: "POST",
+        body: JSON.stringify({ connection_type: connectionType, metered }),
       },
     );
   },
@@ -1597,11 +1598,13 @@ export const api = {
 
   /** Export settings + cookies from the on-device vault (cross-device portable). */
   async exportSettingsBackup(): Promise<SettingsBackup> {
-    if (getAppRuntime() === "browser") {
-      throw new Error("Backup export requires the app runtime.");
-    }
-    // Always export from this device (not the remote host).
-    return localInvoke<SettingsBackup>("export_settings_backup");
+    // In browser mode with a remote host, use the LAN API endpoint.
+    // In Tauri mode, use local IPC (which accesses the local device's vault).
+    return localOrRemote<SettingsBackup>(
+      "export_settings_backup",
+      undefined,
+      "/api/settings/backup",
+    );
   },
 
   /** Full SQLite library backup to `.archhive-backup.zip` (local device only). */
@@ -1677,13 +1680,17 @@ export const api = {
     backup: SettingsBackup,
     options?: SettingsBackupImportOptions,
   ): Promise<SettingsBackupImportResult> {
-    if (getAppRuntime() === "browser") {
-      throw new Error("Backup import requires the app runtime.");
-    }
-    return localInvoke<SettingsBackupImportResult>("import_settings_backup", {
-      backup,
-      options: options ?? { include_remote_credentials: false },
-    });
+    // In browser mode with a remote host, use the LAN API endpoint.
+    // In Tauri mode, use local IPC (which accesses the local device's vault).
+    return localOrRemote<SettingsBackupImportResult>(
+      "import_settings_backup",
+      { backup, options: options ?? { include_remote_credentials: false } },
+      "/api/settings/backup",
+      {
+        method: "POST",
+        body: JSON.stringify({ backup, options: options ?? { include_remote_credentials: false } }),
+      },
+    );
   },
 
   async getRecentLogs(limit?: number): Promise<LogEntry[]> {

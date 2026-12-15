@@ -75,7 +75,7 @@ pub fn read_scope_allowed(method: &Method, path: &str) -> bool {
         return true;
     }
     // Media / stream (loopback parity)
-    if path == "/api/files/stream" || path == "/api/media/proxy" {
+    if path == "/api/files/stream" || path == "/api/media/proxy" || path == "/api/media/stream-url" {
         return true;
     }
     if path.starts_with("/api/scenes/")
@@ -114,6 +114,7 @@ pub fn read_scope_allowed(method: &Method, path: &str) -> bool {
         "/api/stashbox/endpoints",
         "/api/stashbox/unenriched",
         "/api/sites/pornhub/categories",
+        "/api/settings/backup",
     ];
     if EXACT.contains(&path) {
         return true;
