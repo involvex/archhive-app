@@ -73,17 +73,13 @@ interface SwipeCardProps {
   isCurrent: boolean;
   /** null = user hasn't toggled yet; let HlsVideoPlayer's autoplay policy decide. */
   muted: boolean | null;
-  liked: boolean;
-  onToggleLike: (item: MediaItem) => void;
   onRetryResolve: (item: MediaItem) => void;
-  onInfo?: (item: MediaItem) => void;
-  onNext: () => void;
-  onPrev: () => void;
-  canGoNext: boolean;
-  canGoPrev: boolean;
-  onToggleMute: () => void;
   /** Mirror the player's real element mute state (autoplay fallback, pill). */
   onPlayerMutedChange?: (muted: boolean) => void;
+  /** Report play/pause so the root-level rail can mirror it. */
+  onPlayingChange?: (playing: boolean) => void;
+  /** Register the card's play-toggle so the root rail can drive it. */
+  onRegisterTogglePlay?: (toggle: (() => void) | null) => void;
 }
 
 function SwipeCard({
@@ -91,21 +87,14 @@ function SwipeCard({
   resolved,
   isCurrent,
   muted,
-  liked,
-  onToggleLike,
   onRetryResolve,
-  onInfo,
-  onNext,
-  onPrev,
-  canGoNext,
-  canGoPrev,
-  onToggleMute,
   onPlayerMutedChange,
+  onPlayingChange,
+  onRegisterTogglePlay,
 }: SwipeCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [videoError, setVideoError] = useState("");
-  const showMuteToggle = resolved?.kind === "hls";
 
   // Only force the element mute once the user has explicitly toggled, so the
   // player's own unmuted-autoplay attempt (and its "Tap to unmute" pill when
@@ -129,24 +118,17 @@ function SwipeCard({
     }
   }, []);
 
-  const handleDownload = useCallback(async () => {
-    try {
-      if (item.is_live) {
-        await api.recordLivestream(item.url, RECORD_DEFAULT_SECS);
-        toast.success("Recording queued (15 min) — see Downloads");
-      } else {
-        await api.queueDownload(item.url, item.site_id, item.title);
-        toast.success("Download queued");
-      }
-    } catch (e) {
-      if (isOfflineQueuedError(e)) {
-        toast.success(e.message);
-        return;
-      }
-      const msg = e instanceof Error ? e.message : "Failed to queue";
-      toast.error(msg.replace(/^site error:\s*/i, ""));
-    }
-  }, [item]);
+  // Surface play state + toggle to the root-level rail (the card itself no
+  // longer renders action buttons — inside the transformed track they lost
+  // hit-testing to the swipe zone/media on Android WebView).
+  useEffect(() => {
+    onPlayingChange?.(playing);
+  }, [playing, onPlayingChange]);
+  useEffect(() => {
+    if (!isCurrent) return;
+    onRegisterTogglePlay?.(togglePlay);
+    return () => onRegisterTogglePlay?.(null);
+  }, [isCurrent, togglePlay, onRegisterTogglePlay]);
 
   const slug = performerSlug(item);
   const liveSite =
@@ -309,69 +291,8 @@ function SwipeCard({
         </span>
       )}
 
-      {/* Right rail actions — above swipe zone, taps never start a drag.
-          Compact density on short (landscape) viewports so 5 buttons fit. */}
-      {isCurrent && (
-        <div
-          className="absolute right-2 z-20 flex max-h-[calc(100dvh-10rem)] flex-col items-center gap-2.5 overflow-y-auto pb-1 [@media(max-height:500px)]:gap-1.5"
-          style={{ bottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 3.5rem)" }}
-        >
-          <RailButton
-            label="Previous"
-            onClick={onPrev}
-            disabled={!canGoPrev}
-            className="max-h-500:hidden"
-          >
-            <ChevronUp className="h-5 w-5" />
-          </RailButton>
-          <RailButton
-            label="Next"
-            onClick={onNext}
-            disabled={!canGoNext}
-            className="max-h-500:hidden"
-          >
-            <ChevronDown className="h-5 w-5" />
-          </RailButton>
-          {resolved?.kind === "hls" && (
-            <RailButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>
-              {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
-            </RailButton>
-          )}
-          <RailButton
-            label={liked ? "Unlike" : "Like"}
-            onClick={() => onToggleLike(item)}
-            aria-pressed={liked}
-          >
-            <Heart className={cn("h-5 w-5", liked && "fill-red-500 text-red-500")} />
-          </RailButton>
-          <RailButton
-            label={item.is_live ? "Record live stream" : "Download"}
-            onClick={() => void handleDownload()}
-          >
-            <Download className="h-5 w-5" />
-          </RailButton>
-          <RailButton
-            label="Open source page"
-            onClick={() => void openExternal(item.url).catch(console.error)}
-          >
-            <ExternalLink className="h-5 w-5" />
-          </RailButton>
-          {onInfo && (
-            <RailButton label="Details" onClick={() => onInfo(item)}>
-              <ScanFace className="h-5 w-5" />
-            </RailButton>
-          )}
-          {showMuteToggle && (
-            <RailButton
-              label={muted === false ? "Mute" : "Unmute"}
-              aria-pressed={muted === false}
-              onClick={onToggleMute}
-            >
-              {muted === false ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
-            </RailButton>
-          )}
-        </div>
-      )}
+      {/* Action rail lives at the SwipeFeed root (z-30) — inside this
+          transformed track it lost hit-testing on Android WebView. */}
 
       {/* Bottom-left metadata */}
       <div className="pointer-events-none absolute bottom-0 left-0 right-20 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white">
@@ -526,6 +447,50 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
     },
     [evictResolved, resolveItem],
   );
+
+  // --- Root-level rail state -------------------------------------------------
+  // The rail renders here (z-30, sibling of the top bar) instead of inside
+  // the current card: inside the transformed track, Android WebView gave
+  // the swipe zone / media surface the hit-test and every rail tap died.
+  const [railPlaying, setRailPlaying] = useState(false);
+  const togglePlayRef = useRef<(() => void) | null>(null);
+  const onRegisterTogglePlay = useCallback((toggle: (() => void) | null) => {
+    togglePlayRef.current = toggle;
+  }, []);
+  const onCardPlayingChange = useCallback((p: boolean) => setRailPlaying(p), []);
+  // Reset the mirror whenever the current card changes; the new card
+  // reports its real state on mount/play.
+  useEffect(() => {
+    setRailPlaying(false);
+    togglePlayRef.current = null;
+  }, [currentIndex]);
+
+  const currentItem =
+    currentIndex >= 0 && currentIndex < items.length ? items[currentIndex] : undefined;
+  const currentResolvedKind = currentItem
+    ? resolved.get(swipeItemKey(currentItem))?.kind
+    : undefined;
+  const currentLiked = currentItem ? likedIds.includes(swipeItemKey(currentItem)) : false;
+
+  const handleRailDownload = useCallback(async () => {
+    if (!currentItem) return;
+    try {
+      if (currentItem.is_live) {
+        await api.recordLivestream(currentItem.url, RECORD_DEFAULT_SECS);
+        toast.success("Recording queued (15 min) — see Downloads");
+      } else {
+        await api.queueDownload(currentItem.url, currentItem.site_id, currentItem.title);
+        toast.success("Download queued");
+      }
+    } catch (e) {
+      if (isOfflineQueuedError(e)) {
+        toast.success(e.message);
+        return;
+      }
+      const msg = e instanceof Error ? e.message : "Failed to queue";
+      toast.error(msg.replace(/^site error:\s*/i, ""));
+    }
+  }, [currentItem]);
 
   const commit = useCallback(
     (deltaY: number) => {
@@ -749,16 +714,10 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
                   resolved={resolved.get(swipeItemKey(item))}
                   isCurrent={index === currentIndex}
                   muted={muted}
-                  liked={likedIds.includes(swipeItemKey(item))}
-                  onToggleLike={onToggleLike}
                   onRetryResolve={retryResolve}
-                  onInfo={onInfo}
-                  onNext={goNext}
-                  onPrev={goPrev}
-                  canGoNext={hasMore || currentIndex < items.length - 1}
-                  canGoPrev={currentIndex > 0}
-                  onToggleMute={onToggleMute}
                   onPlayerMutedChange={onPlayerMutedChange}
+                  onPlayingChange={index === currentIndex ? onCardPlayingChange : undefined}
+                  onRegisterTogglePlay={index === currentIndex ? onRegisterTogglePlay : undefined}
                 />
               </div>
             ))}
@@ -783,8 +742,79 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
             )}
           </div>
 
-          {/* Prev/Next live in the card's right rail now; the bottom-center
-              cluster collided with metadata/hint pill on phones. */}
+          {/* Root-level action rail (z-30, same layer as the top bar).
+              Rendered AFTER the track and swipe zone so it wins hit-testing
+              everywhere — including where it overlaps the 65px zone.
+              Pointer handlers on the root exclude drags from buttons via
+              closest("button,..."). Compact density on short viewports. */}
+          {currentItem && (
+            <div
+              className="absolute right-2 z-30 flex max-h-[calc(100dvh-10rem)] flex-col items-center gap-2.5 overflow-y-auto pb-1 [@media(max-height:500px)]:gap-1.5"
+              style={{ bottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 3.5rem)" }}
+            >
+              <RailButton
+                label="Previous"
+                onClick={goPrev}
+                disabled={currentIndex <= 0}
+                className="max-h-500:hidden"
+              >
+                <ChevronUp className="h-5 w-5" />
+              </RailButton>
+              <RailButton
+                label="Next"
+                onClick={goNext}
+                disabled={!(hasMore || currentIndex < items.length - 1)}
+                className="max-h-500:hidden"
+              >
+                <ChevronDown className="h-5 w-5" />
+              </RailButton>
+              {currentResolvedKind === "hls" && (
+                <RailButton
+                  label={railPlaying ? "Pause" : "Play"}
+                  onClick={() => togglePlayRef.current?.()}
+                >
+                  {railPlaying ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
+                </RailButton>
+              )}
+              <RailButton
+                label={currentLiked ? "Unlike" : "Like"}
+                onClick={() => onToggleLike(currentItem)}
+                aria-pressed={currentLiked}
+              >
+                <Heart className={cn("h-5 w-5", currentLiked && "fill-red-500 text-red-500")} />
+              </RailButton>
+              <RailButton
+                label={currentItem.is_live ? "Record live stream" : "Download"}
+                onClick={() => void handleRailDownload()}
+              >
+                <Download className="h-5 w-5" />
+              </RailButton>
+              <RailButton
+                label="Open source page"
+                onClick={() => void openExternal(currentItem.url).catch(console.error)}
+              >
+                <ExternalLink className="h-5 w-5" />
+              </RailButton>
+              {onInfo && (
+                <RailButton label="Details" onClick={() => onInfo(currentItem)}>
+                  <ScanFace className="h-5 w-5" />
+                </RailButton>
+              )}
+              {currentResolvedKind === "hls" && (
+                <RailButton
+                  label={muted === false ? "Mute" : "Unmute"}
+                  aria-pressed={muted === false}
+                  onClick={onToggleMute}
+                >
+                  {muted === false ? (
+                    <Volume2 className="h-5 w-5" />
+                  ) : (
+                    <VolumeX className="h-5 w-5" />
+                  )}
+                </RailButton>
+              )}
+            </div>
+          )}
 
           {!hasSwiped && (
             <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 max-w-[85vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-black/75 px-4 py-2 text-sm text-white/85">

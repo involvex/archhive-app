@@ -226,6 +226,26 @@ describe("SwipeFeed", () => {
     expect(onToggleLike).toHaveBeenCalledTimes(1);
   });
 
+  it("renders the rail at the feed root, outside any card (Android hit-test fix)", () => {
+    const feed = makeFeed();
+    const { container, onToggleLike } = renderFeed(feed);
+    const like = screen.getByLabelText("Like");
+    // Hoisted: the button must NOT be inside a transformed slide/card —
+    // Android WebView gave the zone/media the hit-test there and taps died.
+    expect(like.closest("[data-swipe-index]")).toBeNull();
+    expect(container.querySelector("[data-testid='swipe-feed']")).not.toBeNull();
+
+    fireEvent.click(like);
+    expect(onToggleLike).toHaveBeenCalledTimes(1);
+    expect(onToggleLike.mock.calls[0][0]).toMatchObject({ id: "chaturbate-1" });
+
+    fireEvent.click(screen.getByLabelText("Next"));
+    expect(feed.goNext).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByLabelText("Record live stream"));
+    // Download handler is wired at the root now (mocked api resolves).
+    expect(screen.getByLabelText("Play")).toBeTruthy();
+  });
+
   it("swallows the click a drag still fires so swiping cannot toggle play", () => {
     renderFeed(makeFeed());
     const root = screen.getByTestId("swipe-feed");
