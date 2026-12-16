@@ -490,7 +490,7 @@ fn advertise_mdns(port: u16) -> AppResult<ServiceDaemon> {
 
 async fn auth_middleware(
     State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
+    mut req: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
     if req.uri().path() == "/api/health" || !req.uri().path().starts_with("/api/") {
@@ -549,6 +549,10 @@ async fn auth_middleware(
     {
         return (StatusCode::FORBIDDEN, "insufficient scope (read token)").into_response();
     }
+
+    // Store the authenticated token in request extensions so handlers can use it
+    // (e.g. to embed the caller's token in proxy URLs instead of the primary token).
+    req.extensions_mut().insert(provided);
     next.run(req).await
 }
 
@@ -1271,6 +1275,7 @@ async fn resolve_stream_url(
 
 async fn resolve_livestream(
     State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
     Json(body): Json<ResolveBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let embed_url = crate::sites::urls::derive_embed_url(&body.url);
@@ -1289,9 +1294,12 @@ async fn resolve_livestream(
         .sites
         .detect(&body.url)
         .unwrap_or_else(|| "custom".to_string());
+    // Extract the caller's token from request extensions (set by auth_middleware)
+    // to embed in proxy URLs instead of the primary token.
+    let caller_token = req.extensions().get::<String>().map(String::as_str);
     let wrap = |u: &str| -> String {
         if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
-            state.app.proxied_livestream_url(u, &body.url)
+            state.app.proxied_livestream_url(u, &body.url, caller_token)
         } else {
             u.to_string()
         }
@@ -1366,17 +1374,31 @@ async fn proxy_remote_media(
         .unwrap_or("https://www.pornhub.com/")
         .to_string();
 
+    // Determine the site from the referer to validate the target host and
+    // select the correct vault cookie. Unknown sites get no cookie.
+    let site = site_id_from_referer(&referer);
+
+    // Validate that the target URL host is an allowed CDN for the referer site.
+    // This prevents cookie exfiltration to attacker-controlled hosts.
+    let host_allowed = site.is_some_and(|s| is_allowed_cdn_host(s, url));
+
     // mmcdn (Chaturbate edge) fingerprint-checks TLS: plain reqwest gets a
     // 403 even with the right UA/Referer/cookie, so mmcdn hosts go through
     // the Chrome-emulating client. Everything else keeps the cheap client.
-    let is_mmcdn = url.contains(".mmcdn.com");
+    let is_mmcdn = site == Some("chaturbate") && host_allowed;
+
+    // Only attach the vault cookie if the target host is validated for this site.
     let cookie = params
         .get("cookie")
         .filter(|c| !c.is_empty())
         .cloned()
         .or_else(|| {
-            let site = site_id_from_referer(&referer)?;
-            state.app.vault.cookie_header(site).ok().flatten()
+            if host_allowed {
+                let site = site?;
+                state.app.vault.cookie_header(site).ok().flatten()
+            } else {
+                None
+            }
         });
 
     type ProxiedStream = std::pin::Pin<
@@ -1513,8 +1535,12 @@ async fn proxy_remote_media(
             .get_settings()
             .map(|s| s.lan_port)
             .unwrap_or(8787);
+        // Use the token from the proxy request (caller's token) instead of the
+        // primary server token. This prevents primary token disclosure in
+        // rewritten segment URLs.
+        let proxy_token = params.get("token").cloned().unwrap_or_default();
         // Cookie is re-attached from the vault on each segment request via referer.
-        let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &state.token);
+        let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &proxy_token);
         let mut response = rewritten.into_response();
         *response.status_mut() = status;
         response.headers_mut().insert(
@@ -1575,10 +1601,102 @@ fn site_id_from_referer(referer: &str) -> Option<&'static str> {
         ("eporner.com", "eporner"),
         ("thethothub.com", "thothub"),
         ("thisvid.com", "thisvid"),
+        ("chaturbate.com", "chaturbate"),
+        ("stripchat.com", "stripchat"),
     ]
     .into_iter()
     .find(|(domain, _)| host == *domain || host.ends_with(&format!(".{domain}")))
     .map(|(_, site)| site)
+}
+
+/// Validate that the target URL host is an allowed CDN for the given site.
+/// Returns true if the cookie may be attached, false otherwise.
+fn is_allowed_cdn_host(site: &str, target_url: &str) -> bool {
+    let target_host = match url::Url::parse(target_url) {
+        Ok(u) => match u.host_str() {
+            Some(h) => h.to_ascii_lowercase(),
+            None => return false,
+        },
+        Err(_) => return false,
+    };
+
+    match site {
+        // Chaturbate uses mmcdn.com edge servers
+        "chaturbate" => target_host == "mmcdn.com" || target_host.ends_with(".mmcdn.com"),
+        // Stripchat uses its own CDN domains
+        "stripchat" => {
+            target_host == "media.stripchat.com"
+                || target_host.ends_with(".media.stripchat.com")
+                || target_host == "stripchat.com"
+                || target_host.ends_with(".stripchat.com")
+        }
+        // PornHub CDN domains
+        "pornhub" => {
+            target_host == "cdn.pornhub.com"
+                || target_host.ends_with(".cdn.pornhub.com")
+                || target_host == "pornhub.com"
+                || target_host.ends_with(".pornhub.com")
+        }
+        // XVideos CDN domains
+        "xvideos" => {
+            target_host == "cdn.xvideos.com"
+                || target_host.ends_with(".cdn.xvideos.com")
+                || target_host == "xvideos.com"
+                || target_host.ends_with(".xvideos.com")
+        }
+        // xHamster CDN domains
+        "xhamster" => {
+            target_host == "cdn.xhamster.com"
+                || target_host.ends_with(".cdn.xhamster.com")
+                || target_host == "xhamster.com"
+                || target_host.ends_with(".xhamster.com")
+        }
+        // XNXX CDN domains
+        "xnxx" => {
+            target_host == "cdn.xnxx.com"
+                || target_host.ends_with(".cdn.xnxx.com")
+                || target_host == "xnxx.com"
+                || target_host.ends_with(".xnxx.com")
+        }
+        // YouPorn CDN domains
+        "youporn" => {
+            target_host == "cdn.youporn.com"
+                || target_host.ends_with(".cdn.youporn.com")
+                || target_host == "youporn.com"
+                || target_host.ends_with(".youporn.com")
+        }
+        // RedGifs CDN domains
+        "redgifs" => {
+            target_host == "media.redgifs.com"
+                || target_host.ends_with(".media.redgifs.com")
+                || target_host == "thumbs.redgifs.com"
+                || target_host.ends_with(".thumbs.redgifs.com")
+                || target_host == "redgifs.com"
+                || target_host.ends_with(".redgifs.com")
+        }
+        // Eporner CDN domains
+        "eporner" => {
+            target_host == "cdn.eporner.com"
+                || target_host.ends_with(".cdn.eporner.com")
+                || target_host == "eporner.com"
+                || target_host.ends_with(".eporner.com")
+        }
+        // ThotHub CDN domains
+        "thothub" => {
+            target_host == "cdn.thethothub.com"
+                || target_host.ends_with(".cdn.thethothub.com")
+                || target_host == "thethothub.com"
+                || target_host.ends_with(".thethothub.com")
+        }
+        // ThisVid CDN domains
+        "thisvid" => {
+            target_host == "cdn.thisvid.com"
+                || target_host.ends_with(".cdn.thisvid.com")
+                || target_host == "thisvid.com"
+                || target_host.ends_with(".thisvid.com")
+        }
+        _ => false,
+    }
 }
 
 fn rewrite_m3u8_for_proxy(
