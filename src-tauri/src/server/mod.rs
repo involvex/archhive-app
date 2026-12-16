@@ -1389,7 +1389,14 @@ async fn proxy_remote_media(
     // mmcdn (Chaturbate edge) fingerprint-checks TLS: plain reqwest gets a
     // 403 even with the right UA/Referer/cookie, so mmcdn hosts go through
     // the Chrome-emulating client. Everything else keeps the cheap client.
-    let is_mmcdn = site == Some("chaturbate") && host_allowed;
+    // Keyed on the target host itself (as before the referer-site gating):
+    // segment hosts vary (edge*.live.mmcdn.com) and a referer-parse miss
+    // must not silently downgrade the manifest/segments to plain reqwest.
+    let is_mmcdn = url
+        .parse::<url::Url>()
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| h == "mmcdn.com" || h.ends_with(".mmcdn.com"));
 
     // Only attach the vault cookie if the target host is validated for this site.
     let cookie = params
@@ -1539,10 +1546,19 @@ async fn proxy_remote_media(
             .get_settings()
             .map(|s| s.lan_port)
             .unwrap_or(8787);
-        // Use the token from the proxy request (caller's token) instead of the
-        // primary server token. This prevents primary token disclosure in
-        // rewritten segment URLs.
-        let proxy_token = params.get("token").cloned().unwrap_or_default();
+        // Propagate the token the caller already presented on this proxy
+        // request into rewritten segment URLs, so secondary (read-scope)
+        // LAN callers keep using their own token instead of the primary.
+        // When no token was presented (loopback media loads, or a tokenless
+        // server), fall back to the server token: segment requests are
+        // unauthenticated WebView fetches, and tokenless segment URLs fail
+        // auth and freeze the player on the poster frame.
+        let presented = params.get("token").cloned().unwrap_or_default();
+        let proxy_token = if presented.is_empty() {
+            state.token.clone()
+        } else {
+            presented
+        };
         // Cookie is re-attached from the vault on each segment request via referer.
         let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &proxy_token);
         let mut response = rewritten.into_response();
