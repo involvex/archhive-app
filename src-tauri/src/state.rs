@@ -2570,8 +2570,32 @@ impl AppState {
     /// so segments follow the same path. Returns the URL unchanged when
     /// no loopback server is up (headless `archhive-serve` LAN clients
     /// talk to the remote host's own proxy via `remoteFetch` paths).
-    pub fn proxied_livestream_url(&self, stream_url: &str, room_url: &str) -> String {
-        let Some(token) = self.loopback_token() else {
+    ///
+    /// If `caller_token` is provided (from the authenticated request), it is
+    /// used in the proxy URL instead of the primary server token. This prevents
+    /// primary token disclosure to secondary token holders.
+    pub fn proxied_livestream_url(
+        &self,
+        stream_url: &str,
+        room_url: &str,
+        caller_token: Option<&str>,
+    ) -> String {
+        // Check if we're running on a LAN server (not loopback). If so, don't
+        // embed the primary token; use the caller's token if provided.
+        let is_lan_server = self
+            .lan_server
+            .lock()
+            .as_ref()
+            .map(|s| !s.loopback)
+            .unwrap_or(false);
+
+        let token = if is_lan_server {
+            caller_token.map(str::to_string)
+        } else {
+            self.loopback_token()
+        };
+
+        let Some(token) = token else {
             return stream_url.to_string();
         };
         let port = self.db.get_settings().map(|s| s.lan_port).unwrap_or(8787);
