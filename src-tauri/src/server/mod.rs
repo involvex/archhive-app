@@ -1399,9 +1399,10 @@ async fn proxy_remote_media(
         .is_some_and(|h| h == "mmcdn.com" || h.ends_with(".mmcdn.com"));
 
     // Only attach the vault cookie if the target host is validated for this site.
-    // IMPORTANT: mmcdn (Chaturbate edge) rejects large cookie headers with HTTP 431.
-    // The cookie IS needed for mmcdn playlist/segment requests, but only specific
-    // session/auth cookies (not the full vault jar). Filter to essential cookies.
+    // IMPORTANT: mmcdn (Chaturbate edge) requires the SAME cookies used in the AJAX
+    // get_edge_hls_url_ajax call for token validation. Pass the full vault cookie.
+    // The HTTP 431 issue was fixed by NOT attaching cookie to the AJAX call itself
+    // (chaturbate.rs uses its own vault access), only to the mmcdn proxy requests.
     let cookie = params
         .get("cookie")
         .filter(|c| !c.is_empty())
@@ -1409,40 +1410,7 @@ async fn proxy_remote_media(
         .or_else(|| {
             if host_allowed {
                 let site = site?;
-                if let Ok(Some(full_cookie)) = state.app.vault.cookie_header(site) {
-                    if is_mmcdn {
-                        // DEBUG: log full cookie jar
-                        tracing::debug!("[media-proxy] mmcdn full cookie jar for {}: {}", site, full_cookie);
-                        // mmcdn only needs session/auth cookies; strip tracking/analytics cookies
-                        // to keep header size under 431 limit. Keep cookies with common auth names.
-                        let filtered: Vec<_> = full_cookie
-                            .split(';')
-                            .filter_map(|part| {
-                                let part = part.trim();
-                                let name = part.split('=').next().unwrap_or("");
-                                // Keep session/auth cookies, drop tracking/analytics
-                                if matches!(
-                                    name.to_ascii_lowercase().as_str(),
-                                    "cf_clearance" | "sessionid" | "csrftoken" | "auth_token"
-                                        | "access_token" | "refresh_token" | "chaturbate_session"
-                                        | "__cf_bm" | "_csrf" | "session"
-                                ) || name.starts_with("__Secure-")
-                                    || name.starts_with("__Host-")
-                                {
-                                    Some(part.to_string())
-                                } else {
-                                    None
-                                }
-                            })
-                            .collect();
-                        tracing::debug!("[media-proxy] mmcdn filtered cookies for {}: {:?}", site, filtered);
-                        Some(filtered.join("; ")).filter(|s| !s.is_empty())
-                    } else {
-                        Some(full_cookie)
-                    }
-                } else {
-                    None
-                }
+                state.app.vault.cookie_header(site).ok().flatten()
             } else {
                 None
             }
@@ -1537,6 +1505,8 @@ async fn proxy_remote_media(
         if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
             req = req.header(header::RANGE, range);
         }
+        // DEBUG: log request headers for mmcdn
+        tracing::debug!("[media-proxy] mmcdn request headers: Referer={}, Origin=https://chaturbate.com, Cookie={}", referer, cookie.as_deref().unwrap_or("none"));
         let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status =
             StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
