@@ -2,7 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use axum::{
     body::Body,
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::{header, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -1275,7 +1275,11 @@ async fn resolve_stream_url(
 
 async fn resolve_livestream(
     State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
+    // Auth middleware inserts the caller's token as a `String` extension;
+    // `Option<Extension<_>>` because unauthenticated loopback requests have
+    // none. (A full `Request` extractor here would consume the body before
+    // `Json` and break the axum Handler bound.)
+    caller: Option<Extension<String>>,
     Json(body): Json<ResolveBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let embed_url = crate::sites::urls::derive_embed_url(&body.url);
@@ -1294,9 +1298,9 @@ async fn resolve_livestream(
         .sites
         .detect(&body.url)
         .unwrap_or_else(|| "custom".to_string());
-    // Extract the caller's token from request extensions (set by auth_middleware)
-    // to embed in proxy URLs instead of the primary token.
-    let caller_token = req.extensions().get::<String>().map(String::as_str);
+    // Embed the caller's token (set by auth_middleware) in proxy URLs
+    // instead of the primary token.
+    let caller_token = caller.as_ref().map(|Extension(t)| t.as_str());
     let wrap = |u: &str| -> String {
         if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
             state.app.proxied_livestream_url(u, &body.url, caller_token)

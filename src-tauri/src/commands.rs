@@ -451,7 +451,8 @@ pub async fn resolve_livestream(
         .unwrap_or_else(|| "custom".to_string());
     let wrap = |u: &str| -> String {
         if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
-            state.proxied_livestream_url(u, &url)
+            // Local IPC: no caller token (loopback falls back to its own).
+            state.proxied_livestream_url(u, &url, None)
         } else {
             u.to_string()
         }
