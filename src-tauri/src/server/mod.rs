@@ -1399,12 +1399,15 @@ async fn proxy_remote_media(
         .is_some_and(|h| h == "mmcdn.com" || h.ends_with(".mmcdn.com"));
 
     // Only attach the vault cookie if the target host is validated for this site.
+    // IMPORTANT: mmcdn (Chaturbate edge) rejects large cookie headers with HTTP 431.
+    // The cookie is only needed for the initial Chaturbate AJAX call (get_edge_hls_url_ajax),
+    // not for mmcdn segment/playlist delivery.
     let cookie = params
         .get("cookie")
         .filter(|c| !c.is_empty())
         .cloned()
         .or_else(|| {
-            if host_allowed {
+            if host_allowed && !is_mmcdn {
                 let site = site?;
                 state.app.vault.cookie_header(site).ok().flatten()
             } else {
