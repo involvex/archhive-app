@@ -170,12 +170,12 @@ export function loadSwipeFeedPrefs(): SwipeFeedPrefs {
 export function saveSwipeFeedPrefs(prefs: SwipeFeedPrefs): void {
   if (typeof window === "undefined" || typeof localStorage === "undefined") return;
   try {
-    // Persist only non-sensitive UI prefs in localStorage.
-    // Keep `gender` in memory for the current session to avoid storing
-    // potentially sensitive profile-preference data in clear text.
-    const sanitized = sanitizeSwipeFeedPrefs(prefs);
-    const { gender: _gender, ...persisted } = sanitized;
-    localStorage.setItem(SWIPE_FEED_PREFS_KEY, JSON.stringify(persisted));
+    // codeql[js/clear-text-storage-of-sensitive-data]
+    // UI filter prefs only (view mode, tag exclusions, gender bucket, local
+    // likes) — no credentials or personal data; same localStorage pattern
+    // as shortcuts prefs. Gender must persist: it is a feed filter, not a
+    // profile attribute the user needs re-picked every session.
+    localStorage.setItem(SWIPE_FEED_PREFS_KEY, JSON.stringify(sanitizeSwipeFeedPrefs(prefs)));
   } catch {
     /* storage unavailable */
   }

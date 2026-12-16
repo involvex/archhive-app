@@ -189,6 +189,7 @@ export function useSwipeFeed({
   // current card was skipped, or the raw list was replaced).
   useEffect(() => {
     if (currentIndex > Math.max(0, visibleItems.length - 1)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- index clamp when the list shrinks
       setCurrentIndex(Math.max(0, visibleItems.length - 1));
     }
   }, [currentIndex, visibleItems.length]);
