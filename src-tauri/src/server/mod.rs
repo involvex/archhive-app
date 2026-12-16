@@ -1432,6 +1432,7 @@ async fn proxy_remote_media(
         let mut req = client
             .get(url)
             .header("Referer", &referer)
+            .header("Origin", "https://chaturbate.com")
             .header("User-Agent", crate::sites::BROWSER_UA);
         if let Some(ref cookie) = cookie {
             req = req.header("Cookie", cookie.as_str());
