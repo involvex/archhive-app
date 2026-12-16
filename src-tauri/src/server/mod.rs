@@ -1428,87 +1428,113 @@ async fn proxy_remote_media(
         Option<String>,
         Option<ProxiedStream>,
     ) = if is_mmcdn {
+        // mmcdn rejects JWT tokens that were already consumed (session_duplicated).
+        // On 403 session_duplicated, re-resolve the Chaturbate room for a fresh
+        // edge URL (new JWT token) and retry once.
         let client = crate::sites::adapters::chaturbate::impersonating_client()
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let mut req = client
-            .get(url)
-            .header("Referer", &referer)
-            .header("Origin", "https://chaturbate.com")
-            .header("User-Agent", crate::sites::BROWSER_UA)
-            .header("Accept", "application/vnd.apple.mpegurl, */*")
-            .header("Accept-Language", "en-US,en;q=0.9")
-            .header("Sec-Fetch-Mode", "cors")
-            .header("Sec-Fetch-Dest", "empty")
-            .header("Sec-Fetch-Site", "cross-site")
-            .header("Connection", "keep-alive");
-        if let Some(ref cookie) = cookie {
-            req = req.header("Cookie", cookie.as_str());
-        }
-        if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-            req = req.header(header::RANGE, range);
-        }
-        // DEBUG: log request headers for mmcdn
-        tracing::debug!("[media-proxy] mmcdn request headers: Referer={}, Origin=https://chaturbate.com, Cookie={}", referer, cookie.as_deref().unwrap_or("none"));
-        let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-        let status =
-            StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-        // Diagnostic: mmcdn upstream status tells us immediately whether the
-        // impersonated fetch is being fingerprinted (403) on this platform.
-        if status.is_success() {
-            tracing::debug!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
-        } else {
-            // Log response headers to understand what mmcdn expects
-            let resp_headers: Vec<String> = upstream
-                .headers()
-                .iter()
-                .map(|(k, v)| format!("{}: {:?}", k, v.to_str().unwrap_or("")))
-                .collect();
-            tracing::warn!(
-                "[media-proxy] mmcdn {status} {} headers={:?}",
-                &url[..url.len().min(90)],
-                resp_headers
-            );
-            tracing::warn!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
-        }
-        let ct = upstream
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("application/octet-stream")
-            .to_string();
-        let cl = upstream
-            .headers()
-            .get(header::CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let cr = upstream
-            .headers()
-            .get(header::CONTENT_RANGE)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let ar = upstream
-            .headers()
-            .get(header::ACCEPT_RANGES)
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_string);
-        let is_hls =
-            url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
-        if is_hls {
-            let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-            (status, ct, cl, cr, ar, Some(text), None)
-        } else {
-            let bytes_stream = upstream
-                .bytes_stream()
-                .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
-            (
-                status,
-                ct,
-                cl,
-                cr,
-                ar,
-                None,
-                Some(Box::pin(bytes_stream) as _),
-            )
+        let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+        let cookie_ref = cookie.as_deref();
+        let mut retry_url = url.to_string();
+        let mut retry_count: u32 = 0;
+        'retry: loop {
+            let mut req = client
+                .get(&retry_url)
+                .header("Referer", &referer)
+                .header("Origin", "https://chaturbate.com")
+                .header("User-Agent", crate::sites::BROWSER_UA)
+                .header("Accept", "application/vnd.apple.mpegurl, */*")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Dest", "empty")
+                .header("Sec-Fetch-Site", "cross-site")
+                .header("Connection", "keep-alive");
+            if let Some(c) = cookie_ref {
+                req = req.header("Cookie", c);
+            }
+            if let Some(r) = range {
+                req = req.header(header::RANGE, r);
+            }
+            tracing::debug!("[media-proxy] mmcdn request: Referer={}, Cookie={}", &referer, cookie_ref.unwrap_or("none"));
+            let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            let status =
+                StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+            if status.is_success() {
+                tracing::debug!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
+                let ct = upstream
+                    .headers()
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("application/octet-stream")
+                    .to_string();
+                let cl = upstream
+                    .headers()
+                    .get(header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                let cr = upstream
+                    .headers()
+                    .get(header::CONTENT_RANGE)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                let ar = upstream
+                    .headers()
+                    .get(header::ACCEPT_RANGES)
+                    .and_then(|v| v.to_str().ok())
+                    .map(str::to_string);
+                let is_hls =
+                    url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
+                if is_hls {
+                    let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+                    break (status, ct, cl, cr, ar, Some(text), None);
+                } else {
+                    let bytes_stream = upstream
+                        .bytes_stream()
+                        .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
+                    break (
+                        status,
+                        ct,
+                        cl,
+                        cr,
+                        ar,
+                        None,
+                        Some(Box::pin(bytes_stream) as _),
+                    );
+                }
+            } else {
+                let is_session_dup = upstream
+                    .headers()
+                    .get("x-reason")
+                    .and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.contains("session_duplicated"));
+                let resp_headers: Vec<String> = upstream
+                    .headers()
+                    .iter()
+                    .map(|(k, v)| format!("{}: {:?}", k, v.to_str().unwrap_or("")))
+                    .collect();
+                tracing::warn!(
+                    "[media-proxy] mmcdn {status} {} headers={:?}",
+                    &url[..url.len().min(90)],
+                    resp_headers
+                );
+                if is_session_dup && retry_count == 0 && site == Some("chaturbate") {
+                    tracing::warn!("[media-proxy] mmcdn session_duplicated, re-resolving stream URL for fresh token");
+                    retry_count += 1;
+                    match state.app.resolve_livestream_urls(&referer).await {
+                        Ok((new_url, _)) => {
+                            retry_url = state.app.proxied_livestream_url(&new_url, &referer, None);
+                            continue 'retry;
+                        }
+                        Err(e) => {
+                            tracing::warn!("[media-proxy] failed to re-resolve stream URL: {e}");
+                            break (status, String::new(), None, None, None, None, None);
+                        }
+                    }
+                } else {
+                    tracing::warn!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
+                    break (status, String::new(), None, None, None, None, None);
+                }
+            }
         }
     } else {
         let client = reqwest::Client::builder()
@@ -1522,8 +1548,6 @@ async fn proxy_remote_media(
         if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
             req = req.header(header::RANGE, range);
         }
-        // DEBUG: log request headers for mmcdn
-        tracing::debug!("[media-proxy] mmcdn request headers: Referer={}, Origin=https://chaturbate.com, Cookie={}", referer, cookie.as_deref().unwrap_or("none"));
         let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status =
             StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
