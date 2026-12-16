@@ -459,11 +459,11 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
   }, []);
   const onCardPlayingChange = useCallback((p: boolean) => setRailPlaying(p), []);
   // Reset the mirror whenever the current card changes; the new card
-  // reports its real state on mount/play.
+  // reports its real state on mount/play. The outgoing card's cleanup
+  // deregisters its toggle, so we only reset the playing state here.
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- index-change reset pattern
     setRailPlaying(false);
-    togglePlayRef.current = null;
   }, [currentIndex]);
 
   const currentItem =
