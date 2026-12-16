@@ -128,6 +128,7 @@ pub fn html_unescape(s: &str) -> String {
 /// Strip a leading `MM:SS` or `HH:MM:SS` duration pattern from text.
 /// Used as a last-resort fallback when YouPorn titles are scraped as just
 /// the duration string (e.g. `05:47`).
+#[cfg(test)]
 pub fn strip_duration_from_title(text: &str) -> String {
     let re = regex::Regex::new(r"^\d{1,2}:\d{2}(?::\d{2})?\s*[-:]?\s*").unwrap();
     re.replace(text, "").trim().to_string()
@@ -385,6 +386,7 @@ pub async fn resolve_cam_stream_urls(
     Err(last_err
         .unwrap_or_else(|| crate::error::AppError::Other("No stream URL resolved".to_string())))
 }
+#[cfg(test)]
 /// Pick a playable stream URL from yt-dlp `--get-url` output.
 ///
 /// Live cams must resolve to a **single muxed** HLS URL. When yt-dlp emits

@@ -19,6 +19,7 @@ use tauri::plugin::{Builder, TauriPlugin};
 use tauri::{AppHandle, Runtime};
 
 /// Lifetime given to session / undated cookies so yt-dlp and the vault keep them.
+#[cfg(not(target_os = "android"))]
 const SESSION_COOKIE_TTL_SECS: i64 = 30 * 24 * 3600;
 /// Fallback lifetime for header-only cookies (Android `CookieManager` hides expiry).
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]

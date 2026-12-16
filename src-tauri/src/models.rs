@@ -1114,6 +1114,7 @@ pub struct ScheduledBackupStatus {
 }
 
 /// Emitted on `library:watch-import` when a file is auto-imported.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WatchImportEvent {
     pub scene_id: String,
@@ -1306,21 +1307,6 @@ pub struct BinaryLatestVersions {
     pub ffmpeg_latest: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ffprobe_latest: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BinaryUpdateInfo {
-    pub current: BinaryVersions,
-    pub latest: BinaryLatestVersions,
-    pub update_available: BinaryUpdateFlags,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct BinaryUpdateFlags {
-    pub ytdlp: bool,
-    pub gallery_dl: bool,
-    pub ffmpeg: bool,
-    pub ffprobe: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

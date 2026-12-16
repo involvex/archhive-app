@@ -1,15 +1,18 @@
 //! Watch-folder helpers and (desktop) filesystem watcher for auto-import.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::time::Duration;
 
 /// Same video extensions as [`super::LibraryScanner::scan`].
 pub const DEFAULT_EXTENSIONS: &[&str] = &["mp4", "mkv", "webm", "mov", "avi", "m4v"];
 
 /// Debounce quiet period before considering a path for import.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub const DEBOUNCE: Duration = Duration::from_secs(2);
 
 /// Gap between size samples to decide a file has finished writing.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub const SIZE_SETTLE: Duration = Duration::from_secs(2);
 
 /// Normalize user-supplied extensions (comma/newline/space separated OK when
@@ -33,6 +36,7 @@ pub fn normalize_extensions(raw: &[String]) -> Vec<String> {
 }
 
 /// True for paths that look like incomplete downloads or temp sidecars.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn is_incomplete_path(path: &Path) -> bool {
     let name = path
         .file_name()
@@ -120,6 +124,7 @@ pub fn path_is_under(root: &Path, candidate: &Path) -> bool {
 }
 
 /// Depth of `path` relative to `root` (0 = file in root). Returns None if not under root.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn relative_depth(root: &Path, path: &Path) -> Option<usize> {
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
@@ -130,6 +135,7 @@ pub fn relative_depth(root: &Path, path: &Path) -> Option<usize> {
 }
 
 /// True when any ancestor directory is hidden / vault-marked.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn is_under_hidden_dir(path: &Path) -> bool {
     for ancestor in path.ancestors().skip(1) {
         if super::is_hidden_dir(ancestor) {
@@ -140,6 +146,7 @@ pub fn is_under_hidden_dir(path: &Path) -> bool {
 }
 
 /// Read file length twice with a settle delay; Ok(size) when stable and > 0.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn wait_size_stable(path: &Path, settle: Duration) -> Result<u64, String> {
     let meta1 = std::fs::metadata(path).map_err(|e| e.to_string())?;
     if !meta1.is_file() {
@@ -159,9 +166,11 @@ pub fn wait_size_stable(path: &Path, settle: Duration) -> Result<u64, String> {
 }
 
 /// Max WalkDir-equivalent nesting (file in library root = depth 0).
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub const MAX_WATCH_DEPTH: usize = 5;
 
 /// Result of attempting to import one settled path.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Debug, Clone)]
 pub enum ImportAttempt {
     Imported {
@@ -174,6 +183,7 @@ pub enum ImportAttempt {
 }
 
 /// Shared import gate used by the desktop watcher after debounce + size settle.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn try_import_settled_file(
     db: &crate::db::Database,
     library_root: &Path,

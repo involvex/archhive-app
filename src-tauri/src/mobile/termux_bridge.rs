@@ -17,6 +17,7 @@ use tauri::{AppHandle, Manager, Runtime};
 const PLUGIN_UNAVAILABLE: &str = "Termux bridge unavailable (TermuxBridgePlugin not registered). Re-run bun run android:patches and rebuild the APK.";
 
 /// Runtime package of the user's custom Termux fork (mirrors the Kotlin overlay).
+#[cfg(test)]
 pub const TERMUX_PACKAGE: &str = "com.involvex.termux_app";
 
 /// Home dir of the fork, used as the default working directory.
