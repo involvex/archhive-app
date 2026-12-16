@@ -1411,31 +1411,32 @@ async fn proxy_remote_media(
                 let site = site?;
                 if let Ok(Some(full_cookie)) = state.app.vault.cookie_header(site) {
                     if is_mmcdn {
+                        // DEBUG: log full cookie jar
+                        tracing::debug!("[media-proxy] mmcdn full cookie jar for {}: {}", site, full_cookie);
                         // mmcdn only needs session/auth cookies; strip tracking/analytics cookies
                         // to keep header size under 431 limit. Keep cookies with common auth names.
-                        Some(
-                            full_cookie
-                                .split(';')
-                                .filter_map(|part| {
-                                    let part = part.trim();
-                                    let name = part.split('=').next().unwrap_or("");
-                                    // Keep session/auth cookies, drop tracking/analytics
-                                    if matches!(
-                                        name.to_ascii_lowercase().as_str(),
-                                        "cf_clearance" | "sessionid" | "csrftoken" | "auth_token"
-                                            | "access_token" | "refresh_token" | "chaturbate_session"
-                                            | "__cf_bm" | "_csrf" | "session"
-                                    ) || name.starts_with("__Secure-")
-                                        || name.starts_with("__Host-")
-                                    {
-                                        Some(part.to_string())
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .collect::<Vec<_>>()
-                                .join("; ")
-                        ).filter(|s| !s.is_empty())
+                        let filtered: Vec<_> = full_cookie
+                            .split(';')
+                            .filter_map(|part| {
+                                let part = part.trim();
+                                let name = part.split('=').next().unwrap_or("");
+                                // Keep session/auth cookies, drop tracking/analytics
+                                if matches!(
+                                    name.to_ascii_lowercase().as_str(),
+                                    "cf_clearance" | "sessionid" | "csrftoken" | "auth_token"
+                                        | "access_token" | "refresh_token" | "chaturbate_session"
+                                        | "__cf_bm" | "_csrf" | "session"
+                                ) || name.starts_with("__Secure-")
+                                    || name.starts_with("__Host-")
+                                {
+                                    Some(part.to_string())
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect();
+                        tracing::debug!("[media-proxy] mmcdn filtered cookies for {}: {:?}", site, filtered);
+                        Some(filtered.join("; ")).filter(|s| !s.is_empty())
                     } else {
                         Some(full_cookie)
                     }
@@ -1472,6 +1473,8 @@ async fn proxy_remote_media(
         if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
             req = req.header(header::RANGE, range);
         }
+        // DEBUG: log request headers for mmcdn
+        tracing::debug!("[media-proxy] mmcdn request headers: Referer={}, Origin=https://chaturbate.com, Cookie={}", referer, cookie.as_deref().unwrap_or("none"));
         let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status =
             StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
