@@ -873,6 +873,7 @@ impl SidecarRunner {
     /// Try running `<name> --version`. Returns the version string on success,
     /// or the stderr detail on failure. Used by `probe_sidecar` to give
     /// actionable diagnostics (e.g., "missing libavdevice.so.61 — needs static build").
+    #[cfg(not(target_os = "android"))]
     pub async fn probe_version(&self, name: &str) -> Result<String, String> {
         match self.run_capture(name, &["--version".to_string()]).await {
             Ok(out) => {
@@ -885,6 +886,7 @@ impl SidecarRunner {
 
     /// Report the first line of `<name> --version` (sidecar first, then PATH).
     /// Returns `None` when the tool is not installed.
+    #[cfg(not(target_os = "android"))]
     pub async fn tool_version(&self, name: &str) -> Option<String> {
         let out = self
             .run_capture(name, &["--version".to_string()])

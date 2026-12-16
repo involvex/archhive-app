@@ -42,14 +42,6 @@ impl LogBuffer {
         entries[start..].to_vec()
     }
 
-    pub fn get_all(&self) -> String {
-        let entries = self.entries.lock();
-        entries
-            .iter()
-            .map(|e| format!("[{}] {} {} {}\n", e.level, e.timestamp, e.target, e.message))
-            .collect()
-    }
-
     pub fn clear(&self) {
         self.entries.lock().clear();
     }

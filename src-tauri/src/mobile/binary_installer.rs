@@ -5,6 +5,7 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
+#[cfg(not(target_os = "android"))]
 fn yt_dlp_download_url() -> &'static str {
     if cfg!(target_os = "windows") {
         "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe"
@@ -16,6 +17,7 @@ fn yt_dlp_download_url() -> &'static str {
     }
 }
 
+#[cfg(not(target_os = "android"))]
 fn gallery_dl_download_url() -> &'static str {
     if cfg!(target_os = "windows") {
         "https://github.com/mikf/gallery-dl/releases/latest/download/gallery-dl.exe"
@@ -140,6 +142,7 @@ impl BinaryInstaller {
         versions
     }
 
+    #[cfg(not(target_os = "android"))]
     async fn download_file(&self, url: &str, dest: &Path) -> AppResult<()> {
         let response = self
             .client

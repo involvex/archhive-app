@@ -42,10 +42,12 @@ pub async fn extract_hls_url(ctx: &SiteContext, url: &str) -> AppResult<Option<S
     Ok(pick_best_filtered(&expanded, true))
 }
 
+#[cfg(test)]
 fn extract_video_url(html: &str) -> Option<String> {
     pick_best(&collect_candidates(html, false))
 }
 
+#[cfg(test)]
 fn extract_playlist_url(html: &str) -> Option<String> {
     pick_best(&collect_candidates(html, true))
 }
