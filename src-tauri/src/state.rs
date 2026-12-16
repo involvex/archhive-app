@@ -2632,9 +2632,17 @@ impl AppState {
         };
 
         let Some(token) = token else {
+            tracing::warn!(
+                "[livestream] NOT proxy-wrapped (no server token): {}",
+                &stream_url[..stream_url.len().min(90)]
+            );
             return stream_url.to_string();
         };
         let port = self.db.get_settings().map(|s| s.lan_port).unwrap_or(8787);
+        tracing::debug!(
+            "[livestream] proxy-wrapped via :{port} for {}",
+            &room_url[..room_url.len().min(60)]
+        );
         crate::server::proxy_media_url_public(stream_url, room_url, &token, port)
     }
 

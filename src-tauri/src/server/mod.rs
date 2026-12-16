@@ -1439,6 +1439,13 @@ async fn proxy_remote_media(
         let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status =
             StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        // Diagnostic: mmcdn upstream status tells us immediately whether the
+        // impersonated fetch is being fingerprinted (403) on this platform.
+        if status.is_success() {
+            tracing::debug!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
+        } else {
+            tracing::warn!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
+        }
         let ct = upstream
             .headers()
             .get(header::CONTENT_TYPE)
