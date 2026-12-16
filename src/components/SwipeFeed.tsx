@@ -118,6 +118,28 @@ function SwipeCard({
     }
   }, []);
 
+  // Frozen-poster watchdog: a current HLS card that never reaches `playing`
+  // (manifest/segments failing — e.g. proxy 401/403) re-resolves once for a
+  // fresh URL, then surfaces the tap-to-retry overlay instead of silently
+  // sitting paused. Reset whenever playback actually starts.
+  const stallRetryRef = useRef(false);
+  useEffect(() => {
+    if (!isCurrent || resolved?.kind !== "hls" || !resolved.streamUrl) return;
+    if (playing) {
+      stallRetryRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (stallRetryRef.current) {
+        setVideoError("Playback stalled — the stream isn't loading. Tap to retry.");
+        return;
+      }
+      stallRetryRef.current = true;
+      onRetryResolve(item);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [isCurrent, resolved?.kind, resolved?.streamUrl, playing, item, onRetryResolve]);
+
   // Surface play state + toggle to the root-level rail (the card itself no
   // longer renders action buttons — inside the transformed track they lost
   // hit-testing to the swipe zone/media on Android WebView).

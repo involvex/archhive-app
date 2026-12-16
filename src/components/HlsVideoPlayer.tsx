@@ -175,6 +175,27 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
                 tryPlayWithAudio(video);
               }
             });
+            // Bounded recovery: a single failed segment/manifest fetch (403
+            // from a rotated edge token, transient proxy hiccup) must not
+            // freeze the stream on the poster forever. Network errors retry
+            // the load; media errors attempt a recover; anything else is
+            // surfaced to the parent (which can re-resolve a fresh URL).
+            let networkRetries = 0;
+            let mediaRetries = 0;
+            hls.on(Hls.Events.ERROR, (_event, data) => {
+              if (!data.fatal) return;
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 3) {
+                networkRetries += 1;
+                hls.startLoad();
+                return;
+              }
+              if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+                mediaRetries += 1;
+                hls.recoverMediaError();
+                return;
+              }
+              onError?.(null);
+            });
           } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
             // Safari native HLS fallback
             video.src = url;
@@ -188,7 +209,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
           if (autoPlay) tryPlayWithAudio(video);
         }
       },
-      [autoPlay, tryPlayWithAudio],
+      [autoPlay, tryPlayWithAudio, onError],
     );
 
     useEffect(() => {
