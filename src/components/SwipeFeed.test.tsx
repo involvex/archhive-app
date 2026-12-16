@@ -129,9 +129,31 @@ describe("SwipeFeed", () => {
     expect(screen.getByLabelText("Like")).toBeTruthy();
     expect(screen.getByLabelText("Record live stream")).toBeTruthy();
     expect(screen.getByLabelText("Open source page")).toBeTruthy();
-    // Feed starts muted (autoplay policy) → button offers Unmute.
-    expect(screen.getByLabelText("Unmute")).toBeTruthy();
+    // Mute state starts undecided (null) → HLS cards offer Unmute, and the
+    // feed doesn't force muted=true (which muted every stream permanently).
+    expect(screen.getAllByLabelText("Unmute").length).toBeGreaterThan(0);
     expect(screen.getByLabelText("Back to grid")).toBeTruthy();
+    expect(screen.getByLabelText("Next")).toBeTruthy();
+    expect(screen.getByLabelText("Previous")).toBeTruthy();
+  });
+
+  it("does not show a dead mute toggle for embed/unplayable surfaces", () => {
+    const items = [item("stripchat", 9)];
+    const feed = makeFeed({
+      items,
+      currentIndex: 0,
+      windowItems: [{ item: items[0], index: 0 }],
+      resolved: new Map([
+        [
+          swipeItemKey(items[0]),
+          { kind: "embed" as const, embedUrl: "https://chaturbate.com/embed/model9/" },
+        ],
+      ]),
+    });
+    renderFeed(feed);
+    // Embed audio is controlled inside the cross-origin iframe, not our toggle.
+    expect(screen.queryByLabelText("Unmute")).toBeNull();
+    expect(screen.queryByLabelText("Mute")).toBeNull();
   });
 
   it("mounts at most the window cards (prototype keep-max-3)", () => {
@@ -194,5 +216,44 @@ describe("SwipeFeed", () => {
     renderFeed(feed);
     expect(screen.getByText("Could not load feed")).toBeTruthy();
     expect(screen.getByText("Retry")).toBeTruthy();
+  });
+
+  it("rail buttons receive clicks even though they overlap the swipe zone", () => {
+    const { onToggleLike } = renderFeed(makeFeed());
+    // The rail lives inside the transformed track; the zone is a sibling
+    // rendered before it, so the button is the topmost hit target.
+    fireEvent.click(screen.getByLabelText("Like"));
+    expect(onToggleLike).toHaveBeenCalledTimes(1);
+  });
+
+  it("swallows the click a drag still fires so swiping cannot toggle play", () => {
+    renderFeed(makeFeed());
+    const root = screen.getByTestId("swipe-feed");
+    const playSurface = screen.getByLabelText("Play video");
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, "pause");
+
+    fireEvent.pointerDown(root, { pointerId: 1, clientY: 400 });
+    fireEvent.pointerMove(root, { pointerId: 1, clientY: 200 });
+    fireEvent.pointerUp(root, { pointerId: 1, clientY: 200 });
+    // Synthetic tail click from the drag — capture guard must stop it
+    // before it reaches the video surface toggle.
+    fireEvent.click(playSurface);
+
+    expect(pauseSpy).not.toHaveBeenCalled();
+    pauseSpy.mockRestore();
+  });
+
+  it("mirrors player-reported mute state onto the mute buttons", () => {
+    renderFeed(makeFeed());
+    // Initially undecided → "Unmute" offered.
+    expect(screen.getAllByLabelText("Unmute").length).toBeGreaterThan(0);
+    const video = document.querySelector("video");
+    expect(video).not.toBeNull();
+    // jsdom's element starts unmuted, so its volumechange reports
+    // muted=false via onMutedChange — the buttons must flip to "Mute"
+    // instead of lying with the stale undecided label.
+    fireEvent.volumeChange(video as HTMLVideoElement);
+    expect(screen.getAllByLabelText("Mute").length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText("Unmute")).toBeNull();
   });
 });

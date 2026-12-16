@@ -301,6 +301,16 @@ pub async fn resolve_cam_stream_urls(
         Some("bestaudio+bestvideo/best"), // Merge separate audio+video if needed
     ];
 
+    // Present a browser fingerprint to yt-dlp's extractor/CDN fetches: its
+    // default UA is a common 403 trigger on cam edges (the native resolvers
+    // are preferred, this only hardens the fallback path).
+    let browser_args: Vec<String> = vec![
+        "--user-agent".to_string(),
+        crate::sites::BROWSER_UA.to_string(),
+        "--add-header".to_string(),
+        format!("Referer:{url}"),
+    ];
+
     let mut last_err = None;
     for fmt in format_attempts {
         let mut args = vec![
@@ -309,6 +319,7 @@ pub async fn resolve_cam_stream_urls(
             "--no-warnings".to_string(),
             "--no-playlist".to_string(),
         ];
+        args.extend(browser_args.iter().cloned());
         if let Some(f) = fmt {
             args.push("-f".to_string());
             args.push(f.to_string());
@@ -348,6 +359,7 @@ pub async fn resolve_cam_stream_urls(
             "--no-playlist".to_string(),
             "--no-check-certificates".to_string(),
         ];
+        embed_args.extend(browser_args.iter().cloned());
         if let Some(cookies) = cookies.as_ref() {
             embed_args.push("--cookies".to_string());
             embed_args.push(cookies.to_string_lossy().to_string());

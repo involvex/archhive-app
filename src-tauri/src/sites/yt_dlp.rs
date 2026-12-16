@@ -398,6 +398,10 @@ impl SidecarRunner {
             "-J".to_string(),
             "--no-warnings".to_string(),
             "--no-playlist".to_string(),
+            "--user-agent".to_string(),
+            crate::sites::BROWSER_UA.to_string(),
+            "--add-header".to_string(),
+            format!("Referer:{url}"),
         ];
         if let Some(cookies) = cookies_file {
             args.push("--cookies".to_string());

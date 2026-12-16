@@ -71,6 +71,16 @@ impl SiteAdapter for ChaturbateAdapter {
     }
 
     async fn resolve_stream_url(&self, ctx: &SiteContext, url: &str) -> AppResult<String> {
+        // Native edge-HLS lookup first: mmcdn fingerprint-checks TLS, so
+        // yt-dlp (and plain reqwest) get 403 on the playlist even with the
+        // right UA/Referer. An offline/private verdict is final.
+        match resolve_stream_url_native(ctx, url).await {
+            Ok(master) => return Ok(master),
+            Err(e) if is_room_unavailable(&e) => return Err(e),
+            Err(e) => {
+                info!("[chaturbate] native resolve failed, trying yt-dlp: {e}");
+            }
+        }
         match crate::sites::urls::resolve_cam_stream_url(ctx, self.id(), url).await {
             Ok(url) => Ok(url),
             Err(_e) => {
@@ -215,6 +225,163 @@ impl ChaturbateAdapter {
             ..Default::default()
         })
     }
+}
+
+/// Room slugs that are site sections, never performers.
+const RESERVED_CB_USERNAMES: &[&str] = &[
+    "api",
+    "tags",
+    "search",
+    "embed",
+    "auth",
+    "login",
+    "register",
+    "about",
+    "terms",
+    "dmca",
+    "faq",
+    "pricing",
+    "blog",
+    "press",
+    "fullvideo",
+];
+
+fn is_valid_cb_username(username: &str) -> bool {
+    if username.len() < 2 || username.len() > 64 {
+        return false;
+    }
+    if RESERVED_CB_USERNAMES.contains(&username) {
+        return false;
+    }
+    username
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+/// True when the native resolver's verdict means the room cannot be watched
+/// right now (offline/private/away/password/hidden). Callers surface it
+/// as-is instead of falling through to yt-dlp, whose failure message would
+/// mask the real reason (same pattern as Stripchat `is_room_unavailable`).
+pub(crate) fn is_room_unavailable(err: &AppError) -> bool {
+    let msg = err.to_string();
+    msg.contains("private show")
+        || msg.contains(" is offline")
+        || msg.contains("Room is currently offline")
+        || msg.contains("currently away")
+        || msg.contains("password protected")
+        || msg.contains("hidden session")
+}
+
+/// Shared browser-impersonating client for the edge lookup. mmcdn rejects
+/// plain reqwest/yt-dlp TLS fingerprints with 403 ("w3: Forbidden") even
+/// when UA + Referer are correct, so the AJAX call and (via the loopback
+/// proxy) playlist fetches must present a Chrome JA3/JA4 profile.
+pub(crate) fn impersonating_client() -> AppResult<&'static wreq::Client> {
+    static CLIENT: std::sync::OnceLock<wreq::Client> = std::sync::OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client);
+    }
+    let client = wreq::Client::builder()
+        .emulation(wreq_util::Emulation::Chrome137)
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .map_err(|e| AppError::Other(format!("chaturbate client build failed: {e}")))?;
+    Ok(CLIENT.get_or_init(|| client))
+}
+
+/// Native (no yt-dlp) resolution of a Chaturbate room's edge HLS URL via
+/// `POST /get_edge_hls_url_ajax/`, mirroring yt-dlp's Chaturbate extractor.
+/// The returned URL is a muxed master playlist (video renditions plus an
+/// EXT-X-MEDIA audio rendition), so it plays in a single `<video>` element
+/// with `audio_url = None` — unlike the split chunklists yt-dlp surfaces.
+///
+/// Used by the adapter's `resolve_stream_url` and by
+/// `AppState::resolve_livestream_urls` (the live-player path). The edge CDN
+/// fingerprint-checks TLS, so this goes through a `wreq` Chrome-emulating
+/// client; segment delivery still flows through the loopback media proxy,
+/// which replays the same profile per request.
+pub(crate) async fn resolve_livestream_urls_native(
+    ctx: &SiteContext,
+    url: &str,
+) -> AppResult<(String, Option<String>)> {
+    let username = extract_username_from_url(url).unwrap_or_default();
+    if !is_valid_cb_username(&username) {
+        return Err(AppError::Other("invalid chaturbate username".to_string()));
+    }
+    let room_url = format!("{BASE}/{username}/");
+    let client = impersonating_client()?;
+
+    let mut req = client
+        .post(format!("{BASE}/get_edge_hls_url_ajax/"))
+        .header(wreq::header::USER_AGENT, crate::sites::BROWSER_UA)
+        .header(wreq::header::ACCEPT, "application/json")
+        .header(wreq::header::REFERER, &room_url)
+        .header("X-Requested-With", "XMLHttpRequest")
+        .form(&[("room_slug", username.as_str())]);
+    if let Some(cookie) = ctx
+        ._vault()
+        .cookie_header("chaturbate")
+        .ok()
+        .flatten()
+        .filter(|h| !h.is_empty())
+    {
+        req = req.header(wreq::header::COOKIE, cookie);
+    }
+
+    let resp = req
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("chaturbate edge ajax failed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(AppError::Other(format!(
+            "chaturbate edge ajax failed: {}",
+            resp.status()
+        )));
+    }
+    let body: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| AppError::Other(format!("chaturbate edge ajax parse failed: {e}")))?;
+
+    let status = body
+        .get("room_status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+    match status {
+        "public" => {}
+        "offline" => return Err(AppError::Other(format!("{username} is offline"))),
+        "private" => return Err(AppError::Other(format!("{username} is in a private show"))),
+        "away" => return Err(AppError::Other(format!("{username} is currently away"))),
+        "password protected" => {
+            return Err(AppError::Other(format!(
+                "{username} room is password protected"
+            )))
+        }
+        "hidden" => {
+            return Err(AppError::Other(format!(
+                "{username} has a hidden session in progress"
+            )))
+        }
+        other => {
+            return Err(AppError::Other(format!(
+                "chaturbate room_status {other:?} for {username}"
+            )))
+        }
+    }
+
+    let edge_url = body
+        .get("url")
+        .and_then(|v| v.as_str())
+        .filter(|u| u.starts_with("https://") && u.contains(".mmcdn.com/"))
+        .ok_or_else(|| AppError::Other(format!("chaturbate edge url missing for {username}")))?;
+    info!("[chaturbate] native resolve ok for {username}");
+    Ok((edge_url.to_string(), None))
+}
+
+/// Single-URL convenience wrapper (muxed master; see
+/// [`resolve_livestream_urls_native`]).
+pub(crate) async fn resolve_stream_url_native(ctx: &SiteContext, url: &str) -> AppResult<String> {
+    Ok(resolve_livestream_urls_native(ctx, url).await?.0)
 }
 
 /// Room data parsed from server-rendered HTML or API response.
@@ -652,6 +819,50 @@ fn url_slug(slug: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cb_username_validation_rejects_reserved_and_paths() {
+        assert!(is_valid_cb_username("molly_smith65"));
+        assert!(is_valid_cb_username("some-user.1"));
+        assert!(!is_valid_cb_username(""));
+        assert!(!is_valid_cb_username("a"));
+        assert!(!is_valid_cb_username("tags"));
+        assert!(!is_valid_cb_username("fullvideo"));
+        assert!(!is_valid_cb_username("../etc"));
+        assert!(!is_valid_cb_username("two words"));
+    }
+
+    #[test]
+    fn cb_room_unavailable_classifies_native_verdicts() {
+        let offline = AppError::Other("maymay_way is offline".to_string());
+        let private = AppError::Other("lilyjhones is in a private show".to_string());
+        let away = AppError::Other("someone is currently away".to_string());
+        let parse_miss = AppError::Other("chaturbate room_status \"weird\" for x".to_string());
+        assert!(is_room_unavailable(&offline));
+        assert!(is_room_unavailable(&private));
+        assert!(is_room_unavailable(&away));
+        assert!(!is_room_unavailable(&parse_miss));
+    }
+
+    #[test]
+    fn cb_extract_username_from_room_urls() {
+        assert_eq!(
+            extract_username_from_url("https://chaturbate.com/molly_smith65/").as_deref(),
+            Some("molly_smith65")
+        );
+        assert_eq!(
+            extract_username_from_url("https://chaturbate.com/molly_smith65/?foo=1").as_deref(),
+            Some("molly_smith65")
+        );
+        assert_eq!(
+            extract_username_from_url("https://chaturbate.com/tags/x/"),
+            None
+        );
+        assert_eq!(
+            extract_username_from_url("https://chaturbate.com/embed/x/"),
+            None
+        );
+    }
 
     #[test]
     fn parses_top_tags() {

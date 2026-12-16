@@ -2,13 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isRoomOfflineError, safeMediaUrl } from "@/lib/api/client";
 import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import { matchingBlockedTag } from "@/lib/tagBlocklist";
-import { SWIPE_SOURCES } from "./useSwipeFeedPrefs";
+import { normalizeSwipeGender, SWIPE_SOURCES, type SwipeGender } from "./useSwipeFeedPrefs";
 import type { MediaItem } from "@/lib/types";
 
 /** How close to the end of the loaded list `loadMore` kicks in. */
 export const SWIPE_LOAD_MORE_AHEAD = 5;
 /** Cards mounted around the current index (current ±1). */
 export const SWIPE_WINDOW_RADIUS = 1;
+/** Consecutive dead resolutions tolerated before paging further. */
+export const SWIPE_MAX_CONSECUTIVE_DEAD = 8;
+/** Lookahead: resolve until this many playable items sit at/after current. */
+export const SWIPE_LOOKAHEAD_PLAYABLE = 2;
 
 export type ResolvedKind = "hls" | "embed" | "offline" | "unplayable" | "error";
 
@@ -16,9 +20,10 @@ export type ResolvedKind = "hls" | "embed" | "offline" | "unplayable" | "error";
  * Result of resolving a MediaItem to something playable, mirroring the
  * cascade in `UrlPlayerDialog` / the `/live/$site/$slug` page:
  * direct HLS first, site embed iframe as fallback, friendly offline state
- * for private/offline rooms, and `unplayable` when neither works
- * (the expected Stripchat outcome today — resolver exists, in-app
- * playback doesn't) so the card can degrade to poster + Open actions.
+ * for private/offline rooms, and `unplayable` when neither works.
+ *
+ * Dead kinds (`offline` / `unplayable` / `error`) are auto-skipped by the
+ * hook — they never render as poster cards while playable items exist.
  */
 export interface ResolvedStream {
   kind: ResolvedKind;
@@ -26,6 +31,11 @@ export interface ResolvedStream {
   audioUrl?: string;
   embedUrl?: string;
   streamError?: string;
+}
+
+/** Playable = has a surface the user can actually watch. */
+export function isPlayableResolved(r: ResolvedStream | undefined): boolean {
+  return r?.kind === "hls" || r?.kind === "embed";
 }
 
 /** Stable identity for feed items and like/resolve bookkeeping. */
@@ -50,8 +60,14 @@ export function interleaveRoundRobin<T>(lists: readonly (readonly T[])[]): T[] {
   return out;
 }
 
-function isAllowed(item: MediaItem, excludeCategories: readonly string[]): boolean {
-  return !matchingBlockedTag(item.tags, excludeCategories);
+function isAllowed(
+  item: MediaItem,
+  excludeCategories: readonly string[],
+  gender: SwipeGender = "any",
+): boolean {
+  if (matchingBlockedTag(item.tags, excludeCategories)) return false;
+  if (gender !== "any" && normalizeSwipeGender(item.gender) !== gender) return false;
+  return true;
 }
 
 interface SourceState {
@@ -65,11 +81,17 @@ interface SourceState {
   served: number;
   /** Raw items fetched so far from this source, in page order. */
   items: MediaItem[];
+  /** Consecutive pages that added zero new items (paging exhaustion). */
+  emptyStreak: number;
+  /** True while a page fetch for this source is in flight. */
+  fetching: boolean;
 }
 
 export interface UseSwipeFeedOptions {
   sources: string[];
   excludeCategories: string[];
+  /** Gender restriction; `any` (default) disables it. */
+  gender?: SwipeGender;
   /** Flip to false to suspend fetching (e.g. grid mode in Explore). */
   enabled?: boolean;
 }
@@ -100,15 +122,19 @@ export interface UseSwipeFeedResult {
  *
  * Fetches `livestream` pages for each selected source, interleaves them
  * round-robin, applies the global exclude list, keeps a small mount
- * window around the current item, and pre-resolves the *next* item's
- * stream (HLS/embed) so swipes mount instantly. Resolved results are
- * cached per item key; failures cache as `unplayable`/`error` rather
- * than retry-looping. Guards (copied from `useTrending`): monotonic
- * request id discards stale responses when sources/excludes change.
+ * window around the current item, and auto-skips dead rooms: a lookahead
+ * resolver walks forward until `SWIPE_LOOKAHEAD_PLAYABLE` playable items
+ * sit at/after the current index, removing offline/private/unplayable
+ * items from the list (bounded by `SWIPE_MAX_CONSECUTIVE_DEAD`, then it
+ * pages further). Guards (copied from `useTrending`): monotonic request
+ * id discards stale responses when sources/excludes change, and identical
+ * in-flight browse calls are deduped so the offset-less refetch storm
+ * cannot repeat.
  */
 export function useSwipeFeed({
   sources,
   excludeCategories,
+  gender = "any",
   enabled = true,
 }: UseSwipeFeedOptions): UseSwipeFeedResult {
   const sourcesKey = sources.join(",");
@@ -128,11 +154,56 @@ export function useSwipeFeed({
   const seenKeysRef = useRef<Set<string>>(new Set());
   const loadingMoreRef = useRef(false);
   const initialLoadDoneRef = useRef(false);
+  const browseInFlightRef = useRef<Map<string, Promise<unknown>>>(new Map());
+  const resolvingRef = useRef<Set<string>>(new Set());
 
   const resolvedRef = useRef<Map<string, ResolvedStream>>(new Map());
   useEffect(() => {
     resolvedRef.current = new Map(resolved);
   }, [resolved]);
+
+  const itemsRef = useRef<MediaItem[]>([]);
+  useEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
+  const currentIndexRef = useRef(0);
+  useEffect(() => {
+    currentIndexRef.current = currentIndex;
+  }, [currentIndex]);
+
+  /**
+   * Keys auto-skipped as dead. Kept in state (derived filtering during
+   * render) rather than splicing `items` in place: removals from the
+   * async lookahead walk then never fight the index updater, and the
+   * visible index is clamped declaratively below.
+   */
+  const [deadKeys, setDeadKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const deadKeysRef = useRef<Set<string>>(new Set());
+
+  const visibleItems = useMemo(
+    () => (deadKeys.size === 0 ? items : items.filter((i) => !deadKeys.has(swipeItemKey(i)))),
+    [deadKeys, items],
+  );
+
+  // Clamp the visible index whenever items shrink under it (a dead
+  // current card was skipped, or the raw list was replaced).
+  useEffect(() => {
+    if (currentIndex > Math.max(0, visibleItems.length - 1)) {
+      setCurrentIndex(Math.max(0, visibleItems.length - 1));
+    }
+  }, [currentIndex, visibleItems.length]);
+
+  /**
+   * Mark one item dead so it disappears from the feed. Does not splice
+   * `items`; `visibleItems` filters it out and the clamp effect above
+   * keeps `currentIndex` valid. Idempotent — the lookahead walk can
+   * safely re-mark an already-dead key.
+   */
+  const removeItemByKey = useCallback((key: string) => {
+    if (deadKeysRef.current.has(key)) return;
+    deadKeysRef.current.add(key);
+    setDeadKeys(new Set(deadKeysRef.current));
+  }, []);
 
   /** Resolve one item to a playable surface (cached). */
   const resolveItem = useCallback(async (item: MediaItem): Promise<ResolvedStream> => {
@@ -147,6 +218,11 @@ export function useSwipeFeed({
     };
 
     try {
+      // Stripchat listings already carry a muxed `hlsPlaylist` — use it
+      // directly instead of a resolve round-trip.
+      const listingStream = item.site_id === "stripchat" ? safeMediaUrl(item.stream_url) : "";
+      if (listingStream) return store({ kind: "hls", streamUrl: listingStream });
+
       if (item.is_live) {
         const live = await api.resolveLivestream(item.url);
         if (live.stream_url?.trim()) {
@@ -170,8 +246,8 @@ export function useSwipeFeed({
         }
         return store({ kind: "unplayable", streamError: live.stream_error || undefined });
       }
-      const listingStream = safeMediaUrl(item.stream_url);
-      if (listingStream) return store({ kind: "hls", streamUrl: listingStream });
+      const anyListingStream = safeMediaUrl(item.stream_url);
+      if (anyListingStream) return store({ kind: "hls", streamUrl: anyListingStream });
       const resolvedUrl = await api.resolveStreamUrl(item.url);
       if (resolvedUrl) return store({ kind: "hls", streamUrl: resolvedUrl });
       return store({ kind: "unplayable" });
@@ -181,40 +257,74 @@ export function useSwipeFeed({
     }
   }, []);
 
+  // Keyed on the joined excludes string + gender (not array identities) so
+  // a caller passing fresh literals each render cannot churn fetchPage →
+  // loadInitial identities and retrigger the initial-load effect forever.
   const appendFiltered = useCallback(
     (source: SourceState, fresh: MediaItem[]): MediaItem[] => {
+      const excludes = excludesKey ? excludesKey.split(",") : [];
       const survivors: MediaItem[] = [];
       for (const item of fresh) {
         const key = swipeItemKey(item);
         if (seenKeysRef.current.has(key)) continue;
         seenKeysRef.current.add(key);
-        if (!isAllowed(item, excludeCategories)) continue;
+        if (!isAllowed(item, excludes, gender)) continue;
         source.items.push(item);
         survivors.push(item);
       }
       source.served += survivors.length;
       return survivors;
     },
-    [excludeCategories],
+    [excludesKey, gender],
+  );
+
+  /** Browse with in-flight dedupe keyed by site/kind/slug/page. */
+  const browseDeduped = useCallback(
+    (siteId: string, page: number): Promise<Awaited<ReturnType<typeof api.browse>>> => {
+      const key = `${siteId}:livestream::${page}`;
+      const existing = browseInFlightRef.current.get(key);
+      if (existing) return existing as Promise<Awaited<ReturnType<typeof api.browse>>>;
+      const promise = api.browse(siteId, "livestream", "", page).finally(() => {
+        browseInFlightRef.current.delete(key);
+      });
+      browseInFlightRef.current.set(key, promise);
+      return promise;
+    },
+    [],
   );
 
   const fetchPage = useCallback(
     async (source: SourceState): Promise<{ added: MediaItem[]; failed: boolean }> => {
+      // Per-source lock: concurrent loadMore/prefetch triggers must not
+      // fan out into parallel page fetches for the same source.
+      if (source.fetching) return { added: [], failed: false };
+      source.fetching = true;
       try {
-        const page = await api.browse(source.siteId, "livestream", "", source.nextPage);
+        const page = await browseDeduped(source.siteId, source.nextPage);
         source.nextPage += 1;
         const rawItems = page.items ?? [];
         if (!page.has_more || rawItems.length === 0) source.hasMore = false;
         useSiteStatusStore.getState().clearError(source.siteId);
-        return { added: appendFiltered(source, rawItems), failed: false };
+        const added = appendFiltered(source, rawItems);
+        // A page that adds nothing new twice in a row means the source is
+        // repeating itself (stale cache / no offset support) — stop paging it.
+        if (added.length === 0) {
+          source.emptyStreak += 1;
+          if (source.emptyStreak >= 2) source.hasMore = false;
+        } else {
+          source.emptyStreak = 0;
+        }
+        return { added, failed: false };
       } catch (e) {
         source.hasMore = false;
         const msg = e instanceof Error ? e.message : String(e ?? "Feed failed");
         useSiteStatusStore.getState().recordError(source.siteId, msg);
         return { added: [], failed: true };
+      } finally {
+        source.fetching = false;
       }
     },
-    [appendFiltered],
+    [appendFiltered, browseDeduped],
   );
 
   const loadInitial = useCallback(async () => {
@@ -229,8 +339,14 @@ export function useSwipeFeed({
       hasMore: true,
       served: 0,
       items: [],
+      emptyStreak: 0,
+      fetching: false,
     }));
     seenKeysRef.current = new Set();
+    browseInFlightRef.current.clear();
+    resolvingRef.current.clear();
+    deadKeysRef.current = new Set();
+    setDeadKeys(new Set());
     setCurrentIndex(0);
     setItems([]);
     setError("");
@@ -264,33 +380,43 @@ export function useSwipeFeed({
 
   const loadMore = useCallback(async () => {
     if (loadingMoreRef.current) return;
-    const states = sourcesRef.current.filter((s) => s.hasMore);
-    if (states.length === 0) return;
-    // Fewest-served first so sources stay balanced in the append order.
-    states.sort((a, b) => a.served - b.served);
-    const target = states[0];
-    if (!target) return;
-
     const requestId = requestIdRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     try {
-      const { added, failed } = await fetchPage(target);
-      if (requestId !== requestIdRef.current) return;
-      if (failed) {
-        setFailedSourceIds((prev) =>
-          prev.includes(target.sourceId) ? prev : [...prev, target.sourceId],
-        );
+      // Loop (bounded) while pages add nothing new: a duplicate/stale page
+      // must not stall the feed — fetchPage's emptyStreak exhausts the
+      // source after two empty pages, then we move to the next source.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (requestId !== requestIdRef.current) return;
+        const states = sourcesRef.current.filter((s) => s.hasMore && !s.fetching);
+        if (states.length === 0) return;
+        // Fewest-served first so sources stay balanced in the append order.
+        states.sort((a, b) => a.served - b.served);
+        const target = states[0];
+        if (!target) return;
+
+        const { added, failed } = await fetchPage(target);
+        if (requestId !== requestIdRef.current) return;
+        if (failed) {
+          setFailedSourceIds((prev) =>
+            prev.includes(target.sourceId) ? prev : [...prev, target.sourceId],
+          );
+        }
+        if (added.length > 0) {
+          setItems((prev) => {
+            const seen = new Set(prev.map((i) => swipeItemKey(i)));
+            const fresh = added.filter((i) => !seen.has(swipeItemKey(i)));
+            return [...prev, ...fresh];
+          });
+          break;
+        }
+        // Nothing new from this source right now; loop to retry/next source
+        // unless fetchPage just exhausted it — the filter above re-checks.
+        if (!target.hasMore) continue;
       }
-      if (added.length > 0) {
-        setItems((prev) => {
-          const seen = new Set(prev.map((i) => swipeItemKey(i)));
-          const fresh = added.filter((i) => !seen.has(swipeItemKey(i)));
-          return [...prev, ...fresh];
-        });
-      }
-      setHasMore(sourcesRef.current.some((s) => s.hasMore));
     } finally {
+      setHasMore(sourcesRef.current.some((s) => s.hasMore));
       loadingMoreRef.current = false;
       setLoadingMore(false);
     }
@@ -305,52 +431,110 @@ export function useSwipeFeed({
 
   const goTo = useCallback(
     (index: number) => {
-      const max = Math.max(0, items.length - 1);
+      const max = Math.max(0, visibleItems.length - 1);
       setCurrentIndex(Math.min(Math.max(0, index), max));
     },
-    [items.length],
+    [visibleItems.length],
   );
 
   const goNext = useCallback(() => {
     setCurrentIndex((prev) => {
-      const max = Math.max(0, items.length - 1);
+      const max = Math.max(0, visibleItems.length - 1);
       return Math.min(prev + 1, max);
     });
-  }, [items.length]);
+  }, [visibleItems.length]);
 
   const goPrev = useCallback(() => {
     setCurrentIndex((prev) => Math.max(0, prev - 1));
   }, []);
 
   // Prefetch more pages when approaching the end of what's loaded.
+  // Guarded by loadingMoreRef (not just state) so rapid re-renders while a
+  // fetch is in flight cannot stack duplicate page requests.
   useEffect(() => {
     if (!enabled || !initialLoadDoneRef.current) return;
-    if (!hasMore || loadingMore) return;
-    if (items.length === 0) return;
-    if (currentIndex >= items.length - SWIPE_LOAD_MORE_AHEAD) {
+    if (!hasMore || loadingMore || loadingMoreRef.current) return;
+    if (visibleItems.length === 0) return;
+    if (currentIndex >= visibleItems.length - SWIPE_LOAD_MORE_AHEAD) {
       void loadMore();
     }
-  }, [enabled, currentIndex, items.length, hasMore, loadingMore, loadMore]);
+  }, [enabled, currentIndex, visibleItems.length, hasMore, loadingMore, loadMore]);
 
-  // Pre-resolve current + next so the next swipe mounts instantly.
+  /**
+   * Lookahead resolver: walk forward from the current index, resolving
+   * items until `SWIPE_LOOKAHEAD_PLAYABLE` playable ones sit at/after
+   * current (or the loaded list ends), auto-skipping dead rooms. When the
+   * runway runs out, page further instead of rendering dead cards.
+   */
   useEffect(() => {
-    if (!enabled) return;
-    const current = items[currentIndex];
-    const next = items[currentIndex + 1];
-    if (current) void resolveItem(current);
-    if (next) void resolveItem(next);
-  }, [enabled, items, currentIndex, resolveItem]);
+    if (!enabled || !initialLoadDoneRef.current) return;
+    const list = visibleItems;
+    const start = Math.min(currentIndex, Math.max(0, list.length - 1));
+    if (list.length === 0) return;
+
+    let cancelled = false;
+    void (async () => {
+      let playableCount = 0;
+      let deadStreak = 0;
+      for (let i = start; i < list.length && playableCount < SWIPE_LOOKAHEAD_PLAYABLE; i++) {
+        if (cancelled) return;
+        const item = list[i];
+        if (!item) break;
+        const key = swipeItemKey(item);
+        if (deadKeysRef.current.has(key)) continue;
+        let res = resolvedRef.current.get(key);
+        if (!res) {
+          if (resolvingRef.current.has(key)) {
+            // Already resolving elsewhere; count it optimistically and move on.
+            playableCount += 1;
+            continue;
+          }
+          resolvingRef.current.add(key);
+          try {
+            res = await resolveItem(item);
+          } finally {
+            resolvingRef.current.delete(key);
+          }
+          if (cancelled) return;
+        }
+        if (isPlayableResolved(res)) {
+          playableCount += 1;
+          deadStreak = 0;
+        } else {
+          deadStreak += 1;
+          removeItemByKey(key);
+          if (deadStreak >= SWIPE_MAX_CONSECUTIVE_DEAD) break;
+        }
+      }
+      if (cancelled) return;
+      // Ran out of playable runway — page further if possible.
+      const visibleNow = itemsRef.current.filter(
+        (i) => !deadKeysRef.current.has(swipeItemKey(i)),
+      ).length;
+      const remaining = visibleNow - currentIndexRef.current;
+      if (
+        (playableCount < SWIPE_LOOKAHEAD_PLAYABLE && remaining <= 1) ||
+        deadStreak >= SWIPE_MAX_CONSECUTIVE_DEAD
+      ) {
+        if (hasMore && !loadingMoreRef.current) void loadMore();
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, visibleItems, currentIndex, hasMore, loadMore, removeItemByKey, resolveItem]);
 
   const windowItems = useMemo(() => {
     const start = Math.max(0, currentIndex - SWIPE_WINDOW_RADIUS);
-    const end = Math.min(items.length - 1, currentIndex + SWIPE_WINDOW_RADIUS);
+    const end = Math.min(visibleItems.length - 1, currentIndex + SWIPE_WINDOW_RADIUS);
     const out: { item: MediaItem; index: number }[] = [];
     for (let i = start; i <= end; i++) {
-      const item = items[i];
+      const item = visibleItems[i];
       if (item) out.push({ item, index: i });
     }
     return out;
-  }, [items, currentIndex]);
+  }, [visibleItems, currentIndex]);
 
   const evictResolved = useCallback((item: MediaItem) => {
     const key = swipeItemKey(item);
@@ -366,7 +550,7 @@ export function useSwipeFeed({
   }, [loadInitial]);
 
   return {
-    items,
+    items: visibleItems,
     currentIndex,
     windowItems,
     loading,

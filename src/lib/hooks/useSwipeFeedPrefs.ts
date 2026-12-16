@@ -16,11 +16,56 @@ export const SWIPE_LIKED_CAP = 500;
 
 export type SwipeViewMode = "grid" | "swipe";
 
+/**
+ * Gender buckets the swipe feed can be restricted to. `any` = no filter.
+ * Items whose listing has no gender pass only under `any`.
+ */
+export type SwipeGender = "any" | "female" | "male" | "couple" | "trans";
+
+export const SWIPE_GENDERS: readonly { id: SwipeGender; label: string }[] = [
+  { id: "any", label: "Any" },
+  { id: "female", label: "Female" },
+  { id: "male", label: "Male" },
+  { id: "couple", label: "Couple" },
+  { id: "trans", label: "Trans" },
+];
+
+/**
+ * Normalize a site's raw gender value (`MediaItem.gender`) to a bucket.
+ * Chaturbate roomlist sends single letters (`f`/`m`/`c`/`t`); Stripchat
+ * sends `genderGroup` values like `"F"`/`"M"`/`"C"`/`"T"` (also parsed
+ * into the same field). Returns `null` when unknown.
+ */
+export function normalizeSwipeGender(raw: string | null | undefined): SwipeGender | null {
+  if (!raw) return null;
+  const g = raw.trim().toLowerCase();
+  if (
+    g === "f" ||
+    g === "female" ||
+    g === "woman" ||
+    g === "women" ||
+    g === "girl" ||
+    g === "girls"
+  ) {
+    return "female";
+  }
+  if (g === "m" || g === "male" || g === "man" || g === "men" || g === "guy" || g === "guys") {
+    return "male";
+  }
+  if (g === "c" || g === "couple" || g === "couples") return "couple";
+  if (g === "t" || g === "trans" || g === "transgender" || g === "shemale" || g === "transsexual") {
+    return "trans";
+  }
+  return null;
+}
+
 export interface SwipeFeedPrefs {
   /** Feed-level source ids (see {@link SWIPE_SOURCES}); never empty. */
   sources: string[];
   /** Global exclude list — items carrying any of these tags are hidden. */
   excludeCategories: string[];
+  /** Gender restriction for the feed; `any` disables it. */
+  gender: SwipeGender;
   viewMode: SwipeViewMode;
   /** Local-only liked MediaItem ids (`site_id:url` keys, see useSwipeFeed). */
   likedIds: string[];
@@ -52,11 +97,19 @@ export const SWIPE_SOURCES: readonly SwipeSource[] = [
 export const DEFAULT_SWIPE_FEED_PREFS: SwipeFeedPrefs = {
   sources: SWIPE_SOURCES.map((s) => s.id),
   excludeCategories: [],
+  gender: "any",
   viewMode: "grid",
   likedIds: [],
 };
 
 const KNOWN_SOURCE_IDS = new Set(SWIPE_SOURCES.map((s) => s.id));
+const KNOWN_GENDERS = new Set<SwipeGender>(SWIPE_GENDERS.map((g) => g.id));
+
+function sanitizeGender(raw: unknown): SwipeGender {
+  return typeof raw === "string" && KNOWN_GENDERS.has(raw as SwipeGender)
+    ? (raw as SwipeGender)
+    : "any";
+}
 
 function sanitizeSources(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [...DEFAULT_SWIPE_FEED_PREFS.sources];
@@ -95,6 +148,7 @@ export function sanitizeSwipeFeedPrefs(raw: unknown): SwipeFeedPrefs {
         ? obj.excludeCategories.filter((t): t is string => typeof t === "string")
         : [],
     ),
+    gender: sanitizeGender(obj.gender),
     viewMode: obj.viewMode === "swipe" ? "swipe" : "grid",
     likedIds: sanitizeLikedIds(obj.likedIds),
   };
@@ -128,6 +182,7 @@ export interface UseSwipeFeedPrefsResult {
   setSources: (sources: string[]) => void;
   toggleSource: (id: string) => void;
   setExcludeCategories: (tags: string[]) => void;
+  setGender: (gender: SwipeGender) => void;
   toggleLike: (id: string) => void;
   isLiked: (id: string) => boolean;
 }
@@ -162,6 +217,10 @@ export function useSwipeFeedPrefs(): UseSwipeFeedPrefsResult {
     setPrefs((prev) => ({ ...prev, excludeCategories: normalizeBlockedTags(tags) }));
   }, []);
 
+  const setGender = useCallback((gender: SwipeGender) => {
+    setPrefs((prev) => (prev.gender === gender ? prev : { ...prev, gender }));
+  }, []);
+
   const toggleLike = useCallback((id: string) => {
     const key = id.trim();
     if (!key) return;
@@ -182,6 +241,7 @@ export function useSwipeFeedPrefs(): UseSwipeFeedPrefsResult {
     setSources,
     toggleSource,
     setExcludeCategories,
+    setGender,
     toggleLike,
     isLiked,
   };

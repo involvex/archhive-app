@@ -71,11 +71,19 @@ interface SwipeCardProps {
   item: MediaItem;
   resolved?: ResolvedStream;
   isCurrent: boolean;
-  muted: boolean;
+  /** null = user hasn't toggled yet; let HlsVideoPlayer's autoplay policy decide. */
+  muted: boolean | null;
   liked: boolean;
   onToggleLike: (item: MediaItem) => void;
   onRetryResolve: (item: MediaItem) => void;
   onInfo?: (item: MediaItem) => void;
+  onNext: () => void;
+  onPrev: () => void;
+  canGoNext: boolean;
+  canGoPrev: boolean;
+  onToggleMute: () => void;
+  /** Mirror the player's real element mute state (autoplay fallback, pill). */
+  onPlayerMutedChange?: (muted: boolean) => void;
 }
 
 function SwipeCard({
@@ -87,17 +95,29 @@ function SwipeCard({
   onToggleLike,
   onRetryResolve,
   onInfo,
+  onNext,
+  onPrev,
+  canGoNext,
+  canGoPrev,
+  onToggleMute,
+  onPlayerMutedChange,
 }: SwipeCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [videoError, setVideoError] = useState("");
+  const showMuteToggle = resolved?.kind === "hls";
 
-  // Feed-level mute applies to the companion split-audio element too:
-  // HlsVideoPlayer syncs volume changes from the video element.
+  // Only force the element mute once the user has explicitly toggled, so the
+  // player's own unmuted-autoplay attempt (and its "Tap to unmute" pill when
+  // the browser blocks it) isn't overridden on mount. The `null` sentinel =
+  // "user hasn't chosen yet". HlsVideoPlayer syncs the companion split-audio
+  // element on volumechange, so flipping the video is enough.
+  const userMuted = muted;
   useEffect(() => {
+    if (userMuted === null) return;
     const video = videoRef.current;
-    if (video) video.muted = muted;
-  }, [muted, resolved?.streamUrl]);
+    if (video) video.muted = userMuted;
+  }, [userMuted, resolved?.streamUrl]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -134,13 +154,24 @@ function SwipeCard({
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-black">
-      {/* Media surface */}
+      {/* Blurred poster backdrop fills letterbox bars on portrait phones */}
+      {item.thumbnail && (
+        <img
+          src={item.thumbnail}
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-50 blur-xl"
+          draggable={false}
+        />
+      )}
+      {/* Media surface — contain (never crop) on mobile, centred in the slide.
+          The embed keeps its native 16:9 box instead of stretching full-height. */}
       {isCurrent && resolved?.kind === "hls" && resolved.streamUrl ? (
         <div
           role="button"
           aria-label={playing ? "Pause video" : "Play video"}
           tabIndex={0}
-          className="absolute inset-0 h-full w-full cursor-pointer"
+          className="absolute inset-0 flex h-full w-full cursor-pointer items-center justify-center"
           onClick={togglePlay}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -160,31 +191,35 @@ function SwipeCard({
             poster={item.thumbnail}
             showPip={false}
             fullscreenButton={false}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-contain"
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
+            onMutedChange={(m) => onPlayerMutedChange?.(m)}
             onError={(mediaError) => {
               setPlaying(false);
               setVideoError(mediaError?.code === 4 ? STREAM_URL_EXPIRED_ERROR : "Playback failed.");
             }}
+            wrapperClassName="flex items-center justify-center"
           />
         </div>
       ) : isCurrent && resolved?.kind === "embed" && resolved.embedUrl ? (
-        <iframe
-          src={resolved.embedUrl}
-          className="absolute inset-0 h-full w-full border-0"
-          style={{ touchAction: "manipulation" }}
-          title={`${item.title} live stream`}
-          allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
-          allowFullScreen
-        />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <iframe
+            src={resolved.embedUrl}
+            className="aspect-video max-h-full w-full border-0"
+            style={{ touchAction: "manipulation" }}
+            title={`${item.title} live stream`}
+            allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+            allowFullScreen
+          />
+        </div>
       ) : (
         <>
           {item.thumbnail ? (
             <img
               src={item.thumbnail}
               alt=""
-              className="absolute inset-0 h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-contain"
               draggable={false}
             />
           ) : (
@@ -192,9 +227,9 @@ function SwipeCard({
               <ScanFace className="h-16 w-16 opacity-40" />
             </div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40" />
         </>
       )}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/40" />
 
       {/* Resolving / error / state captions */}
       {isCurrent && !resolved && (
@@ -262,21 +297,44 @@ function SwipeCard({
         </button>
       )}
 
-      {/* LIVE badge */}
+      {/* LIVE badge — below the top bar (close button), accounts for safe-area */}
       {item.is_live && (
-        <span className="absolute left-3 top-[max(3.5rem,env(safe-area-inset-top))] flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+        <span
+          className="absolute left-3 flex items-center gap-1 rounded bg-red-600 px-1.5 py-0.5 text-[11px] font-bold text-white"
+          style={{ top: "calc(max(0.75rem, env(safe-area-inset-top)) + 3rem)" }}
+        >
           <CircleDot className="h-3 w-3" />
           LIVE
           {item.viewers != null && item.viewers > 0 ? ` · ${formatViewers(item.viewers)}` : ""}
         </span>
       )}
 
-      {/* Right rail actions — above swipe zone, taps never start a drag */}
+      {/* Right rail actions — above swipe zone, taps never start a drag.
+          Compact density on short (landscape) viewports so 5 buttons fit. */}
       {isCurrent && (
-        <div className="absolute bottom-24 right-2 z-20 flex flex-col items-center gap-4">
+        <div
+          className="absolute right-2 z-20 flex max-h-[calc(100dvh-10rem)] flex-col items-center gap-2.5 overflow-y-auto pb-1 [@media(max-height:500px)]:gap-1.5"
+          style={{ bottom: "calc(max(1rem, env(safe-area-inset-bottom)) + 3.5rem)" }}
+        >
+          <RailButton
+            label="Previous"
+            onClick={onPrev}
+            disabled={!canGoPrev}
+            className="max-h-500:hidden"
+          >
+            <ChevronUp className="h-5 w-5" />
+          </RailButton>
+          <RailButton
+            label="Next"
+            onClick={onNext}
+            disabled={!canGoNext}
+            className="max-h-500:hidden"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </RailButton>
           {resolved?.kind === "hls" && (
             <RailButton label={playing ? "Pause" : "Play"} onClick={togglePlay}>
-              {playing ? <Pause className="h-6 w-6" /> : <Play className="h-6 w-6" />}
+              {playing ? <Pause className="h-5 w-5" /> : <Play className="h-5 w-5" />}
             </RailButton>
           )}
           <RailButton
@@ -284,23 +342,32 @@ function SwipeCard({
             onClick={() => onToggleLike(item)}
             aria-pressed={liked}
           >
-            <Heart className={cn("h-6 w-6", liked && "fill-red-500 text-red-500")} />
+            <Heart className={cn("h-5 w-5", liked && "fill-red-500 text-red-500")} />
           </RailButton>
           <RailButton
             label={item.is_live ? "Record live stream" : "Download"}
             onClick={() => void handleDownload()}
           >
-            <Download className="h-6 w-6" />
+            <Download className="h-5 w-5" />
           </RailButton>
           <RailButton
             label="Open source page"
             onClick={() => void openExternal(item.url).catch(console.error)}
           >
-            <ExternalLink className="h-6 w-6" />
+            <ExternalLink className="h-5 w-5" />
           </RailButton>
           {onInfo && (
             <RailButton label="Details" onClick={() => onInfo(item)}>
-              <ScanFace className="h-6 w-6" />
+              <ScanFace className="h-5 w-5" />
+            </RailButton>
+          )}
+          {showMuteToggle && (
+            <RailButton
+              label={muted === false ? "Mute" : "Unmute"}
+              aria-pressed={muted === false}
+              onClick={onToggleMute}
+            >
+              {muted === false ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
             </RailButton>
           )}
         </div>
@@ -347,6 +414,7 @@ function RailButton({
   label,
   onClick,
   children,
+  className,
   ...rest
 }: {
   label: string;
@@ -359,7 +427,10 @@ function RailButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex h-12 w-12 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+      className={cn(
+        "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95 disabled:opacity-30 [@media(max-height:500px)]:h-9 [@media(max-height:500px)]:w-9",
+        className,
+      )}
       {...rest}
     >
       {children}
@@ -377,8 +448,20 @@ export interface SwipeFeedProps {
 
 export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: SwipeFeedProps) {
   // Feed-level mute persists across swipes (session state, not persisted).
-  const [muted, setMuted] = useState(true);
-  const onToggleMute = useCallback(() => setMuted((m) => !m), []);
+  // null = user hasn't toggled yet: HlsVideoPlayer tries unmuted autoplay and
+  // shows its own "Tap to unmute" pill if the browser blocks it, instead of
+  // us forcing muted=true on every card. Embed cards can't be muted from the
+  // parent (cross-origin iframe) — their controls live inside the embed.
+  const [muted, setMuted] = useState<boolean | null>(null);
+  const onToggleMute = useCallback(() => {
+    setMuted((m) => (m === null ? true : !m));
+  }, []);
+  // Mirror real element state reported by the current player (autoplay
+  // fallback muted it, or the user tapped its unmute pill): the buttons
+  // must never claim "Mute" while the element is already silent.
+  const onPlayerMutedChange = useCallback((m: boolean) => {
+    setMuted((prev) => (prev === m ? prev : m));
+  }, []);
   const {
     items,
     currentIndex,
@@ -407,6 +490,8 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
   } | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const wheelLockRef = useRef(0);
+  /** Timestamp of the last real drag; the click it still fires must not toggle play. */
+  const lastDragEndRef = useRef(0);
 
   // Lock page scroll while the full-screen feed is mounted.
   useEffect(() => {
@@ -491,7 +576,12 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
       const deltaY = drag.lastY - drag.startY;
       dragRef.current = null;
       setDragOffset(null);
-      if (Math.abs(deltaY) > 10) commit(deltaY);
+      if (Math.abs(deltaY) > 10) {
+        // The browser still fires a click after pointerup on the video
+        // surface — swallow it so a swipe doesn't toggle play/pause.
+        lastDragEndRef.current = Date.now();
+        commit(deltaY);
+      }
     },
     [commit],
   );
@@ -499,6 +589,15 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
   const onPointerCancel = useCallback(() => {
     dragRef.current = null;
     setDragOffset(null);
+  }, []);
+
+  // Capture-phase click guard: a click landing <400ms after a real drag
+  // is the synthetic tail of that drag, not a user tap.
+  const onClickCapture = useCallback((e: React.MouseEvent) => {
+    if (Date.now() - lastDragEndRef.current < 400) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
   }, []);
 
   // Keyboard ↑/↓ parity (desktop).
@@ -539,6 +638,10 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
       ? `translateY(${baseOffset + dragOffset}px)`
       : `translateY(${-currentIndex * 100}dvh)`;
   const trackTransition = dragOffset !== null ? "none" : SWIPE_TRANSITION;
+  const currentResolved =
+    currentIndex >= 0 && currentIndex < items.length
+      ? resolved.get(swipeItemKey(items[currentIndex]))
+      : undefined;
 
   return (
     <div
@@ -551,6 +654,7 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onClickCapture={onClickCapture}
     >
       {/* Top bar */}
       <div className="absolute inset-x-0 top-0 z-30 flex items-center justify-between px-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -568,16 +672,18 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
           <span className="rounded-full bg-black/55 px-2.5 py-1 text-xs text-white/85">
             {items.length > 0 ? `${currentIndex + 1} / ${items.length}` : ""}
           </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={muted ? "Unmute" : "Mute"}
-            aria-pressed={!muted}
-            onClick={onToggleMute}
-            className="h-11 w-11 rounded-full bg-black/55 text-white hover:bg-black/75"
-          >
-            {muted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
-          </Button>
+          {currentResolved?.kind === "hls" && (
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={muted === false ? "Mute" : "Unmute"}
+              aria-pressed={muted === false}
+              onClick={onToggleMute}
+              className="h-11 w-11 rounded-full bg-black/55 text-white hover:bg-black/75"
+            >
+              {muted === false ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -611,6 +717,19 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
         </div>
       ) : (
         <>
+          {/* Right-edge swipe zone — rendered BEFORE the track on purpose.
+              The track is transformed (its own stacking context), so it
+              always paints above this sibling zone; that keeps the card
+              rail (inside the track) clickable where it overlaps the zone,
+              while touches over embed iframes still land on the zone.
+              Gesture handlers live on the root and receive bubbled events. */}
+          <div
+            aria-hidden="true"
+            data-testid="swipe-zone"
+            className="absolute right-0 top-0 z-10 h-full w-[65px]"
+            style={{ touchAction: "none" }}
+          />
+
           {/* Vertical track — only window items mounted (≤3 cards).
               Each slide is absolutely positioned at its index offset; the
               track itself translates by -currentIndex (prototype model). */}
@@ -634,6 +753,12 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
                   onToggleLike={onToggleLike}
                   onRetryResolve={retryResolve}
                   onInfo={onInfo}
+                  onNext={goNext}
+                  onPrev={goPrev}
+                  canGoNext={hasMore || currentIndex < items.length - 1}
+                  canGoPrev={currentIndex > 0}
+                  onToggleMute={onToggleMute}
+                  onPlayerMutedChange={onPlayerMutedChange}
                 />
               </div>
             ))}
@@ -658,44 +783,11 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
             )}
           </div>
 
-          {/* Right-edge swipe zone (prototype) — must stay a *live* hit target
-              above the embed iframe (touches inside an iframe never reach the
-              parent, which is the whole reason the prototype uses a zone).
-              Gesture handlers live on the root and receive bubbled events from
-              here; rail buttons (z-20) sit above and exclude drags via closest(). */}
-          <div
-            aria-hidden="true"
-            data-testid="swipe-zone"
-            className="absolute right-0 top-0 z-10 h-full w-[65px]"
-            style={{ touchAction: "none" }}
-          />
-
-          {/* Prev / Next affordances (desktop + discoverability) */}
-          <div className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-20 flex -translate-x-1/2 gap-2">
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Previous"
-              disabled={currentIndex <= 0}
-              onClick={goPrev}
-              className="h-11 w-11 rounded-full bg-black/55 text-white hover:bg-black/75 disabled:opacity-30"
-            >
-              <ChevronUp className="h-5 w-5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Next"
-              disabled={!hasMore && currentIndex >= items.length - 1}
-              onClick={goNext}
-              className="h-11 w-11 rounded-full bg-black/55 text-white hover:bg-black/75 disabled:opacity-30"
-            >
-              <ChevronDown className="h-5 w-5" />
-            </Button>
-          </div>
+          {/* Prev/Next live in the card's right rail now; the bottom-center
+              cluster collided with metadata/hint pill on phones. */}
 
           {!hasSwiped && (
-            <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 -translate-x-1/2 rounded-full border border-white/20 bg-black/75 px-4 py-2 text-sm text-white/85">
+            <div className="pointer-events-none absolute bottom-24 left-1/2 z-20 max-w-[85vw] -translate-x-1/2 whitespace-nowrap rounded-full border border-white/20 bg-black/75 px-4 py-2 text-sm text-white/85">
               Swipe right edge ↑↓ for next
             </div>
           )}
