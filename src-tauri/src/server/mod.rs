@@ -1434,7 +1434,13 @@ async fn proxy_remote_media(
             .get(url)
             .header("Referer", &referer)
             .header("Origin", "https://chaturbate.com")
-            .header("User-Agent", crate::sites::BROWSER_UA);
+            .header("User-Agent", crate::sites::BROWSER_UA)
+            .header("Accept", "application/vnd.apple.mpegurl, */*")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Site", "cross-site")
+            .header("Connection", "keep-alive");
         if let Some(ref cookie) = cookie {
             req = req.header("Cookie", cookie.as_str());
         }
@@ -1451,6 +1457,17 @@ async fn proxy_remote_media(
         if status.is_success() {
             tracing::debug!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
         } else {
+            // Log response headers to understand what mmcdn expects
+            let resp_headers: Vec<String> = upstream
+                .headers()
+                .iter()
+                .map(|(k, v)| format!("{}: {:?}", k, v.to_str().unwrap_or("")))
+                .collect();
+            tracing::warn!(
+                "[media-proxy] mmcdn {status} {} headers={:?}",
+                &url[..url.len().min(90)],
+                resp_headers
+            );
             tracing::warn!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
         }
         let ct = upstream
