@@ -2499,6 +2499,24 @@ impl AppState {
             .unwrap_or_else(|| "custom".to_string());
 
         if site_id == "chaturbate" {
+            // Native edge AJAX first: mmcdn fingerprint-checks TLS, so yt-dlp
+            // 403s the playlist on every client (incl. Android). The native
+            // path yields the muxed master manifest; an offline/private
+            // verdict is final. Fall back to yt-dlp only on parse misses.
+            match crate::sites::adapters::chaturbate::resolve_livestream_urls_native(
+                &self.site_ctx,
+                url,
+            )
+            .await
+            {
+                Ok(pair) => return Ok(pair),
+                Err(e) if crate::sites::adapters::chaturbate::is_room_unavailable(&e) => {
+                    return Err(e);
+                }
+                Err(e) => {
+                    tracing::info!("[chaturbate] native resolve failed, trying yt-dlp: {e}");
+                }
+            }
             return crate::sites::urls::resolve_cam_stream_urls(&self.site_ctx, &site_id, url)
                 .await;
         }
@@ -2539,6 +2557,49 @@ impl AppState {
         }
 
         Ok((self.resolve_stream_url(url).await?, None))
+    }
+
+    /// Wrap a resolved live HLS URL for WebView playback.
+    ///
+    /// Cam edge CDNs (Chaturbate mmcdn, Stripchat) are TLS-fingerprint and
+    /// Referer/cookie gated: a bare `<video src>` from the WebView 403s.
+    /// When a loopback media server is running (desktop always; Android
+    /// local too), hand the player the `/api/media/proxy` URL instead —
+    /// the proxy replays the request with the room Referer, vault cookie,
+    /// and (for mmcdn) a Chrome TLS profile, and rewrites playlist URIs
+    /// so segments follow the same path. Returns the URL unchanged when
+    /// no loopback server is up (headless `archhive-serve` LAN clients
+    /// talk to the remote host's own proxy via `remoteFetch` paths).
+    ///
+    /// If `caller_token` is provided (from the authenticated request), it is
+    /// used in the proxy URL instead of the primary server token. This prevents
+    /// primary token disclosure to secondary token holders.
+    pub fn proxied_livestream_url(
+        &self,
+        stream_url: &str,
+        room_url: &str,
+        caller_token: Option<&str>,
+    ) -> String {
+        // Check if we're running on a LAN server (not loopback). If so, don't
+        // embed the primary token; use the caller's token if provided.
+        let is_lan_server = self
+            .lan_server
+            .lock()
+            .as_ref()
+            .map(|s| !s.loopback)
+            .unwrap_or(false);
+
+        let token = if is_lan_server {
+            caller_token.map(str::to_string)
+        } else {
+            self.loopback_token()
+        };
+
+        let Some(token) = token else {
+            return stream_url.to_string();
+        };
+        let port = self.db.get_settings().map(|s| s.lan_port).unwrap_or(8787);
+        crate::server::proxy_media_url_public(stream_url, room_url, &token, port)
     }
 
     pub async fn generate_missing_thumbs(&self) -> AppResult<crate::models::ThumbGenResult> {

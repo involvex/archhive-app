@@ -436,14 +436,29 @@ pub async fn resolve_livestream(
     url: String,
 ) -> CmdResult<serde_json::Value> {
     let embed_url = crate::sites::urls::derive_embed_url(&url);
-    // Try yt-dlp stream URL resolution first. If it fails, fall back to the
+    // Resolve via the native/yt-dlp cascade. If it fails, fall back to the
     // embed iframe (e.g. Chaturbate affiliate embed with embed_video_only=1).
     // The failure reason is surfaced as `stream_error` so the UI can show why
     // direct HLS was unavailable (cookies, separate A/V, expired session…).
     // `audio_url` carries a separate audio chunklist for cams that serve split
     // audio/video streams; the player syncs it with the video element.
+    //
+    // On success cam URLs are proxy-wrapped (Referer/cookie/TLS-gated CDNs
+    // 403 a bare WebView fetch; see `AppState::proxied_livestream_url`).
+    let site_id = state
+        .sites
+        .detect(&url)
+        .unwrap_or_else(|| "custom".to_string());
+    let wrap = |u: &str| -> String {
+        if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
+            // Local IPC: no caller token (loopback falls back to its own).
+            state.proxied_livestream_url(u, &url, None)
+        } else {
+            u.to_string()
+        }
+    };
     let (stream_url, audio_url, stream_error) = match state.resolve_livestream_urls(&url).await {
-        Ok((v, a)) => (v, a, String::new()),
+        Ok((v, a)) => (wrap(&v), a.as_deref().map(wrap), String::new()),
         Err(e) => {
             tracing::warn!(
                 "resolve_stream_url failed for live stream, falling back to embed iframe: {}",

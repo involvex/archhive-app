@@ -37,6 +37,10 @@ tokio = { version = "1", features = ["full", "test-util"] }
 rusqlite = { version = "0.41", features = ["bundled", "backup"] }
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "cookies", "charset", "http2", "rustls-tls", "rustls-tls-webpki-roots", "stream"] }
+# Browser-TLS-impersonating client for CDNs that fingerprint JA3/JA4
+# (Chaturbate's mmcdn edge 403s plain reqwest/yt-dlp even with UA+Referer).
+wreq = { version = "6.0.0-rc.31", default-features = false, features = ["json", "form", "stream", "cookies", "webpki-roots", "tokio-rt"] }
+wreq-util = "3.0.0-rc.14"
 scraper = "0.27"
 html-escape = "0.1"
 regex = "1"

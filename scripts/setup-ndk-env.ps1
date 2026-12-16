@@ -138,6 +138,20 @@ if ($ndkPath -and (Test-Path $ndkPath)) {
             $env:PATH = "$ndkBin;$env:PATH"
         }
 
+        # wreq/btls-sys (Chaturbate mmcdn impersonation): its BoringSSL CMake
+        # configure needs the Android system name forced (msys2 cmake detects
+        # a MinGW host and links the compiler test with mingw flags), and its
+        # bindgen step needs the API-versioned clang triple (NDK 30 headers
+        # reject the bare aarch64-linux-android triple). The wrapper toolchain
+        # includes the NDK toolchain then forces CMAKE_SYSTEM_NAME=Android.
+        $wrapperToolchain = Join-Path $PSScriptRoot "cmake\android.toolchain.cmake"
+        if (Test-Path $wrapperToolchain) {
+            $env:CMAKE_TOOLCHAIN_FILE_aarch64_linux_android = $wrapperToolchain
+            $env:BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID = "--target=aarch64-linux-android$apiLevel"
+            Write-Host "  btls/wreq: CMAKE_TOOLCHAIN_FILE_aarch64_linux_android=$wrapperToolchain"
+            Write-Host "  btls/wreq: BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID=$env:BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID"
+        }
+
         Write-Host "NDK toolchain configured:"
         Write-Host "  NDK=$ndkPath"
         Write-Host "  API=$apiLevel"

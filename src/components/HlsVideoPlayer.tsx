@@ -20,6 +20,8 @@ export interface HlsVideoPlayerProps {
   playsInline?: boolean;
   preload?: "none" | "metadata" | "auto";
   className?: string;
+  /** Classes for the outer wrapper div (e.g. flex centering for contain-fit). */
+  wrapperClassName?: string;
   style?: React.CSSProperties;
   crossOrigin?: "anonymous" | "use-credentials";
   poster?: string;
@@ -37,6 +39,12 @@ export interface HlsVideoPlayerProps {
   onPause?: () => void;
   onPlay?: () => void;
   onEnded?: () => void;
+  /**
+   * Fired whenever the element's effective mute state changes (autoplay
+   * fallback to muted, the "Tap to unmute" pill, or parent-driven toggles).
+   * Lets parents mirror real element state instead of guessing it.
+   */
+  onMutedChange?: (muted: boolean) => void;
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -58,6 +66,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       playsInline = true,
       preload = "metadata",
       className,
+      wrapperClassName,
       style,
       crossOrigin,
       poster,
@@ -69,6 +78,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       onPause,
       onPlay,
       onEnded,
+      onMutedChange,
     }: HlsVideoPlayerProps,
     ref: Ref<HTMLVideoElement>,
   ) => {
@@ -351,6 +361,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
         className={cn(
           "relative size-full min-h-0",
           fullscreenButton && fullscreen.appFullscreen && APP_FULLSCREEN_CLASS,
+          wrapperClassName,
         )}
       >
         <video
@@ -394,6 +405,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
             if (video && !video.muted && video.volume > 0) {
               setNeedsUnmute(false);
             }
+            if (video) onMutedChange?.(video.muted || video.volume === 0);
             syncAudio("volume");
           }}
         >

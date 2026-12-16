@@ -2,7 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use axum::{
     body::Body,
-    extract::{Path, Query, State},
+    extract::{Extension, Path, Query, State},
     http::{header, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -490,7 +490,7 @@ fn advertise_mdns(port: u16) -> AppResult<ServiceDaemon> {
 
 async fn auth_middleware(
     State(state): State<ApiState>,
-    req: Request<axum::body::Body>,
+    mut req: Request<axum::body::Body>,
     next: Next,
 ) -> Response {
     if req.uri().path() == "/api/health" || !req.uri().path().starts_with("/api/") {
@@ -549,6 +549,10 @@ async fn auth_middleware(
     {
         return (StatusCode::FORBIDDEN, "insufficient scope (read token)").into_response();
     }
+
+    // Store the authenticated token in request extensions so handlers can use it
+    // (e.g. to embed the caller's token in proxy URLs instead of the primary token).
+    req.extensions_mut().insert(provided);
     next.run(req).await
 }
 
@@ -1271,18 +1275,42 @@ async fn resolve_stream_url(
 
 async fn resolve_livestream(
     State(state): State<ApiState>,
+    // Auth middleware inserts the caller's token as a `String` extension;
+    // `Option<Extension<_>>` because unauthenticated loopback requests have
+    // none. (A full `Request` extractor here would consume the body before
+    // `Json` and break the axum Handler bound.)
+    caller: Option<Extension<String>>,
     Json(body): Json<ResolveBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let embed_url = crate::sites::urls::derive_embed_url(&body.url);
-    // Try yt-dlp stream URL resolution first. If it fails, fall back to the
+    // Resolve via the native/yt-dlp cascade. If it fails, fall back to the
     // embed iframe (e.g. Chaturbate affiliate embed with embed_video_only=1).
     // The failure reason is surfaced as `stream_error` so the UI can show why
     // direct HLS was unavailable (cookies, separate A/V, expired session…).
     // `audio_url` carries a separate audio chunklist for cams that serve split
     // audio/video streams; the player syncs it with the video element.
+    //
+    // On success the URLs are proxy-wrapped: cam CDNs are Referer/cookie and
+    // (mmcdn) TLS-fingerprint gated, so a bare WebView fetch 403s. The proxy
+    // replays with the room Referer + vault cookie and rewrites playlists.
+    let site_id = state
+        .app
+        .sites
+        .detect(&body.url)
+        .unwrap_or_else(|| "custom".to_string());
+    // Embed the caller's token (set by auth_middleware) in proxy URLs
+    // instead of the primary token.
+    let caller_token = caller.as_ref().map(|Extension(t)| t.as_str());
+    let wrap = |u: &str| -> String {
+        if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
+            state.app.proxied_livestream_url(u, &body.url, caller_token)
+        } else {
+            u.to_string()
+        }
+    };
     let (stream_url, audio_url, stream_error) =
         match state.app.resolve_livestream_urls(&body.url).await {
-            Ok((v, a)) => (v, a, String::new()),
+            Ok((v, a)) => (wrap(&v), a.as_deref().map(wrap), String::new()),
             Err(e) => {
                 tracing::warn!(
                     "resolve_stream_url failed for live stream, falling back to embed iframe: {}",
@@ -1350,67 +1378,173 @@ async fn proxy_remote_media(
         .unwrap_or("https://www.pornhub.com/")
         .to_string();
 
-    let client = reqwest::Client::builder()
-        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        .build()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Determine the site from the referer to validate the target host and
+    // select the correct vault cookie. Unknown sites get no cookie.
+    let site = site_id_from_referer(&referer);
 
-    let mut req = client.get(url).header("Referer", &referer);
+    // Validate that the target URL host is an allowed CDN for the referer site.
+    // This prevents cookie exfiltration to attacker-controlled hosts.
+    let host_allowed = site.is_some_and(|s| is_allowed_cdn_host(s, url));
 
+    // mmcdn (Chaturbate edge) fingerprint-checks TLS: plain reqwest gets a
+    // 403 even with the right UA/Referer/cookie, so mmcdn hosts go through
+    // the Chrome-emulating client. Everything else keeps the cheap client.
+    let is_mmcdn = site == Some("chaturbate") && host_allowed;
+
+    // Only attach the vault cookie if the target host is validated for this site.
     let cookie = params
         .get("cookie")
         .filter(|c| !c.is_empty())
         .cloned()
         .or_else(|| {
-            let site = site_id_from_referer(&referer)?;
-            state.app.vault.cookie_header(site).ok().flatten()
+            if host_allowed {
+                let site = site?;
+                state.app.vault.cookie_header(site).ok().flatten()
+            } else {
+                None
+            }
         });
-    if let Some(ref cookie) = cookie {
-        req = req.header("Cookie", cookie.as_str());
-    }
-    if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        req = req.header(header::RANGE, range);
-    }
 
-    let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let status =
-        StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-    let content_type = upstream
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("application/octet-stream")
-        .to_string();
-    let content_length = upstream
-        .headers()
-        .get(reqwest::header::CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let content_range = upstream
-        .headers()
-        .get(reqwest::header::CONTENT_RANGE)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
-    let accept_ranges = upstream
-        .headers()
-        .get(reqwest::header::ACCEPT_RANGES)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_string);
+    type ProxiedStream = std::pin::Pin<
+        Box<dyn futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send>,
+    >;
+    let (status, content_type, content_length, content_range, accept_ranges, body_text, stream): (
+        StatusCode,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<ProxiedStream>,
+    ) = if is_mmcdn {
+        let client = crate::sites::adapters::chaturbate::impersonating_client()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let mut req = client
+            .get(url)
+            .header("Referer", &referer)
+            .header("User-Agent", crate::sites::BROWSER_UA);
+        if let Some(ref cookie) = cookie {
+            req = req.header("Cookie", cookie.as_str());
+        }
+        if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+            req = req.header(header::RANGE, range);
+        }
+        let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let status =
+            StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        let ct = upstream
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let cl = upstream
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let cr = upstream
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ar = upstream
+            .headers()
+            .get(header::ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let is_hls =
+            url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
+        if is_hls {
+            let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            (status, ct, cl, cr, ar, Some(text), None)
+        } else {
+            let bytes_stream = upstream
+                .bytes_stream()
+                .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
+            (
+                status,
+                ct,
+                cl,
+                cr,
+                ar,
+                None,
+                Some(Box::pin(bytes_stream) as _),
+            )
+        }
+    } else {
+        let client = reqwest::Client::builder()
+            .user_agent(crate::sites::BROWSER_UA)
+            .build()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let mut req = client.get(url).header("Referer", &referer);
+        if let Some(ref cookie) = cookie {
+            req = req.header("Cookie", cookie.as_str());
+        }
+        if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+            req = req.header(header::RANGE, range);
+        }
+        let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let status =
+            StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        let ct = upstream
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("application/octet-stream")
+            .to_string();
+        let cl = upstream
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let cr = upstream
+            .headers()
+            .get(header::CONTENT_RANGE)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let ar = upstream
+            .headers()
+            .get(header::ACCEPT_RANGES)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let is_hls =
+            url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
+        if is_hls {
+            let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            (status, ct, cl, cr, ar, Some(text), None)
+        } else {
+            let bytes_stream = upstream
+                .bytes_stream()
+                .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
+            (
+                status,
+                ct,
+                cl,
+                cr,
+                ar,
+                None,
+                Some(Box::pin(bytes_stream) as _),
+            )
+        }
+    };
 
-    let looks_hls = url.to_lowercase().contains(".m3u8")
-        || content_type.contains("mpegurl")
-        || content_type.contains("m3u8");
+    let looks_hls = body_text.is_some();
 
     if looks_hls {
-        let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let text = body_text.unwrap();
         let port = state
             .app
             .db
             .get_settings()
             .map(|s| s.lan_port)
             .unwrap_or(8787);
+        // Use the token from the proxy request (caller's token) instead of the
+        // primary server token. This prevents primary token disclosure in
+        // rewritten segment URLs.
+        let proxy_token = params.get("token").cloned().unwrap_or_default();
         // Cookie is re-attached from the vault on each segment request via referer.
-        let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &state.token);
+        let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &proxy_token);
         let mut response = rewritten.into_response();
         *response.status_mut() = status;
         response.headers_mut().insert(
@@ -1423,9 +1557,7 @@ async fn proxy_remote_media(
         return Ok(response);
     }
 
-    let stream = upstream
-        .bytes_stream()
-        .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
+    let stream = stream.expect("non-HLS branch carries a byte stream");
     let mut response = Body::from_stream(stream).into_response();
     *response.status_mut() = status;
     if let Ok(v) = HeaderValue::from_str(&content_type) {
@@ -1473,10 +1605,102 @@ fn site_id_from_referer(referer: &str) -> Option<&'static str> {
         ("eporner.com", "eporner"),
         ("thethothub.com", "thothub"),
         ("thisvid.com", "thisvid"),
+        ("chaturbate.com", "chaturbate"),
+        ("stripchat.com", "stripchat"),
     ]
     .into_iter()
     .find(|(domain, _)| host == *domain || host.ends_with(&format!(".{domain}")))
     .map(|(_, site)| site)
+}
+
+/// Validate that the target URL host is an allowed CDN for the given site.
+/// Returns true if the cookie may be attached, false otherwise.
+fn is_allowed_cdn_host(site: &str, target_url: &str) -> bool {
+    let target_host = match url::Url::parse(target_url) {
+        Ok(u) => match u.host_str() {
+            Some(h) => h.to_ascii_lowercase(),
+            None => return false,
+        },
+        Err(_) => return false,
+    };
+
+    match site {
+        // Chaturbate uses mmcdn.com edge servers
+        "chaturbate" => target_host == "mmcdn.com" || target_host.ends_with(".mmcdn.com"),
+        // Stripchat uses its own CDN domains
+        "stripchat" => {
+            target_host == "media.stripchat.com"
+                || target_host.ends_with(".media.stripchat.com")
+                || target_host == "stripchat.com"
+                || target_host.ends_with(".stripchat.com")
+        }
+        // PornHub CDN domains
+        "pornhub" => {
+            target_host == "cdn.pornhub.com"
+                || target_host.ends_with(".cdn.pornhub.com")
+                || target_host == "pornhub.com"
+                || target_host.ends_with(".pornhub.com")
+        }
+        // XVideos CDN domains
+        "xvideos" => {
+            target_host == "cdn.xvideos.com"
+                || target_host.ends_with(".cdn.xvideos.com")
+                || target_host == "xvideos.com"
+                || target_host.ends_with(".xvideos.com")
+        }
+        // xHamster CDN domains
+        "xhamster" => {
+            target_host == "cdn.xhamster.com"
+                || target_host.ends_with(".cdn.xhamster.com")
+                || target_host == "xhamster.com"
+                || target_host.ends_with(".xhamster.com")
+        }
+        // XNXX CDN domains
+        "xnxx" => {
+            target_host == "cdn.xnxx.com"
+                || target_host.ends_with(".cdn.xnxx.com")
+                || target_host == "xnxx.com"
+                || target_host.ends_with(".xnxx.com")
+        }
+        // YouPorn CDN domains
+        "youporn" => {
+            target_host == "cdn.youporn.com"
+                || target_host.ends_with(".cdn.youporn.com")
+                || target_host == "youporn.com"
+                || target_host.ends_with(".youporn.com")
+        }
+        // RedGifs CDN domains
+        "redgifs" => {
+            target_host == "media.redgifs.com"
+                || target_host.ends_with(".media.redgifs.com")
+                || target_host == "thumbs.redgifs.com"
+                || target_host.ends_with(".thumbs.redgifs.com")
+                || target_host == "redgifs.com"
+                || target_host.ends_with(".redgifs.com")
+        }
+        // Eporner CDN domains
+        "eporner" => {
+            target_host == "cdn.eporner.com"
+                || target_host.ends_with(".cdn.eporner.com")
+                || target_host == "eporner.com"
+                || target_host.ends_with(".eporner.com")
+        }
+        // ThotHub CDN domains
+        "thothub" => {
+            target_host == "cdn.thethothub.com"
+                || target_host.ends_with(".cdn.thethothub.com")
+                || target_host == "thethothub.com"
+                || target_host.ends_with(".thethothub.com")
+        }
+        // ThisVid CDN domains
+        "thisvid" => {
+            target_host == "cdn.thisvid.com"
+                || target_host.ends_with(".cdn.thisvid.com")
+                || target_host == "thisvid.com"
+                || target_host.ends_with(".thisvid.com")
+        }
+        _ => false,
+    }
 }
 
 fn rewrite_m3u8_for_proxy(
@@ -1551,6 +1775,10 @@ fn resolve_playlist_uri(uri: &str, base: Option<&url::Url>) -> String {
 /// Build a proxy URL for a remote CDN stream. `token` is appended as the
 /// `token` query param when non-empty so the unauthenticated-surface loopback
 /// server accepts the request (WebView media loads cannot set headers).
+pub(crate) fn proxy_media_url_public(url: &str, referer: &str, token: &str, port: u16) -> String {
+    proxy_media_url(url, referer, token, port)
+}
+
 fn proxy_media_url(url: &str, referer: &str, token: &str, port: u16) -> String {
     let auth = if token.is_empty() {
         String::new()
