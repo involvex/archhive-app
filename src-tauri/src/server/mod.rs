@@ -1353,6 +1353,125 @@ async fn record_livestream(
         })
 }
 
+/// Byte stream returned by the media proxy for non-HLS bodies.
+type ProxiedStream = std::pin::Pin<
+    Box<dyn futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send>,
+>;
+
+/// Rendition identity of an mmcdn playlist URL: `chunklist_<index>_<kind>`.
+///
+/// mmcdn child playlists are named `chunklist_<index>_<kind>_<id>_llhls.m3u8`;
+/// the `<id>` part is stable per stream, so matching on the first three
+/// components maps an expired-session request onto the same rendition in a
+/// freshly resolved master manifest.
+fn playlist_rendition_key(url: &str) -> Option<String> {
+    let path = url::Url::parse(url).ok()?.path().to_string();
+    let name = path.rsplit('/').next()?;
+    let mut parts = name.split('_');
+    let kind_word = parts.next()?;
+    let index = parts.next()?;
+    let media = parts.next()?;
+    if kind_word != "chunklist" || index.is_empty() || media.is_empty() {
+        return None;
+    }
+    Some(format!("{kind_word}_{index}_{media}"))
+}
+
+/// Collect the child playlist URIs referenced by an HLS manifest.
+///
+/// Covers both bare URI lines (variant playlists) and `URI="..."` attributes
+/// (alternate renditions / audio groups).
+fn playlist_child_uris(manifest: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in manifest.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        if let Some(start) = trimmed.find("URI=\"") {
+            let rest = &trimmed[start + 5..];
+            if let Some(end) = rest.find('"') {
+                out.push(rest[..end].to_string());
+            }
+        } else if !trimmed.starts_with('#') {
+            out.push(trimmed.to_string());
+        }
+    }
+    out
+}
+
+/// Map an expired-session playlist request onto the equivalent URL from a
+/// freshly resolved mmcdn master manifest.
+///
+/// mmcdn child playlists carry a `?session=<uuid>` that expires after a few
+/// minutes; the upstream answers `403` with `x-reason: "w3: session_missed"`.
+/// A fresh resolve returns a new master whose children carry a new session,
+/// so map the requested rendition onto the fresh manifest and retry there.
+async fn refresh_mmcdn_session_url(
+    client: &wreq::Client,
+    fresh_master: &str,
+    requested: &str,
+    referer: &str,
+    cookie: Option<&str>,
+    range: Option<&str>,
+) -> Result<String, String> {
+    let mut req = client
+        .get(fresh_master)
+        .header("Referer", referer)
+        .header("Origin", "https://chaturbate.com")
+        .header("User-Agent", crate::sites::BROWSER_UA)
+        .header("Accept", "application/vnd.apple.mpegurl, */*")
+        .header("Accept-Language", "en-US,en;q=0.9");
+    if let Some(c) = cookie {
+        req = req.header("Cookie", c);
+    }
+    if let Some(r) = range {
+        req = req.header(header::RANGE, r);
+    }
+    let resp = req.send().await.map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("fresh master status {}", resp.status()));
+    }
+    let manifest = resp.text().await.map_err(|e| e.to_string())?;
+    match_refreshed_playlist_url(&manifest, fresh_master, requested)
+        .ok_or_else(|| "fresh master has no matching rendition".to_string())
+}
+
+/// Pick the URL in a freshly resolved master manifest that matches an
+/// expired-session playlist request.
+///
+/// The requested rendition (`chunklist_<index>_<kind>`) is preferred; a
+/// same-kind rendition is used as a fallback when the stream was re-cut.
+fn match_refreshed_playlist_url(
+    manifest: &str,
+    fresh_master: &str,
+    requested: &str,
+) -> Option<String> {
+    let base = url::Url::parse(fresh_master).ok();
+    let Some(wanted) = playlist_rendition_key(requested) else {
+        // A master-manifest request maps onto the fresh master directly.
+        if requested.to_lowercase().contains(".m3u8") {
+            return Some(fresh_master.to_string());
+        }
+        return None;
+    };
+    let wanted_kind = wanted.rsplit('_').next().unwrap_or_default().to_string();
+    let mut fallback: Option<String> = None;
+    for uri in playlist_child_uris(manifest) {
+        let absolute = resolve_playlist_uri(&uri, base.as_ref());
+        let Some(key) = playlist_rendition_key(&absolute) else {
+            continue;
+        };
+        if key == wanted {
+            return Some(absolute);
+        }
+        if fallback.is_none() && key.rsplit('_').next().unwrap_or_default() == wanted_kind {
+            fallback = Some(absolute);
+        }
+    }
+    fallback
+}
+
 /// Proxy a remote media URL through the LAN server so the WebView can play
 /// CDN streams that require a Referer (e.g. PornHub). Loopback-only use.
 ///
@@ -1398,11 +1517,20 @@ async fn proxy_remote_media(
         .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
         .is_some_and(|h| h == "mmcdn.com" || h.ends_with(".mmcdn.com"));
 
+    let referer_host = url::Url::parse(&referer)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string));
+    let target_host = url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+        .unwrap_or_default();
+
     // Only attach the vault cookie if the target host is validated for this site.
-    // IMPORTANT: mmcdn (Chaturbate edge) requires the SAME cookies used in the AJAX
-    // get_edge_hls_url_ajax call for token validation. Pass the full vault cookie.
-    // The HTTP 431 issue was fixed by NOT attaching cookie to the AJAX call itself
-    // (chaturbate.rs uses its own vault access), only to the mmcdn proxy requests.
+    // Scope the jar to cookies whose Netscape domain matches the referer host:
+    // vault entries can contain cookies for unrelated domains (merged import or
+    // yt-dlp rewriting the jar), and forwarding those to mmcdn pushes the
+    // request headers past its size limit (HTTP 431 "Request Header Fields Too
+    // Large") which froze live playback on Android.
     let cookie = params
         .get("cookie")
         .filter(|c| !c.is_empty())
@@ -1410,34 +1538,47 @@ async fn proxy_remote_media(
         .or_else(|| {
             if host_allowed {
                 let site = site?;
-                state.app.vault.cookie_header(site).ok().flatten()
+                let host = referer_host.as_deref()?;
+                state
+                    .app
+                    .vault
+                    .cookie_header_for_host(site, host)
+                    .ok()
+                    .flatten()
             } else {
                 None
             }
         });
 
-    type ProxiedStream = std::pin::Pin<
-        Box<dyn futures_util::Stream<Item = Result<axum::body::Bytes, std::io::Error>> + Send>,
-    >;
-    let (status, content_type, content_length, content_range, accept_ranges, body_text, stream): (
-        StatusCode,
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<ProxiedStream>,
-    ) = if is_mmcdn {
-        // mmcdn rejects JWT tokens that were already consumed (session_duplicated).
-        // On 403 session_duplicated, re-resolve the Chaturbate room for a fresh
-        // edge URL (new JWT token) and retry once.
+    struct Upstream {
+        status: StatusCode,
+        content_type: String,
+        content_length: Option<String>,
+        content_range: Option<String>,
+        accept_ranges: Option<String>,
+        /// URL the body actually came from (may be a refreshed session URL).
+        effective_url: String,
+        /// HLS manifest body (rewritten into proxy URLs before returning).
+        hls_text: Option<String>,
+        /// Plain-text error body for failed upstream requests.
+        error_text: Option<String>,
+        /// Raw byte stream for non-HLS bodies.
+        stream: Option<ProxiedStream>,
+    }
+
+    let upstream: Upstream = if is_mmcdn {
+        // mmcdn rejects edge tokens that were already consumed and expires the
+        // `?session=` id embedded in child playlists after a few minutes
+        // (`403` + `x-reason: "w3: session_missed"`). Both surface as a
+        // session error: re-resolve the room for a fresh edge URL and retry
+        // the request against the fresh session.
         let client = crate::sites::adapters::chaturbate::impersonating_client()
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
         let cookie_ref = cookie.as_deref();
         let mut retry_url = url.to_string();
         let mut retry_count: u32 = 0;
-        'retry: loop {
+        loop {
             let mut req = client
                 .get(&retry_url)
                 .header("Referer", &referer)
@@ -1455,86 +1596,149 @@ async fn proxy_remote_media(
             if let Some(r) = range {
                 req = req.header(header::RANGE, r);
             }
-            tracing::debug!("[media-proxy] mmcdn request: Referer={}, Cookie={}", &referer, cookie_ref.unwrap_or("none"));
-            let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            tracing::debug!(
+                "[media-proxy] mmcdn request host={target_host} cookie_bytes={}",
+                cookie_ref.map(str::len).unwrap_or(0)
+            );
+            let response = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
             let status =
-                StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+                StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
             if status.is_success() {
                 tracing::debug!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
-                let ct = upstream
+                let ct = response
                     .headers()
                     .get(header::CONTENT_TYPE)
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or("application/octet-stream")
                     .to_string();
-                let cl = upstream
+                let cl = response
                     .headers()
                     .get(header::CONTENT_LENGTH)
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string);
-                let cr = upstream
+                let cr = response
                     .headers()
                     .get(header::CONTENT_RANGE)
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string);
-                let ar = upstream
+                let ar = response
                     .headers()
                     .get(header::ACCEPT_RANGES)
                     .and_then(|v| v.to_str().ok())
                     .map(str::to_string);
-                let is_hls =
-                    url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
+                let is_hls = retry_url.to_lowercase().contains(".m3u8")
+                    || ct.contains("mpegurl")
+                    || ct.contains("m3u8");
                 if is_hls {
-                    let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-                    break (status, ct, cl, cr, ar, Some(text), None);
-                } else {
-                    let bytes_stream = upstream
-                        .bytes_stream()
-                        .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
-                    break (
+                    let text = response.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+                    break Upstream {
                         status,
-                        ct,
-                        cl,
-                        cr,
-                        ar,
-                        None,
-                        Some(Box::pin(bytes_stream) as _),
-                    );
+                        content_type: ct,
+                        content_length: cl,
+                        content_range: cr,
+                        accept_ranges: ar,
+                        effective_url: retry_url,
+                        hls_text: Some(text),
+                        error_text: None,
+                        stream: None,
+                    };
                 }
+                let bytes_stream = response
+                    .bytes_stream()
+                    .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
+                break Upstream {
+                    status,
+                    content_type: ct,
+                    content_length: cl,
+                    content_range: cr,
+                    accept_ranges: ar,
+                    effective_url: retry_url,
+                    hls_text: None,
+                    error_text: None,
+                    stream: Some(Box::pin(bytes_stream) as _),
+                };
+            }
+
+            let x_reason = response
+                .headers()
+                .get("x-reason")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            tracing::warn!(
+                "[media-proxy] mmcdn {status} host={target_host} reason={x_reason:?} cookie_bytes={}",
+                cookie_ref.map(str::len).unwrap_or(0)
+            );
+            let upstream_body = response.text().await.unwrap_or_default();
+            let error_text = if x_reason.is_empty() {
+                upstream_body
             } else {
-                let is_session_dup = upstream
-                    .headers()
-                    .get("x-reason")
-                    .and_then(|v| v.to_str().ok())
-                    .is_some_and(|v| v.contains("session_duplicated"));
-                let resp_headers: Vec<String> = upstream
-                    .headers()
-                    .iter()
-                    .map(|(k, v)| format!("{}: {:?}", k, v.to_str().unwrap_or("")))
-                    .collect();
+                format!("{x_reason}: {upstream_body}")
+            };
+            // `session_missed` (expired session id) and `session_duplicated`
+            // (token already consumed) both mean "get a fresh edge URL".
+            let is_session_error = x_reason.contains("session");
+            if is_session_error && retry_count == 0 && site == Some("chaturbate") {
+                retry_count += 1;
                 tracing::warn!(
-                    "[media-proxy] mmcdn {status} {} headers={:?}",
-                    &url[..url.len().min(90)],
-                    resp_headers
+                    "[media-proxy] mmcdn session expired ({x_reason}), re-resolving stream URL for a fresh session"
                 );
-                if is_session_dup && retry_count == 0 && site == Some("chaturbate") {
-                    tracing::warn!("[media-proxy] mmcdn session_duplicated, re-resolving stream URL for fresh token");
-                    retry_count += 1;
-                    match state.app.resolve_livestream_urls(&referer).await {
-                        Ok((new_url, _)) => {
-                            retry_url = state.app.proxied_livestream_url(&new_url, &referer, None);
-                            continue 'retry;
-                        }
-                        Err(e) => {
-                            tracing::warn!("[media-proxy] failed to re-resolve stream URL: {e}");
-                            break (status, String::new(), None, None, None, None, None);
-                        }
+                let fresh = match state.app.resolve_livestream_urls(&referer).await {
+                    Ok((fresh_master, _)) => fresh_master,
+                    Err(e) => {
+                        tracing::warn!("[media-proxy] failed to re-resolve stream URL: {e}");
+                        break Upstream {
+                            status,
+                            content_type: String::new(),
+                            content_length: None,
+                            content_range: None,
+                            accept_ranges: None,
+                            effective_url: retry_url,
+                            hls_text: None,
+                            error_text: Some(error_text),
+                            stream: None,
+                        };
                     }
-                } else {
-                    tracing::warn!("[media-proxy] mmcdn {status} {}", &url[..url.len().min(90)]);
-                    break (status, String::new(), None, None, None, None, None);
+                };
+                match refresh_mmcdn_session_url(
+                    client, &fresh, &retry_url, &referer, cookie_ref, range,
+                )
+                .await
+                {
+                    Ok(next) => {
+                        tracing::debug!(
+                            "[media-proxy] retrying mmcdn request with a freshly resolved session URL"
+                        );
+                        retry_url = next;
+                        continue;
+                    }
+                    Err(e) => {
+                        tracing::warn!("[media-proxy] failed to refresh mmcdn session: {e}");
+                        break Upstream {
+                            status,
+                            content_type: String::new(),
+                            content_length: None,
+                            content_range: None,
+                            accept_ranges: None,
+                            effective_url: retry_url,
+                            hls_text: None,
+                            error_text: Some(error_text),
+                            stream: None,
+                        };
+                    }
                 }
             }
+            break Upstream {
+                status,
+                content_type: String::new(),
+                content_length: None,
+                content_range: None,
+                accept_ranges: None,
+                effective_url: retry_url,
+                hls_text: None,
+                error_text: Some(error_text),
+                stream: None,
+            };
         }
     } else {
         let client = reqwest::Client::builder()
@@ -1548,55 +1752,69 @@ async fn proxy_remote_media(
         if let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
             req = req.header(header::RANGE, range);
         }
-        let upstream = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+        let response = req.send().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
         let status =
-            StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
-        let ct = upstream
+            StatusCode::from_u16(response.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
+        let ct = response
             .headers()
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .unwrap_or("application/octet-stream")
             .to_string();
-        let cl = upstream
+        let cl = response
             .headers()
             .get(header::CONTENT_LENGTH)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let cr = upstream
+        let cr = response
             .headers()
             .get(header::CONTENT_RANGE)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let ar = upstream
+        let ar = response
             .headers()
             .get(header::ACCEPT_RANGES)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let is_hls =
-            url.to_lowercase().contains(".m3u8") || ct.contains("mpegurl") || ct.contains("m3u8");
+        // Only a *successful* response is a manifest. A failed upstream (403
+        // from a gated CDN, 404) must surface as an error, not as a playlist
+        // whose body is an error page.
+        let is_hls = status.is_success()
+            && (url.to_lowercase().contains(".m3u8")
+                || ct.contains("mpegurl")
+                || ct.contains("m3u8"));
         if is_hls {
-            let text = upstream.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
-            (status, ct, cl, cr, ar, Some(text), None)
+            let text = response.text().await.map_err(|_| StatusCode::BAD_GATEWAY)?;
+            Upstream {
+                status,
+                content_type: ct,
+                content_length: cl,
+                content_range: cr,
+                accept_ranges: ar,
+                effective_url: url.to_string(),
+                hls_text: Some(text),
+                error_text: None,
+                stream: None,
+            }
         } else {
-            let bytes_stream = upstream
+            let bytes_stream = response
                 .bytes_stream()
                 .map(|r| r.map_err(|e| std::io::Error::other(e.to_string())));
-            (
+            Upstream {
                 status,
-                ct,
-                cl,
-                cr,
-                ar,
-                None,
-                Some(Box::pin(bytes_stream) as _),
-            )
+                content_type: ct,
+                content_length: cl,
+                content_range: cr,
+                accept_ranges: ar,
+                effective_url: url.to_string(),
+                hls_text: None,
+                error_text: None,
+                stream: Some(Box::pin(bytes_stream) as _),
+            }
         }
     };
 
-    let looks_hls = body_text.is_some();
-
-    if looks_hls {
-        let text = body_text.unwrap();
+    if let Some(text) = upstream.hls_text {
         let port = state
             .app
             .db
@@ -1617,9 +1835,13 @@ async fn proxy_remote_media(
             presented
         };
         // Cookie is re-attached from the vault on each segment request via referer.
-        let rewritten = rewrite_m3u8_for_proxy(&text, url, &referer, port, &proxy_token);
+        // Resolve relative playlist URIs against the URL the body came from —
+        // after a session refresh that is a *different* edge host than the
+        // one originally requested.
+        let rewritten =
+            rewrite_m3u8_for_proxy(&text, &upstream.effective_url, &referer, port, &proxy_token);
         let mut response = rewritten.into_response();
-        *response.status_mut() = status;
+        *response.status_mut() = upstream.status;
         response.headers_mut().insert(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/vnd.apple.mpegurl"),
@@ -1630,23 +1852,37 @@ async fn proxy_remote_media(
         return Ok(response);
     }
 
-    let stream = stream.expect("non-HLS branch carries a byte stream");
-    let mut response = Body::from_stream(stream).into_response();
-    *response.status_mut() = status;
-    if let Ok(v) = HeaderValue::from_str(&content_type) {
-        response.headers_mut().insert(header::CONTENT_TYPE, v);
+    // Non-HLS body: stream the upstream bytes through, or return the upstream
+    // error verbatim. A failed upstream (expired CDN session, 403, 404) must
+    // never panic — the player needs the HTTP status to recover, and a panic
+    // here kills the connection and leaves the UI frozen on its poster.
+    let mut response = match upstream.stream {
+        Some(stream) => Body::from_stream(stream).into_response(),
+        None => {
+            let body = match upstream.error_text {
+                Some(text) => text,
+                None => format!("upstream request failed ({})", upstream.status),
+            };
+            (upstream.status, body).into_response()
+        }
+    };
+    *response.status_mut() = upstream.status;
+    if !upstream.content_type.is_empty() {
+        if let Ok(v) = HeaderValue::from_str(&upstream.content_type) {
+            response.headers_mut().insert(header::CONTENT_TYPE, v);
+        }
     }
-    if let Some(len) = content_length {
+    if let Some(len) = upstream.content_length {
         if let Ok(v) = HeaderValue::from_str(&len) {
             response.headers_mut().insert(header::CONTENT_LENGTH, v);
         }
     }
-    if let Some(cr) = content_range {
+    if let Some(cr) = upstream.content_range {
         if let Ok(v) = HeaderValue::from_str(&cr) {
             response.headers_mut().insert(header::CONTENT_RANGE, v);
         }
     }
-    if let Some(ar) = accept_ranges {
+    if let Some(ar) = upstream.accept_ranges {
         if let Ok(v) = HeaderValue::from_str(&ar) {
             response.headers_mut().insert(header::ACCEPT_RANGES, v);
         }
@@ -2981,6 +3217,73 @@ mod loopback_scope_tests {
         assert!(!allowed(&Method::POST, "/api/media/livestream"));
         assert!(!allowed(&Method::DELETE, "/api/scenes/abc/media"));
         assert!(!allowed(&Method::PUT, "/api/settings"));
+    }
+}
+
+#[cfg(test)]
+mod mmcdn_session_tests {
+    use super::{match_refreshed_playlist_url, playlist_child_uris, playlist_rendition_key};
+
+    const MASTER: &str = "#EXTM3U\n#EXT-X-VERSION:6\n#EXT-X-INDEPENDENT-SEGMENTS\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio_aac_96\",NAME=\"Audio_200_4\",DEFAULT=YES,AUTOSELECT=YES,CHANNELS=\"2\",URI=\"/v1/edge/streams/origin.room.STREAMID/chunklist_4_audio_16512312507142425092_llhls.m3u8?session=NEW-SESSION\"\n\n#EXT-X-STREAM-INF:BANDWIDTH=896000,RESOLUTION=640x360\n/v1/edge/streams/origin.room.STREAMID/chunklist_0_video_16512312507142425092_llhls.m3u8?session=NEW-SESSION\n#EXT-X-STREAM-INF:BANDWIDTH=1696000,RESOLUTION=960x540\n/v1/edge/streams/origin.room.STREAMID/chunklist_1_video_16512312507142425092_llhls.m3u8?session=NEW-SESSION\n";
+
+    #[test]
+    fn rendition_key_ignores_host_and_session() {
+        let url = "https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.ABC/chunklist_0_video_16512312507142425092_llhls.m3u8?session=stale";
+        assert_eq!(
+            playlist_rendition_key(url).as_deref(),
+            Some("chunklist_0_video")
+        );
+        let audio = "https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.ABC/chunklist_5_audio_16512312507142425092_llhls.m3u8?session=stale";
+        assert_eq!(
+            playlist_rendition_key(audio).as_deref(),
+            Some("chunklist_5_audio")
+        );
+        // The master manifest itself has no rendition key.
+        assert_eq!(
+            playlist_rendition_key("https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.ABC/llhls.m3u8?token=jwt"),
+            None
+        );
+    }
+
+    #[test]
+    fn child_uris_cover_lines_and_tag_attributes() {
+        let uris = playlist_child_uris(MASTER);
+        assert!(uris.iter().any(|u| u.contains("chunklist_4_audio")));
+        assert!(uris.iter().any(|u| u.contains("chunklist_0_video")));
+        assert!(uris.iter().any(|u| u.contains("chunklist_1_video")));
+        assert_eq!(uris.len(), 3);
+    }
+
+    #[test]
+    fn expired_session_maps_onto_the_fresh_manifest() {
+        let fresh_master = "https://edge9-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/llhls.m3u8?token=fresh-jwt";
+        let requested = "https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/chunklist_0_video_16512312507142425092_llhls.m3u8?session=OLD-SESSION";
+        let mapped = match_refreshed_playlist_url(MASTER, fresh_master, requested)
+            .expect("same rendition must map onto the fresh manifest");
+        assert!(mapped.starts_with("https://edge9-ams.live.mmcdn.com/"));
+        assert!(mapped.contains("chunklist_0_video"));
+        assert!(mapped.contains("session=NEW-SESSION"));
+        assert!(!mapped.contains("OLD-SESSION"));
+    }
+
+    #[test]
+    fn master_request_maps_onto_the_fresh_master() {
+        let fresh_master = "https://edge9-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/llhls.m3u8?token=fresh-jwt";
+        let requested = "https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/llhls.m3u8?token=old-jwt";
+        assert_eq!(
+            match_refreshed_playlist_url(MASTER, fresh_master, requested).as_deref(),
+            Some(fresh_master)
+        );
+    }
+
+    #[test]
+    fn segment_requests_are_not_mapped() {
+        let fresh_master = "https://edge9-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/llhls.m3u8?token=fresh-jwt";
+        let requested = "https://edge18-ams.live.mmcdn.com/v1/edge/streams/origin.room.STREAMID/segment_1_video_16512312507142425092_llhls.m4s?session=OLD-SESSION";
+        assert_eq!(
+            match_refreshed_playlist_url(MASTER, fresh_master, requested),
+            None
+        );
     }
 }
 

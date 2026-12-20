@@ -320,7 +320,7 @@ pub(crate) async fn resolve_livestream_urls_native(
         .form(&[("room_slug", username.as_str())]);
     if let Some(cookie) = ctx
         ._vault()
-        .cookie_header("chaturbate")
+        .cookie_header_for_host("chaturbate", "chaturbate.com")
         .ok()
         .flatten()
         .filter(|h| !h.is_empty())

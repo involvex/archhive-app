@@ -123,6 +123,13 @@ function SwipeCard({
   // fresh URL, then surfaces the tap-to-retry overlay instead of silently
   // sitting paused. Reset whenever playback actually starts.
   const stallRetryRef = useRef(false);
+
+  // Fatal player error: the usual cause is an expired CDN session — the edge
+  // URL carries a short-lived `?session=` id, so a stream that played fine
+  // for minutes starts failing every playlist/segment request. Re-resolve
+  // once for a fresh URL (the hook evicts the cached resolution) before
+  // showing the tap-to-retry overlay.
+  const fatalRetryRef = useRef(false);
   useEffect(() => {
     if (!isCurrent || resolved?.kind !== "hls" || !resolved.streamUrl) return;
     if (playing) {
@@ -196,11 +203,19 @@ function SwipeCard({
             showPip={false}
             fullscreenButton={false}
             className="h-full w-full object-contain"
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              fatalRetryRef.current = false;
+              setPlaying(true);
+            }}
             onPause={() => setPlaying(false)}
             onMutedChange={(m) => onPlayerMutedChange?.(m)}
             onError={(mediaError) => {
               setPlaying(false);
+              if (!fatalRetryRef.current) {
+                fatalRetryRef.current = true;
+                onRetryResolve(item);
+                return;
+              }
               setVideoError(mediaError?.code === 4 ? STREAM_URL_EXPIRED_ERROR : "Playback failed.");
             }}
             wrapperClassName="flex items-center justify-center"

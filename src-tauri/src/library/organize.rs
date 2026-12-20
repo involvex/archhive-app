@@ -389,7 +389,11 @@ mod tests {
         .unwrap();
         assert!(result.moved);
         let dest = PathBuf::from(&result.path);
-        let rel = dest.strip_prefix(&lib).unwrap();
+        // Canonicalize both sides: on Windows the organizer returns a verbatim
+        // path, which strip_prefix cannot match against the plain temp-dir path.
+        let dest_canonical = dest.canonicalize().unwrap();
+        let lib_canonical = lib.canonicalize().unwrap();
+        let rel = dest_canonical.strip_prefix(&lib_canonical).unwrap();
         let rel_str = rel.to_string_lossy().replace('\\', "/");
         assert!(
             rel_str.contains('/'),

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isRoomOfflineError } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { ExtLink } from "@/components/ExtLink";
@@ -147,6 +147,31 @@ function LivePlayerPage() {
     }
   }, [roomUrl]);
 
+  // A live edge URL carries a short-lived session id: once it expires every
+  // playlist/segment request fails and the player sits frozen on its poster.
+  // Re-resolve a fresh URL automatically (bounded per room visit) instead of
+  // waiting for the user to hit Retry.
+  const autoRetriesRef = useRef(0);
+
+  const retryStream = useCallback(() => {
+    autoRetriesRef.current = 0;
+    void loadStream();
+  }, [loadStream]);
+
+  const handlePlayerError = useCallback(
+    (mediaError: MediaError | null) => {
+      // Bounded auto-recovery first: a frozen/expired live URL needs a fresh
+      // resolve. Only when the budget is spent do we surface the error.
+      if (autoRetriesRef.current < 2) {
+        autoRetriesRef.current += 1;
+        void loadStream();
+        return;
+      }
+      setError(mediaError?.code === 4 ? STREAM_URL_EXPIRED_ERROR : "Playback failed.");
+    },
+    [loadStream],
+  );
+
   const loadPlaylist = useCallback(async () => {
     try {
       const kind = search.fromSearch === "1" ? "search" : "livestream";
@@ -159,6 +184,8 @@ function LivePlayerPage() {
   }, [site, search.fromSearch, search.searchQuery]);
 
   useEffect(() => {
+    // A new room gets a fresh automatic-recovery budget.
+    autoRetriesRef.current = 0;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStream();
     void loadPlaylist();
@@ -337,7 +364,7 @@ function LivePlayerPage() {
       {error && (
         <div className="flex items-center justify-between rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-400">
           <p>{error}</p>
-          <Button variant="ghost" size="sm" onClick={() => void loadStream()}>
+          <Button variant="ghost" size="sm" onClick={retryStream}>
             Retry
           </Button>
         </div>
@@ -359,13 +386,7 @@ function LivePlayerPage() {
                   autoPlay
                   playsInline
                   className="h-full w-full object-contain"
-                  onError={(mediaError: MediaError | null) => {
-                    if (mediaError?.code === 4) {
-                      setError(STREAM_URL_EXPIRED_ERROR);
-                    } else {
-                      setError("Playback failed.");
-                    }
-                  }}
+                  onError={handlePlayerError}
                 />
               ) : embedUrl && !isRoomOfflineError(streamError) ? (
                 <iframe

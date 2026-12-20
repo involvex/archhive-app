@@ -88,6 +88,14 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
     playbackRateRef.current = playbackRate;
     const hlsRef = useRef<import("hls.js").default | null>(null);
     const audioHlsRef = useRef<import("hls.js").default | null>(null);
+    // Keep the error callback in a ref: the HLS loader effect must not depend
+    // on the parent's callback identity. An inline `onError` arrow would
+    // otherwise change `loadHls` on every parent render, which tears down and
+    // recreates the hls.js instance — restarting the stream mid-playback.
+    const onErrorRef = useRef(onError);
+    useEffect(() => {
+      onErrorRef.current = onError;
+    }, [onError]);
     const lastSyncRef = useRef(0);
     const [needsUnmute, setNeedsUnmute] = useState(false);
     const [pipAvailable, setPipAvailable] = useState(false);
@@ -194,7 +202,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
                 hls.recoverMediaError();
                 return;
               }
-              onError?.(null);
+              onErrorRef.current?.(null);
             });
           } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
             // Safari native HLS fallback
@@ -209,7 +217,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
           if (autoPlay) tryPlayWithAudio(video);
         }
       },
-      [autoPlay, tryPlayWithAudio, onError],
+      [autoPlay, tryPlayWithAudio],
     );
 
     useEffect(() => {
