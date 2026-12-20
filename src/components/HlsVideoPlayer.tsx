@@ -88,6 +88,14 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
     playbackRateRef.current = playbackRate;
     const hlsRef = useRef<import("hls.js").default | null>(null);
     const audioHlsRef = useRef<import("hls.js").default | null>(null);
+    // Keep the error callback in a ref: the HLS loader effect must not depend
+    // on the parent's callback identity. An inline `onError` arrow would
+    // otherwise change `loadHls` on every parent render, which tears down and
+    // recreates the hls.js instance — restarting the stream mid-playback.
+    const onErrorRef = useRef(onError);
+    useEffect(() => {
+      onErrorRef.current = onError;
+    }, [onError]);
     const lastSyncRef = useRef(0);
     const [needsUnmute, setNeedsUnmute] = useState(false);
     const [pipAvailable, setPipAvailable] = useState(false);
@@ -174,6 +182,27 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
               if (autoPlay) {
                 tryPlayWithAudio(video);
               }
+            });
+            // Bounded recovery: a single failed segment/manifest fetch (403
+            // from a rotated edge token, transient proxy hiccup) must not
+            // freeze the stream on the poster forever. Network errors retry
+            // the load; media errors attempt a recover; anything else is
+            // surfaced to the parent (which can re-resolve a fresh URL).
+            let networkRetries = 0;
+            let mediaRetries = 0;
+            hls.on(Hls.Events.ERROR, (_event, data) => {
+              if (!data.fatal) return;
+              if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 3) {
+                networkRetries += 1;
+                hls.startLoad();
+                return;
+              }
+              if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+                mediaRetries += 1;
+                hls.recoverMediaError();
+                return;
+              }
+              onErrorRef.current?.(null);
             });
           } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
             // Safari native HLS fallback

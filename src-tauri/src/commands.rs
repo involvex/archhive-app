@@ -445,6 +445,10 @@ pub async fn resolve_livestream(
     //
     // On success cam URLs are proxy-wrapped (Referer/cookie/TLS-gated CDNs
     // 403 a bare WebView fetch; see `AppState::proxied_livestream_url`).
+    // Await media-server readiness first: the loopback/LAN server starts in
+    // a boot task, and resolves that beat it would embed no token (bare CDN
+    // URL → frozen poster).
+    let _ = state.ensure_media_server().await;
     let site_id = state
         .sites
         .detect(&url)

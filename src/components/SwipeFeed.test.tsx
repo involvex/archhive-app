@@ -263,6 +263,20 @@ describe("SwipeFeed", () => {
     pauseSpy.mockRestore();
   });
 
+  it("re-resolves once when an HLS card never starts playing (frozen poster)", async () => {
+    vi.useFakeTimers();
+    try {
+      const feed = makeFeed();
+      renderFeed(feed);
+      // Card stays paused (no `play` event) — watchdog must fire after 6s.
+      await vi.advanceTimersByTimeAsync(6500);
+      expect(feed.resolveItem).toHaveBeenCalled();
+      expect(feed.evictResolved).toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("mirrors player-reported mute state onto the mute buttons", () => {
     renderFeed(makeFeed());
     // Initially undecided → "Unmute" offered.

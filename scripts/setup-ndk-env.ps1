@@ -1,4 +1,4 @@
-# Set up NDK toolchain environment variables for cross-compilation.
+﻿# Set up NDK toolchain environment variables for cross-compilation.
 #
 # The Tauri CLI does not set CC/AR env vars for the Android NDK Clang on
 # Windows, so cc-rs (used by aws-lc / rustls) cannot find the compiler
@@ -78,42 +78,197 @@ if (-not $ndkPath) {
     }
 }
 
+function Resolve-SdkCmakeDir {
+    param([string]$SdkRoot)
+
+    if ($SdkRoot) {
+        $sdkCmakeDir = Join-Path $SdkRoot "cmake"
+        if (Test-Path $sdkCmakeDir) {
+            $found = Get-ChildItem $sdkCmakeDir -Directory | Sort-Object Name -Descending |
+                ForEach-Object { $_.FullName } |
+                Where-Object { Test-Path (Join-Path $_ "bin\cmake.exe") } |
+                Select-Object -First 1
+            if ($found) { return $found }
+        }
+    }
+
+    return $null
+}
+
+function Resolve-NonMsysCmake {
+    param([string]$SdkRoot)
+
+    $sdkCmakeDir = Resolve-SdkCmakeDir -SdkRoot $SdkRoot
+    if ($sdkCmakeDir) {
+        return (Join-Path $sdkCmakeDir "bin\cmake.exe")
+    }
+
+    $candidates = Get-Command cmake -All -ErrorAction SilentlyContinue |
+        Where-Object { $_.Source -and $_.Source -notmatch '[\\/]msys64[\\/]' }
+    if ($candidates) {
+        return ($candidates | Select-Object -First 1 -ExpandProperty Source)
+    }
+
+    return $null
+}
+
+function Set-CmakeGeneratorNinja {
+    param(
+        [Parameter(Mandatory = $true)][string]$CmakeExe,
+        [Parameter(Mandatory = $true)][string[]]$Triples
+    )
+
+    # cmake-rs (used by btls-sys/BoringSSL and aws-lc-sys) picks the Visual
+    # Studio generator on Windows unless a generator is set explicitly. The VS
+    # generator cannot drive an Android cross-compile: it fails with
+    # "Failed to run MSBuild command ... to get the value of VCTargetsPath"
+    # and the build dies with a non-HLS/"generator" configure error.
+    # Force Ninja and point it at the SDK's bundled ninja.exe.
+    $cmakeDir = Split-Path $CmakeExe -Parent
+    $ninjaExe = Join-Path $cmakeDir "ninja.exe"
+    if (-not (Test-Path $ninjaExe)) {
+        Write-Warning "ninja.exe not found next to cmake.exe ($cmakeDir) - Android CMake builds may fail"
+        return
+    }
+
+    $env:CMAKE_GENERATOR = "Ninja"
+    $env:CMAKE_MAKE_PROGRAM = $ninjaExe
+
+    # cmake-rs checks the target-specific variants before the global value:
+    # CMAKE_GENERATOR_<target>, CMAKE_GENERATOR_<target_with_underscores>,
+    # CMAKE_TARGET_GENERATOR, then CMAKE_GENERATOR.
+    foreach ($triple in $Triples) {
+        $under = $triple.Replace("-", "_")
+        foreach ($name in @("CMAKE_GENERATOR_$triple", "CMAKE_GENERATOR_$under")) {
+            Set-Item -Path "Env:$name" -Value "Ninja"
+            [System.Environment]::SetEnvironmentVariable($name, "Ninja", "Process")
+        }
+        foreach ($name in @("CMAKE_MAKE_PROGRAM_$triple", "CMAKE_MAKE_PROGRAM_$under")) {
+            Set-Item -Path "Env:$name" -Value $ninjaExe
+            [System.Environment]::SetEnvironmentVariable($name, $ninjaExe, "Process")
+        }
+    }
+
+    # CMake's Ninja generator resolves `ninja` from PATH when
+    # CMAKE_MAKE_PROGRAM isn't honoured from the environment.
+    if ($cmakeDir -and ($env:PATH -notlike "*$cmakeDir*")) {
+        $env:PATH = "$cmakeDir;$env:PATH"
+    }
+
+    Write-Host "CMake generator: Ninja ($ninjaExe)"
+}
+
+function Get-CargoTargetDir {
+    if ($env:CARGO_TARGET_DIR) { return $env:CARGO_TARGET_DIR }
+
+    $cfg = Join-Path $env:USERPROFILE ".cargo\config.toml"
+    if (Test-Path $cfg) {
+        $inBuild = $false
+        foreach ($line in (Get-Content $cfg -ErrorAction SilentlyContinue)) {
+            $t = "$line".Trim()
+            if ($t -eq "[build]") { $inBuild = $true; continue }
+            if ($t.StartsWith("[")) { $inBuild = $false; continue }
+            if ($inBuild -and $t -match '^target-dir\s*=\s*"([^"]+)"') { return $Matches[1] }
+        }
+    }
+
+    return $null
+}
+
+function Clear-StaleCMakeGeneratorCaches {
+    param([Parameter(Mandatory = $true)][string[]]$Triples)
+
+    # CMake refuses to reconfigure a build directory that was generated with a
+    # different generator: "Does not match the generator used previously:
+    # Visual Studio 17 2022". A build tree that failed with the old VS
+    # generator therefore keeps a stale cache that blocks the Ninja build.
+    # Drop only the CMake build dir of the CMake-driven TLS crates; the
+    # generated sources stay untouched.
+    $targetDir = Get-CargoTargetDir
+    if (-not $targetDir) { return }
+
+    foreach ($triple in $Triples) {
+        $tripleRoot = Join-Path $targetDir $triple
+        if (-not (Test-Path $tripleRoot)) { continue }
+
+        foreach ($profile in @("debug", "release")) {
+            $profileRoot = Join-Path $tripleRoot $profile
+            if (-not (Test-Path $profileRoot)) { continue }
+
+            foreach ($crate in @("btls-sys", "aws-lc-sys")) {
+                $crateRoot = Join-Path (Join-Path $profileRoot "build") $crate
+                if (-not (Test-Path $crateRoot)) { continue }
+
+                Get-ChildItem $crateRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+                    $cache = Join-Path $_.FullName "out\build\CMakeCache.txt"
+                    if (-not (Test-Path $cache)) { return }
+
+                    $generator = $null
+                    foreach ($line in (Get-Content $cache -ErrorAction SilentlyContinue)) {
+                        if ("$line" -match '^CMAKE_GENERATOR:INTERNAL=(.+)$') {
+                            $generator = $Matches[1].Trim()
+                            break
+                        }
+                    }
+
+                    if ($generator -and $generator -ne "Ninja") {
+                        $stale = Join-Path $_.FullName "out\build"
+                        Write-Host "Removing stale CMake cache (generator '$generator'): $stale"
+                        Remove-Item $stale -Recurse -Force -ErrorAction SilentlyContinue
+                    }
+                }
+            }
+        }
+    }
+}
+
 function Set-AndroidTargetToolchain {
     param(
         [Parameter(Mandatory = $true)][string]$Triple,
+        [Parameter(Mandatory = $true)][string]$ClangTriple,
         [Parameter(Mandatory = $true)][string]$NdkBin,
         [Parameter(Mandatory = $true)][string]$ApiLevel,
-        [Parameter(Mandatory = $true)][string]$Ar
+        [Parameter(Mandatory = $true)][string]$Ar,
+        [string]$WrapperToolchain,
+        [string]$CmakeExe
     )
 
-    $clangCmd = Join-Path $NdkBin "$Triple$ApiLevel-clang.cmd"
-    $clangxxCmd = Join-Path $NdkBin "$Triple$ApiLevel-clang++.cmd"
+    $clangCmd = Join-Path $NdkBin "$ClangTriple$ApiLevel-clang.cmd"
+    $clangxxCmd = Join-Path $NdkBin "$ClangTriple$ApiLevel-clang++.cmd"
     $clangExe = Join-Path $NdkBin "clang.exe"
 
-    # Prefer the API-level .cmd wrapper (injects --target=$Triple$ApiLevel).
+    # Prefer the API-level .cmd wrapper (injects --target=$ClangTriple$ApiLevel).
     $cc = if (Test-Path $clangCmd) { $clangCmd } else { $clangExe }
     $cxx = if (Test-Path $clangxxCmd) { $clangxxCmd } else { $cc }
-    $targetFlag = "--target=$Triple$ApiLevel"
-
-    Set-Item -Path "Env:CC_$Triple" -Value $cc
-    Set-Item -Path "Env:CXX_$Triple" -Value $cxx
-    Set-Item -Path "Env:AR_$Triple" -Value $Ar
-    # Underscore form used by some build scripts / cmake crates.
+    $targetFlag = "--target=$ClangTriple$ApiLevel"
     $under = $Triple.Replace("-", "_")
-    Set-Item -Path "Env:CC_$under" -Value $cc
-    Set-Item -Path "Env:CXX_$under" -Value $cxx
-    Set-Item -Path "Env:AR_$under" -Value $Ar
-    Set-Item -Path "Env:CFLAGS_$Triple" -Value $targetFlag
-    Set-Item -Path "Env:CFLAGS_$under" -Value $targetFlag
-    Set-Item -Path "Env:CXXFLAGS_$Triple" -Value $targetFlag
-    Set-Item -Path "Env:CXXFLAGS_$under" -Value $targetFlag
+    $upper = $under.ToUpper()
 
-    $linkerKey = "CARGO_TARGET_$($under.ToUpper())_LINKER"
-    Set-Item -Path "Env:$linkerKey" -Value $cc
+    $vars = [ordered]@{
+        "CC_$Triple"                       = $cc
+        "CXX_$Triple"                      = $cxx
+        "AR_$Triple"                       = $Ar
+        "CC_$under"                        = $cc
+        "CXX_$under"                       = $cxx
+        "AR_$under"                        = $Ar
+        "CFLAGS_$Triple"                   = $targetFlag
+        "CFLAGS_$under"                    = $targetFlag
+        "CXXFLAGS_$Triple"                 = $targetFlag
+        "CXXFLAGS_$under"                  = $targetFlag
+        "CARGO_TARGET_${upper}_LINKER"     = $cc
+        "BINDGEN_EXTRA_CLANG_ARGS_$upper"  = $targetFlag
+    }
+    if ($WrapperToolchain -and (Test-Path $WrapperToolchain)) {
+        $vars["CMAKE_TOOLCHAIN_FILE_$under"] = $WrapperToolchain
+    }
+    if ($CmakeExe) {
+        $vars["CMAKE_$under"] = $CmakeExe
+    }
 
-    [System.Environment]::SetEnvironmentVariable("CC_$Triple", $cc, "Process")
-    [System.Environment]::SetEnvironmentVariable("AR_$Triple", $Ar, "Process")
-    [System.Environment]::SetEnvironmentVariable("CFLAGS_$Triple", $targetFlag, "Process")
+    foreach ($entry in $vars.GetEnumerator()) {
+        Set-Item -Path "Env:$($entry.Key)" -Value $entry.Value
+        [System.Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, "Process")
+    }
 }
 
 if ($ndkPath -and (Test-Path $ndkPath)) {
@@ -124,37 +279,34 @@ if ($ndkPath -and (Test-Path $ndkPath)) {
         $env:ANDROID_NDK_HOME = $ndkPath
         $env:ANDROID_NDK_ROOT = $ndkPath
         $env:ANDROID_API_LEVEL = "$apiLevel"
+        $cmakeExe = Resolve-NonMsysCmake -SdkRoot $sdkRoot
 
-        foreach ($triple in @(
-                "aarch64-linux-android",
-                "armv7-linux-androideabi",
-                "i686-linux-android",
-                "x86_64-linux-android"
-            )) {
-            Set-AndroidTargetToolchain -Triple $triple -NdkBin $ndkBin -ApiLevel $apiLevel -Ar $ar
+        $targets = @(
+            @{ Triple = "aarch64-linux-android";   ClangTriple = "aarch64-linux-android";    Toolchain = (Join-Path $PSScriptRoot "cmake\android.toolchain.cmake") },
+            @{ Triple = "armv7-linux-androideabi"; ClangTriple = "armv7a-linux-androideabi"; Toolchain = (Join-Path $PSScriptRoot "cmake\armeabi-v7a\android.toolchain.cmake") },
+            @{ Triple = "i686-linux-android";      ClangTriple = "i686-linux-android";       Toolchain = (Join-Path $PSScriptRoot "cmake\x86\android.toolchain.cmake") },
+            @{ Triple = "x86_64-linux-android";    ClangTriple = "x86_64-linux-android";     Toolchain = (Join-Path $PSScriptRoot "cmake\x86_64\android.toolchain.cmake") }
+        )
+
+        foreach ($entry in $targets) {
+            Set-AndroidTargetToolchain -Triple $entry.Triple -ClangTriple $entry.ClangTriple -NdkBin $ndkBin -ApiLevel $apiLevel -Ar $ar -WrapperToolchain $entry.Toolchain -CmakeExe $cmakeExe
+        }
+
+        # Force the Ninja generator for CMake-based crates (BoringSSL/btls-sys).
+        if ($cmakeExe) {
+            $triples = @($targets | ForEach-Object { $_.Triple })
+            Set-CmakeGeneratorNinja -CmakeExe $cmakeExe -Triples $triples
+            Clear-StaleCMakeGeneratorCaches -Triples $triples
         }
 
         if ($env:PATH -notlike "*$ndkBin*") {
             $env:PATH = "$ndkBin;$env:PATH"
         }
 
-        # wreq/btls-sys (Chaturbate mmcdn impersonation): its BoringSSL CMake
-        # configure needs the Android system name forced (msys2 cmake detects
-        # a MinGW host and links the compiler test with mingw flags), and its
-        # bindgen step needs the API-versioned clang triple (NDK 30 headers
-        # reject the bare aarch64-linux-android triple). The wrapper toolchain
-        # includes the NDK toolchain then forces CMAKE_SYSTEM_NAME=Android.
-        $wrapperToolchain = Join-Path $PSScriptRoot "cmake\android.toolchain.cmake"
-        if (Test-Path $wrapperToolchain) {
-            $env:CMAKE_TOOLCHAIN_FILE_aarch64_linux_android = $wrapperToolchain
-            $env:BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID = "--target=aarch64-linux-android$apiLevel"
-            Write-Host "  btls/wreq: CMAKE_TOOLCHAIN_FILE_aarch64_linux_android=$wrapperToolchain"
-            Write-Host "  btls/wreq: BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID=$env:BINDGEN_EXTRA_CLANG_ARGS_AARCH64_LINUX_ANDROID"
-        }
-
         Write-Host "NDK toolchain configured:"
         Write-Host "  NDK=$ndkPath"
         Write-Host "  API=$apiLevel"
+        if ($cmakeExe) { Write-Host "  CMAKE=$cmakeExe" }
         Write-Host "  CC=${env:CC_aarch64-linux-android}"
         Write-Host "  AR=$ar"
         Write-Host "  CFLAGS=${env:CFLAGS_aarch64-linux-android}"

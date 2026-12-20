@@ -1871,6 +1871,34 @@ impl AppState {
         (!token.is_empty()).then(|| token.to_string())
     }
 
+    /// Ensure *some* on-device media server is running before handing proxy
+    /// URLs to the WebView. The servers start in a spawned task at boot, so
+    /// early resolves would otherwise embed no token (bare CDN URL → WebView
+    /// 403 → frozen poster, cached by the frontend). Idempotent: returns
+    /// immediately when a server is already up. Mobile respects the LAN-host
+    /// opt-in; everywhere else the 127.0.0.1 loopback proxy is used.
+    pub async fn ensure_media_server(self: &Arc<Self>) -> AppResult<()> {
+        if self.lan_server.lock().is_some() {
+            return Ok(());
+        }
+        let settings = self.get_settings()?;
+        let port = settings.lan_port;
+        #[cfg(target_os = "android")]
+        {
+            if settings.lan_enabled {
+                // ensure_lan_server refuses on mobile unless LAN hosting was
+                // explicitly opted into (handled by refuse_lan_hosting_on_mobile
+                // checks at call sites); fall back to loopback on refusal.
+                if self.ensure_lan_server(port).await.is_err() {
+                    let _ = self.ensure_loopback_server(port).await;
+                }
+                return Ok(());
+            }
+        }
+        let _ = self.ensure_loopback_server(port).await;
+        Ok(())
+    }
+
     pub async fn regenerate_lan_server(self: &Arc<Self>, port: u16) -> AppResult<String> {
         refuse_lan_hosting_on_mobile()?;
         self.halt_running_server();
@@ -2580,8 +2608,16 @@ impl AppState {
         room_url: &str,
         caller_token: Option<&str>,
     ) -> String {
-        // Check if we're running on a LAN server (not loopback). If so, don't
-        // embed the primary token; use the caller's token if provided.
+        // Token selection:
+        // - Remote LAN caller with its own token: use theirs (never leak the
+        //   primary token to secondary-token holders).
+        // - Local IPC (`caller_token == None`): this is the device owner —
+        //   use the running server's own token whether it is loopback or a
+        //   LAN host. Returning the bare CDN URL here was the frozen-stream
+        //   bug: with LAN hosting on, every local resolve skipped the proxy
+        //   wrap and the WebView 403'd against mmcdn directly.
+        // - No server running yet (startup race): fall through to the bare
+        //   URL; `ensure_media_server` at the command boundary prevents this.
         let is_lan_server = self
             .lan_server
             .lock()
@@ -2589,16 +2625,24 @@ impl AppState {
             .map(|s| !s.loopback)
             .unwrap_or(false);
 
-        let token = if is_lan_server {
+        let token = if is_lan_server && caller_token.is_some() {
             caller_token.map(str::to_string)
         } else {
             self.loopback_token()
         };
 
         let Some(token) = token else {
+            tracing::warn!(
+                "[livestream] NOT proxy-wrapped (no server token): {}",
+                &stream_url[..stream_url.len().min(90)]
+            );
             return stream_url.to_string();
         };
         let port = self.db.get_settings().map(|s| s.lan_port).unwrap_or(8787);
+        tracing::debug!(
+            "[livestream] proxy-wrapped via :{port} for {}",
+            &room_url[..room_url.len().min(60)]
+        );
         crate::server::proxy_media_url_public(stream_url, room_url, &token, port)
     }
 

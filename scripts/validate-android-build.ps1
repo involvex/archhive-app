@@ -1,4 +1,4 @@
-# Preflight checks for a patched src-tauri/gen/android tree.
+﻿# Preflight checks for a patched src-tauri/gen/android tree.
 # Exits 0 when ready to build; 1 when gen/android is missing or overlays are incomplete.
 
 param(
@@ -78,6 +78,10 @@ if (-not (Test-Path $mediaScanPlugin)) {
 }
 if ((Test-Path $manifest) -and ((Get-Content $manifest -Raw) -notmatch 'USE_BIOMETRIC')) {
     Add-Fail "AndroidManifest.xml missing USE_BIOMETRIC (run scripts/apply-android-patches.ps1)"
+}
+$buildTask = Get-ChildItem -Path (Join-Path $gen "buildSrc\src\main\java") -Filter "BuildTask.kt" -Recurse -File -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $buildTask -or ((Get-Content $buildTask.FullName -Raw) -notmatch 'configureAndroidBuildEnv')) {
+    Add-Fail "buildSrc BuildTask.kt missing NDK/CMake env patch (run scripts/apply-android-patches.ps1)"
 }
 
 if (-not (Test-Path $gradle)) {

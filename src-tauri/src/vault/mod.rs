@@ -123,7 +123,7 @@ impl CookieVault {
         Some(path)
     }
 
-    pub fn cookie_header(&self, site_id: &str) -> AppResult<Option<String>> {
+    fn site_cookie_text(&self, site_id: &str) -> AppResult<Option<String>> {
         let conn = self
             .conn
             .lock()
@@ -140,7 +140,34 @@ impl CookieVault {
         };
         let plain = self.decrypt(&blob)?;
         let text = String::from_utf8(plain).map_err(|e| AppError::Other(e.to_string()))?;
-        Ok(Some(netscape_to_header(&text)))
+        Ok(Some(text))
+    }
+
+    pub fn cookie_header(&self, site_id: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .site_cookie_text(site_id)?
+            .map(|text| netscape_to_header(&text)))
+    }
+
+    /// Cookie header restricted to cookies whose Netscape domain matches
+    /// `host` (exact or parent domain, e.g. `.chaturbate.com` for
+    /// `chaturbate.com`).
+    ///
+    /// Vault entries can end up carrying cookies from other domains (a
+    /// merged import, or yt-dlp writing an unrelated site's jar back into
+    /// the file). Forwarding those to a CDN bloats the Cookie header until
+    /// the edge rejects the request with HTTP 431, and leaks cookies across
+    /// sites. Filter by host before attaching a vault cookie to a request.
+    pub fn cookie_header_for_host(&self, site_id: &str, host: &str) -> AppResult<Option<String>> {
+        let Some(text) = self.site_cookie_text(site_id)? else {
+            return Ok(None);
+        };
+        let header = netscape_to_header_for_host(&text, host);
+        if header.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(header))
+        }
     }
 
     /// Decrypt and return Netscape cookie file contents for one site.
@@ -332,6 +359,40 @@ fn netscape_to_header(netscape: &str) -> String {
         .join("; ")
 }
 
+/// True when a Netscape cookie domain applies to `host`: the domain itself
+/// or any subdomain of it (leading dot ignored, case-insensitive).
+fn host_matches_cookie_domain(host: &str, cookie_domain: &str) -> bool {
+    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let domain = cookie_domain
+        .trim()
+        .trim_start_matches('.')
+        .trim_end_matches('.')
+        .to_ascii_lowercase();
+    if host.is_empty() || domain.is_empty() {
+        return false;
+    }
+    host == domain || host.ends_with(&format!(".{domain}"))
+}
+
+/// Like [`netscape_to_header`], but keeps only cookies whose domain matches
+/// `host` so unrelated cookies never ride along on a request.
+fn netscape_to_header_for_host(netscape: &str, host: &str) -> String {
+    netscape
+        .lines()
+        .map(|l| l.strip_prefix(HTTP_ONLY_PREFIX).unwrap_or(l))
+        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter_map(|line| {
+            let parts: Vec<&str> = line.split('\t').collect();
+            if parts.len() >= 7 && host_matches_cookie_domain(host, parts[0]) {
+                Some(format!("{}={}", parts[5], parts[6]))
+            } else {
+                None
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// Normalize a Netscape cookie file so strict parsers accept it.
 ///
 /// Python's http.cookiejar (used by yt-dlp `--cookies`) asserts
@@ -381,7 +442,10 @@ fn normalize_netscape(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{netscape_to_header, normalize_netscape, validate_secret_key, validate_site_id};
+    use super::{
+        netscape_to_header, netscape_to_header_for_host, normalize_netscape, validate_secret_key,
+        validate_site_id,
+    };
 
     #[test]
     fn http_only_lines_are_cookies_not_comments() {
@@ -390,6 +454,37 @@ mod tests {
         let fixed = normalize_netscape(text);
         assert!(fixed.contains("#HttpOnly_.reddit.com\tTRUE\t/\tTRUE\t0\treddit_session\tabc\n"));
         assert!(fixed.starts_with("# Netscape HTTP Cookie File\n"));
+    }
+
+    #[test]
+    fn header_for_host_drops_foreign_domain_cookies() {
+        let text = "# Netscape HTTP Cookie File
+\
+.stripchat.com\tTRUE\t/\tFALSE\t0\tstripchat_session\ts1
+\
+.stripchat.com\tTRUE\t/\tFALSE\t0\tcf_bm\tbig
+\
+#HttpOnly_.chaturbate.com\tTRUE\t/\tTRUE\t0\tsbr\tcb-session
+\
+.chaturbate.com\tTRUE\t/\tFALSE\t0\t__cf_bm\tcb-bm
+";
+        assert_eq!(
+            netscape_to_header_for_host(text, "chaturbate.com"),
+            "sbr=cb-session; __cf_bm=cb-bm"
+        );
+        assert_eq!(
+            netscape_to_header_for_host(text, "www.chaturbate.com"),
+            "sbr=cb-session; __cf_bm=cb-bm"
+        );
+        assert_eq!(
+            netscape_to_header_for_host(text, "stripchat.com"),
+            "stripchat_session=s1; cf_bm=big"
+        );
+        assert_eq!(netscape_to_header_for_host(text, "notchaturbate.com"), "");
+        assert_eq!(
+            netscape_to_header_for_host(text, "edge.example.mmcdn.com"),
+            ""
+        );
     }
 
     #[test]

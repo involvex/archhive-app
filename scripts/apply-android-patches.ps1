@@ -54,4 +54,9 @@ if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
     throw "patch-android-vault.ps1 failed with exit code $LASTEXITCODE"
 }
 
-Write-Host "Android patches applied (LAN + yt-dlp + share + cookie/Termux + multiwindow + vault)."
+& (Join-Path $PSScriptRoot "patch-android-ndk.ps1") -GenAndroid $gen
+if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+    throw "patch-android-ndk.ps1 failed with exit code $LASTEXITCODE"
+}
+
+Write-Host "Android patches applied (LAN + yt-dlp + share + cookie/Termux + multiwindow + vault + NDK buildSrc)."
