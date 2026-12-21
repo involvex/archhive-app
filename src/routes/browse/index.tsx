@@ -113,7 +113,7 @@ function BrowsePage() {
     let slug = searchInput.trim();
     if (!slug) return;
 
-    let site = selectedSite;
+    const site = selectedSite;
     let kind: string = "search";
 
     if (slug.startsWith("#")) {
@@ -127,9 +127,14 @@ function BrowsePage() {
         navigate({ to: "/browse/by-url", search: { url: slug } });
         return;
       }
-      // Default to generic_ytdlp for non-URL searches — it handles any URL.
-      // Users can still explicitly select Chaturbate/Stripchat from the dropdown.
-      site = "generic_ytdlp";
+      // R46: non-URL Auto-detect queries search every site that supports search.
+      addRecent({ site: "all", kind, slug });
+      navigate({
+        to: "/browse/all/$slug",
+        params: { slug },
+        search: kind === "tag" ? { kind: "tag" } : {},
+      });
+      return;
     }
 
     const targetSite = sites.find((s) => s.id === site);
@@ -536,8 +541,16 @@ function BrowsePage() {
                   type="button"
                   className="flex min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2 text-sm hover:bg-[var(--color-muted)] transition text-left"
                   onClick={() => {
-                    setSelectedSite(r.site);
-                    setSearchInput(r.slug);
+                    setSelectedSite(r.site === "all" ? "auto" : r.site);
+                    setSearchInput(r.kind === "tag" ? `#${r.slug}` : r.slug);
+                    if (r.site === "all") {
+                      navigate({
+                        to: "/browse/all/$slug",
+                        params: { slug: r.slug },
+                        search: r.kind === "tag" ? { kind: "tag" } : {},
+                      });
+                      return;
+                    }
                     navigate({
                       to: "/browse/$site/$kind/$slug",
                       params: { site: r.site, kind: r.kind, slug: r.slug },

@@ -25,6 +25,7 @@ import { Route as LiveIndexRouteImport } from './routes/live/index'
 import { Route as RecommendationsIndexRouteImport } from './routes/recommendations/index'
 import { Route as SettingsIndexRouteImport } from './routes/settings/index'
 import { Route as BrowseSiteIndexRouteImport } from './routes/browse/$site/index'
+import { Route as BrowseAllSlugRouteImport } from './routes/browse/all.$slug'
 import { Route as LibraryCollectionsIndexRouteImport } from './routes/library/collections/index'
 import { Route as LibraryHistoryIndexRouteImport } from './routes/library/history/index'
 import { Route as LibraryPerformersIndexRouteImport } from './routes/library/performers/index'
@@ -118,6 +119,11 @@ const BrowseSiteIndexRoute = BrowseSiteIndexRouteImport.update({
   path: '/browse/$site/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const BrowseAllSlugRoute = BrowseAllSlugRouteImport.update({
+  id: '/browse/all/$slug',
+  path: '/browse/all/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LibraryCollectionsIndexRoute = LibraryCollectionsIndexRouteImport.update({
   id: '/library/collections/',
   path: '/library/collections/',
@@ -197,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/live/': typeof LiveIndexRoute
   '/recommendations/': typeof RecommendationsIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/browse/all/$slug': typeof BrowseAllSlugRoute
   '/library/performers/$performerId': typeof LibraryPerformersPerformerIdRoute
   '/library/studios/$studioId': typeof LibraryStudiosStudioIdRoute
   '/library/tags/$tagId': typeof LibraryTagsTagIdRoute
@@ -227,6 +234,7 @@ export interface FileRoutesByTo {
   '/live': typeof LiveIndexRoute
   '/recommendations': typeof RecommendationsIndexRoute
   '/settings': typeof SettingsIndexRoute
+  '/browse/all/$slug': typeof BrowseAllSlugRoute
   '/library/performers/$performerId': typeof LibraryPerformersPerformerIdRoute
   '/library/studios/$studioId': typeof LibraryStudiosStudioIdRoute
   '/library/tags/$tagId': typeof LibraryTagsTagIdRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/live/': typeof LiveIndexRoute
   '/recommendations/': typeof RecommendationsIndexRoute
   '/settings/': typeof SettingsIndexRoute
+  '/browse/all/$slug': typeof BrowseAllSlugRoute
   '/library/performers/$performerId': typeof LibraryPerformersPerformerIdRoute
   '/library/studios/$studioId': typeof LibraryStudiosStudioIdRoute
   '/library/tags/$tagId': typeof LibraryTagsTagIdRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/live/'
     | '/recommendations/'
     | '/settings/'
+    | '/browse/all/$slug'
     | '/library/performers/$performerId'
     | '/library/studios/$studioId'
     | '/library/tags/$tagId'
@@ -320,6 +330,7 @@ export interface FileRouteTypes {
     | '/live'
     | '/recommendations'
     | '/settings'
+    | '/browse/all/$slug'
     | '/library/performers/$performerId'
     | '/library/studios/$studioId'
     | '/library/tags/$tagId'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/live/'
     | '/recommendations/'
     | '/settings/'
+    | '/browse/all/$slug'
     | '/library/performers/$performerId'
     | '/library/studios/$studioId'
     | '/library/tags/$tagId'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   LiveIndexRoute: typeof LiveIndexRoute
   RecommendationsIndexRoute: typeof RecommendationsIndexRoute
   SettingsIndexRoute: typeof SettingsIndexRoute
+  BrowseAllSlugRoute: typeof BrowseAllSlugRoute
   LibraryPerformersPerformerIdRoute: typeof LibraryPerformersPerformerIdRoute
   LibraryStudiosStudioIdRoute: typeof LibraryStudiosStudioIdRoute
   LibraryTagsTagIdRoute: typeof LibraryTagsTagIdRoute
@@ -510,6 +523,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BrowseSiteIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/browse/all/$slug': {
+      id: '/browse/all/$slug'
+      path: '/browse/all/$slug'
+      fullPath: '/browse/all/$slug'
+      preLoaderRoute: typeof BrowseAllSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/library/collections/': {
       id: '/library/collections/'
       path: '/library/collections'
@@ -613,6 +633,7 @@ const rootRouteChildren: RootRouteChildren = {
   LiveIndexRoute: LiveIndexRoute,
   RecommendationsIndexRoute: RecommendationsIndexRoute,
   SettingsIndexRoute: SettingsIndexRoute,
+  BrowseAllSlugRoute: BrowseAllSlugRoute,
   LibraryPerformersPerformerIdRoute: LibraryPerformersPerformerIdRoute,
   LibraryStudiosStudioIdRoute: LibraryStudiosStudioIdRoute,
   LibraryTagsTagIdRoute: LibraryTagsTagIdRoute,

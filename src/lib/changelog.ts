@@ -6,6 +6,34 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.9",
+    date: "2026-12-21",
+    changes: [
+      {
+        type: "added",
+        text: "All sites search: Browse Auto-detect runs a cross-site query, groups results by site, and marks each site OK, empty, needs login, or failed",
+      },
+    ],
+  },
+  {
+    version: "0.9.8",
+    date: "2026-12-20",
+    changes: [
+      {
+        type: "fixed",
+        text: "Swipe and live streams unfreeze after the proxy token / mmcdn gating regression; local resolves stay proxy-wrapped",
+      },
+      {
+        type: "fixed",
+        text: "Chaturbate HLS playback on Explore uses native streams, swipe auto-skip, centering, and a gender filter",
+      },
+      {
+        type: "fixed",
+        text: "Docker self-host import/export settings and Chaturbate stream fallback",
+      },
+    ],
+  },
+  {
     version: "0.9.7",
     date: "2026-12-14",
     changes: [

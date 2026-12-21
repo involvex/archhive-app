@@ -478,7 +478,7 @@ bun run test
 - Android standalone: youtubedl-android + AAR ffmpeg/ffprobe (`FFmpeg.init`, no `setup:binaries:android`); `build:apk` / `build:apk:fast` / `build:apk:release` auto-run `scripts/patch-android-ytdlp.ps1`; `reqwest` uses **rustls** (not OpenSSL)
 - Mobile defaults to `local` engine mode with on-device yt-dlp + loopback media server; Remote LAN is optional when a host is configured; bottom nav must include **Settings** (Home, Browse, Downloads, Library, Settings)
 - `build:apk` uses `--target aarch64` with a typecheck prebuild; `build:apk:fast` skips lint/format and only runs `tsc && vite build` before the APK build
-- Explore tab (`/explore`) uses the CamGirlFinder API (name/face/random/similar); custom URL browse route is `/browse/by-url`
+- Explore tab (`/explore`) uses the CamGirlFinder API (name/face/random/similar); custom URL browse route is `/browse/by-url`; Browse Auto-detect non-URL queries go to `/browse/all/$slug` (R46) and fan out `api.browse` with concurrency 3
 - Desktop system tray (`src-tauri/src/desktop/tray.rs`): close-to-tray and minimize-to-tray default on, global show/hide hotkey default **Ctrl+Shift+A**, tray menu opens Settings; configure in Settings → **Desktop**
 - In-app shortcuts (`src/lib/shortcuts/`): localStorage prefs enable/disable + rebind; Settings → Desktop map; Ctrl+K palette fuzzy-jumps to scenes/performers/tags (client-side, scenes capped at 200)
 - Windows Android helpers: `bun run android:dev` / `tauri:android:dev` (AVD + `TAURI_DEV_HOST` LAN IP + `CARGO_TARGET_DIR=*-android`); `bun run android:dev:lan` when a :8787 host is needed; `bun run android:regen` after identifier/icon changes or when `src-tauri/gen/android` is missing

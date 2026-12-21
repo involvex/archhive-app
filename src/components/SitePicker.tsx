@@ -190,7 +190,7 @@ export function SitePicker({ sites, value, onChange, className }: SitePickerProp
               <span className="min-w-0">
                 <span className="block truncate text-sm font-medium">Auto-detect</span>
                 <span className="block text-[11px] text-[var(--color-muted-foreground)]">
-                  From the URL or query
+                  Search all sites or paste a URL
                 </span>
               </span>
             </button>
