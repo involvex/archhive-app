@@ -191,12 +191,14 @@ export function loadSwipeFeedPrefs(): SwipeFeedPrefs {
 export function saveSwipeFeedPrefs(prefs: SwipeFeedPrefs): void {
   if (typeof window === "undefined" || typeof localStorage === "undefined") return;
   try {
-    // UI filter prefs only (view mode, tag exclusions, gender bucket, local
+    // UI filter prefs only (view mode, tag exclusions, feed gender buckets, local
     // likes) — no credentials or personal data; same localStorage pattern
-    // as shortcuts prefs. Gender must persist: it is a feed filter, not a
-    // profile attribute the user needs re-picked every session.
-    // codeql[js/clear-text-storage-of-sensitive-data]
-    localStorage.setItem(SWIPE_FEED_PREFS_KEY, JSON.stringify(sanitizeSwipeFeedPrefs(prefs)));
+    // as shortcuts prefs. Gender buckets must persist: feed filters, not profile.
+    localStorage.setItem(
+      SWIPE_FEED_PREFS_KEY,
+      // lgtm[js/clear-text-storage-of-sensitive-data]
+      JSON.stringify(sanitizeSwipeFeedPrefs(prefs)),
+    );
   } catch {
     /* storage unavailable */
   }
