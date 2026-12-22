@@ -308,6 +308,79 @@ pub fn segment_after(href: &str, prefix: &str) -> Option<String> {
     (!seg.is_empty()).then(|| seg.to_string())
 }
 
+static HASHTAG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)#([A-Za-z0-9_]+)").expect("hashtag regex"));
+
+/// Trim a room tag and drop a leading `#`. Returns `None` for blanks.
+pub fn normalize_room_tag(raw: &str) -> Option<String> {
+    let tag = raw.trim().trim_start_matches('#').trim();
+    if tag.is_empty() {
+        None
+    } else {
+        Some(tag.to_string())
+    }
+}
+
+/// `#hashtag` tokens from a room subject, without the leading `#`.
+pub fn extract_hashtags(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for cap in HASHTAG_RE.captures_iter(text) {
+        let Some(raw) = cap.get(1).map(|m| m.as_str()) else {
+            continue;
+        };
+        let Some(tag) = normalize_room_tag(raw) else {
+            continue;
+        };
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+/// Listing `tags` / `hashtags` arrays (strings or `{name|hashtag}` objects).
+pub fn parse_json_room_tags(room: &serde_json::Value) -> Vec<String> {
+    let Some(arr) = room
+        .get("tags")
+        .or_else(|| room.get("hashtags"))
+        .and_then(|v| v.as_array())
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for entry in arr {
+        let raw = entry
+            .as_str()
+            .or_else(|| entry.get("name").and_then(|n| n.as_str()))
+            .or_else(|| entry.get("hashtag").and_then(|n| n.as_str()))
+            .unwrap_or("");
+        let Some(tag) = normalize_room_tag(raw) else {
+            continue;
+        };
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
+/// API tags first, then hashtags pulled from the subject. Case-insensitive dedupe.
+pub fn merge_room_tags(from_api: Vec<String>, subject: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for raw in from_api.into_iter().chain(extract_hashtags(subject)) {
+        let Some(tag) = normalize_room_tag(&raw) else {
+            continue;
+        };
+        if seen.insert(tag.to_lowercase()) {
+            out.push(tag);
+        }
+    }
+    out
+}
+
 /// Plain text from an HTML fragment (tags removed, entities decoded,
 /// whitespace collapsed).
 pub fn strip_html_tags(fragment: &str) -> String {
@@ -530,6 +603,10 @@ mod tests {
 
     #[test]
     fn strips_room_subject_markup() {
+        let tags = merge_room_tags(vec!["Latina".into(), "18".into()], "Fun show #latina #new");
+        assert_eq!(tags, vec!["Latina", "18", "new"]);
+        let json = serde_json::json!({"tags": ["new", {"name": "lovense"}, ""]});
+        assert_eq!(parse_json_room_tags(&json), vec!["new", "lovense"]);
         assert_eq!(
             strip_html_tags(r#"hi &amp; welcome <a href="/tag/new/">#new</a>  <b>x</b>"#),
             "hi & welcome #new x"

@@ -23,6 +23,7 @@ describe("swipe feed prefs", () => {
     expect(prefs.viewMode).toBe("grid");
     expect(prefs.sources).toEqual(SWIPE_SOURCES.map((s) => s.id));
     expect(prefs.excludeCategories).toEqual([]);
+    expect(prefs.genders).toEqual([]);
     expect(prefs.likedIds).toEqual([]);
   });
 
@@ -30,14 +31,14 @@ describe("swipe feed prefs", () => {
     saveSwipeFeedPrefs({
       sources: ["stripchat-live"],
       excludeCategories: ["Solo", " solo ", ""],
-      gender: "female",
+      genders: ["female", "couple"],
       viewMode: "swipe",
       likedIds: ["chaturbate:https://a.example/1"],
     });
     const loaded = loadSwipeFeedPrefs();
     expect(loaded.viewMode).toBe("swipe");
     expect(loaded.sources).toEqual(["stripchat-live"]);
-    expect(loaded.gender).toBe("female");
+    expect(loaded.genders).toEqual(["female", "couple"]);
     // Normalized: trimmed, case-insensitive dedupe, blanks dropped.
     expect(loaded.excludeCategories).toEqual(["Solo"]);
     expect(loaded.likedIds).toEqual(["chaturbate:https://a.example/1"]);
@@ -53,23 +54,46 @@ describe("swipe feed prefs", () => {
     const prefs = sanitizeSwipeFeedPrefs({
       sources: ["camsfinder-live", "bogus", 42],
       excludeCategories: "nope",
-      gender: "everything",
+      genders: ["everything", "female", "female", "any"],
       viewMode: "cinema",
       likedIds: ["ok", "", 7, "ok"],
     });
     expect(prefs.sources).toEqual(DEFAULT_SWIPE_FEED_PREFS.sources);
     expect(prefs.excludeCategories).toEqual([]);
-    expect(prefs.gender).toBe("any");
+    expect(prefs.genders).toEqual(["female"]);
     expect(prefs.viewMode).toBe("grid");
     expect(prefs.likedIds).toEqual(["ok"]);
   });
 
-  it("defaults gender to any for pre-gender stored blobs", () => {
+  it("defaults genders to empty for pre-gender stored blobs", () => {
     localStorage.setItem(
       SWIPE_FEED_PREFS_KEY,
       JSON.stringify({ sources: ["chaturbate-live"], viewMode: "swipe" }),
     );
-    expect(loadSwipeFeedPrefs().gender).toBe("any");
+    expect(loadSwipeFeedPrefs().genders).toEqual([]);
+  });
+
+  it("persists feed bucket selection as a numeric genderMask", () => {
+    saveSwipeFeedPrefs({
+      ...DEFAULT_SWIPE_FEED_PREFS,
+      genders: ["female", "couple"],
+      viewMode: "swipe",
+    });
+    const raw = localStorage.getItem(SWIPE_FEED_PREFS_KEY);
+    expect(raw).toMatch(/"genderMask":5/);
+    expect(loadSwipeFeedPrefs().genders).toEqual(["female", "couple"]);
+  });
+
+  it("migrates a stored single gender to the genders list", () => {
+    localStorage.setItem(
+      SWIPE_FEED_PREFS_KEY,
+      JSON.stringify({ sources: ["chaturbate-live"], viewMode: "swipe", gender: "female" }),
+    );
+    expect(loadSwipeFeedPrefs().genders).toEqual(["female"]);
+  });
+
+  it("migrates stored gender any to an empty genders list", () => {
+    expect(sanitizeSwipeFeedPrefs({ gender: "any" }).genders).toEqual([]);
   });
 
   it("sanitizeSwipeFeedPrefs tolerates null/array input", () => {

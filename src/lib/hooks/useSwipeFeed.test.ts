@@ -119,7 +119,7 @@ describe("useSwipeFeed gender filter", () => {
     });
 
     const { result } = renderHook(() =>
-      useSwipeFeed({ sources: ["chaturbate-live"], excludeCategories: [], gender: "female" }),
+      useSwipeFeed({ sources: ["chaturbate-live"], excludeCategories: [], genders: ["female"] }),
     );
 
     await waitFor(() => expect(result.current.items.length).toBe(1));
@@ -145,6 +145,30 @@ describe("useSwipeFeed gender filter", () => {
     );
 
     await waitFor(() => expect(result.current.items.length).toBe(2));
+  });
+
+  it("keeps couple and female rooms when both genders are selected", async () => {
+    const female = liveItem("chaturbate", 1, { gender: "f" });
+    const couple = liveItem("chaturbate", 2, { gender: "c" });
+    const trans = liveItem("chaturbate", 3, { gender: "t" });
+    mockedApi.browse.mockResolvedValue(page([female, couple, trans]) as never);
+    mockedApi.resolveLivestream.mockResolvedValue({
+      stream_url: "https://cdn.example.com/live.m3u8",
+      audio_url: "",
+      embed_url: "",
+      stream_error: "",
+    });
+
+    const { result } = renderHook(() =>
+      useSwipeFeed({
+        sources: ["chaturbate-live"],
+        excludeCategories: [],
+        genders: ["female", "couple"],
+      }),
+    );
+
+    await waitFor(() => expect(result.current.items.length).toBe(2));
+    expect(result.current.items.map((i) => i.id)).toEqual([female.id, couple.id]);
   });
 });
 

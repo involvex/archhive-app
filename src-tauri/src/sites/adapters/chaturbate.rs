@@ -392,6 +392,7 @@ struct HttpRoom {
     viewers: Option<u32>,
     age: Option<u32>,
     gender: Option<String>,
+    tags: Vec<String>,
 }
 
 fn parse_top_tags(body: &str) -> Vec<crate::models::SiteCategory> {
@@ -426,6 +427,7 @@ fn http_room_to_item(room: &HttpRoom) -> MediaItem {
     // username as the card title (like Stripchat) and keep the cleaned
     // subject as the description.
     let subject = crate::sites::listing::strip_html_tags(&room.title);
+    let tags = crate::sites::listing::merge_room_tags(room.tags.clone(), &subject);
     MediaItem {
         id: Uuid::new_v4().to_string(),
         title: room.username.clone(),
@@ -434,7 +436,7 @@ fn http_room_to_item(room: &HttpRoom) -> MediaItem {
         duration: None,
         site_id: "chaturbate".to_string(),
         performers: vec![room.username.clone()],
-        tags: vec![],
+        tags,
         description: (!subject.is_empty() && subject != room.username).then_some(subject),
         channel: Some(room.username.clone()),
         is_live: Some(true),
@@ -578,6 +580,7 @@ fn parse_listing_html(html: &str) -> Option<Vec<HttpRoom>> {
                 viewers,
                 age,
                 gender: None,
+                tags: vec![],
             });
 
             if rooms.len() >= 48 {
@@ -712,6 +715,7 @@ fn parse_api_json(body: &str) -> Option<Vec<HttpRoom>> {
                 .get("gender")
                 .and_then(|g| g.as_str())
                 .map(|s| s.to_string());
+            let tags = crate::sites::listing::parse_json_room_tags(r);
             Some(HttpRoom {
                 username: username.to_string(),
                 title: if title.is_empty() {
@@ -723,6 +727,7 @@ fn parse_api_json(body: &str) -> Option<Vec<HttpRoom>> {
                 viewers,
                 age,
                 gender,
+                tags,
             })
         })
         .take(48)
@@ -894,5 +899,41 @@ mod tests {
         );
         assert_eq!(rooms[0].viewers, Some(100));
         assert_eq!(rooms[0].age, Some(22));
+    }
+
+    #[test]
+    fn listing_maps_tags_and_subject() {
+        let body = r#"{
+            "rooms": [{
+                "username": "testuser",
+                "subject": "Fun show #latina #new",
+                "img": "https://thumb.live.mmcdn.com/riw/testuser.jpg",
+                "num_users": 100,
+                "display_age": 22,
+                "gender": "f",
+                "tags": ["latina", "18"]
+            }]
+        }"#;
+        let rooms = parse_api_json(body).expect("rooms");
+        let item = http_room_to_item(&rooms[0]);
+        assert_eq!(item.description.as_deref(), Some("Fun show #latina #new"));
+        assert!(item.tags.iter().any(|t| t == "latina"));
+        assert!(item.tags.iter().any(|t| t == "18"));
+        assert!(item.tags.iter().any(|t| t == "new"));
+    }
+
+    #[test]
+    fn listing_extracts_hashtags_when_tags_array_missing() {
+        let body = r#"{
+            "rooms": [{
+                "username": "testuser",
+                "subject": "Come play #lovense",
+                "gender": "c"
+            }]
+        }"#;
+        let rooms = parse_api_json(body).expect("rooms");
+        let item = http_room_to_item(&rooms[0]);
+        assert_eq!(item.tags, vec!["lovense"]);
+        assert_eq!(item.description.as_deref(), Some("Come play #lovense"));
     }
 }

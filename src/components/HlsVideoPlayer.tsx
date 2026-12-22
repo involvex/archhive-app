@@ -97,6 +97,8 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       onErrorRef.current = onError;
     }, [onError]);
     const lastSyncRef = useRef(0);
+    /** True when playback should be running; background pauses must not clear it. */
+    const wantPlayingRef = useRef(Boolean(autoPlay));
     const [needsUnmute, setNeedsUnmute] = useState(false);
     const [pipAvailable, setPipAvailable] = useState(false);
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -224,6 +226,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       const video = videoRef.current;
       if (!video || !src) return;
       setNeedsUnmute(false);
+      wantPlayingRef.current = Boolean(autoPlay);
 
       if (isHls) {
         void loadHls(video, src);
@@ -239,6 +242,58 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
         }
       };
     }, [src, isHls, loadHls, autoPlay, tryPlayWithAudio]);
+
+    const resumePlayback = useCallback(() => {
+      if (document.visibilityState !== "visible") return;
+      if (!wantPlayingRef.current) return;
+      const video = videoRef.current;
+      if (!video) return;
+      const hls = hlsRef.current;
+      if (hls) {
+        try {
+          hls.startLoad(-1);
+        } catch {
+          hls.startLoad();
+        }
+      }
+      const audioHls = audioHlsRef.current;
+      if (audioHls) {
+        try {
+          audioHls.startLoad(-1);
+        } catch {
+          audioHls.startLoad();
+        }
+      }
+      try {
+        const ranges = video.seekable;
+        if (ranges && ranges.length > 0) {
+          const end = ranges.end(ranges.length - 1);
+          if (Number.isFinite(end) && end > 0 && end - video.currentTime > 1.5) {
+            video.currentTime = Math.max(0, end - 0.25);
+          }
+        }
+      } catch {
+        /* live edge not seekable yet */
+      }
+      void video.play().catch(() => {});
+      const audio = audioRef.current;
+      if (audio && audioSrc) void audio.play().catch(() => {});
+    }, [audioSrc]);
+
+    // Android WebView pauses <video> when the app is backgrounded or the
+    // user briefly switches away. Nothing else restarts hls.js, so the last
+    // frame stays frozen until we resume on return.
+    useEffect(() => {
+      const onVisible = () => {
+        if (document.visibilityState === "visible") resumePlayback();
+      };
+      document.addEventListener("visibilitychange", onVisible);
+      window.addEventListener("pageshow", onVisible);
+      return () => {
+        document.removeEventListener("visibilitychange", onVisible);
+        window.removeEventListener("pageshow", onVisible);
+      };
+    }, [resumePlayback]);
 
     // Keep rate on video + companion audio; re-apply when src remounts (key={src}).
     useEffect(() => {
@@ -421,10 +476,15 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
           }}
           onTimeUpdate={onTimeUpdate}
           onPause={() => {
+            // System pause while hidden is not a user pause.
+            if (document.visibilityState !== "hidden") {
+              wantPlayingRef.current = false;
+            }
             syncAudio("pause");
             onPause?.();
           }}
           onPlay={() => {
+            wantPlayingRef.current = true;
             syncAudio("play");
             onPlay?.();
           }}

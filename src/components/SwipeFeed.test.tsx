@@ -2,7 +2,7 @@
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent, cleanup } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { SwipeFeed, SWIPE_COMMIT_THRESHOLD_PX } from "./SwipeFeed";
+import { SwipeFeed, SWIPE_COMMIT_THRESHOLD_PX, SWIPE_STALL_RETRY_MS } from "./SwipeFeed";
 import { swipeItemKey, type UseSwipeFeedResult } from "@/lib/hooks/useSwipeFeed";
 import type { MediaItem } from "@/lib/types";
 
@@ -268,13 +268,81 @@ describe("SwipeFeed", () => {
     try {
       const feed = makeFeed();
       renderFeed(feed);
-      // Card stays paused (no `play` event) — watchdog must fire after 6s.
-      await vi.advanceTimersByTimeAsync(6500);
+      // Card stays paused (no `play` event) — fast watchdog must fire.
+      await vi.advanceTimersByTimeAsync(SWIPE_STALL_RETRY_MS + 100);
       expect(feed.resolveItem).toHaveBeenCalled();
       expect(feed.evictResolved).toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("resumes HLS playback when the document becomes visible again", () => {
+    renderFeed(makeFeed());
+    const playSpy = vi.mocked(HTMLMediaElement.prototype.play);
+    playSpy.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    expect(playSpy).toHaveBeenCalled();
+  });
+
+  it("remounts the embed iframe with a cache-busting query after returning to foreground", () => {
+    const items = [item("chaturbate", 9)];
+    const feed = makeFeed({
+      items,
+      currentIndex: 0,
+      windowItems: [{ item: items[0], index: 0 }],
+      resolved: new Map([
+        [
+          swipeItemKey(items[0]),
+          {
+            kind: "embed" as const,
+            embedUrl: "https://chaturbate.com/embed/model9/?embed_video_only=1",
+          },
+        ],
+      ]),
+    });
+    renderFeed(feed);
+    const iframe = document.querySelector("iframe");
+    expect(iframe).not.toBeNull();
+    const before = iframe!.getAttribute("src") ?? "";
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    const after = document.querySelector("iframe")?.getAttribute("src") ?? "";
+    expect(after).toContain("_r=");
+    expect(after).not.toBe(before);
+  });
+
+  it("shows the room subject and tags on the current card", () => {
+    const items = [
+      {
+        ...item("chaturbate", 1),
+        title: "model1",
+        description: "Late night show #latina",
+        tags: ["latina", "lovense"],
+      },
+    ];
+    const feed = makeFeed({
+      items,
+      currentIndex: 0,
+      windowItems: [{ item: items[0], index: 0 }],
+      resolved: new Map([
+        [
+          swipeItemKey(items[0]),
+          { kind: "hls" as const, streamUrl: "https://cdn.example.com/a.m3u8" },
+        ],
+      ]),
+    });
+    renderFeed(feed);
+    expect(screen.getByText("Late night show #latina")).toBeTruthy();
+    expect(screen.getByText("latina")).toBeTruthy();
+    expect(screen.getByText("lovense")).toBeTruthy();
   });
 
   it("mirrors player-reported mute state onto the mute buttons", () => {

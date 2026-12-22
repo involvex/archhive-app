@@ -390,11 +390,14 @@ struct HttpRoom {
     age: Option<u32>,
     gender: Option<String>,
     stream_url: Option<String>,
+    tags: Vec<String>,
 }
 
 fn room_to_item(room: &HttpRoom) -> MediaItem {
     let room_url = format!("{BASE}/{}/", room.username);
     let embed_url = format!("{BASE}/embed/{}/", room.username);
+    let subject = crate::sites::listing::strip_html_tags(&room.title);
+    let tags = crate::sites::listing::merge_room_tags(room.tags.clone(), &subject);
     MediaItem {
         id: Uuid::new_v4().to_string(),
         title: room.title.clone(),
@@ -403,8 +406,8 @@ fn room_to_item(room: &HttpRoom) -> MediaItem {
         duration: None,
         site_id: "stripchat".to_string(),
         performers: vec![room.username.clone()],
-        tags: vec![],
-        description: None,
+        tags,
+        description: (!subject.is_empty() && subject != room.username).then_some(subject),
         channel: Some(room.username.clone()),
         is_live: Some(true),
         viewers: room.viewers,
@@ -545,6 +548,7 @@ fn parse_api_json(body: &str) -> Option<Vec<HttpRoom>> {
                 .and_then(|t| t.as_str())
                 .filter(|s| !s.is_empty())
                 .map(|s| s.to_string());
+            let tags = crate::sites::listing::parse_json_room_tags(r);
             Some(HttpRoom {
                 username: username.to_string(),
                 title: if title.is_empty() {
@@ -557,6 +561,7 @@ fn parse_api_json(body: &str) -> Option<Vec<HttpRoom>> {
                 age,
                 gender,
                 stream_url,
+                tags,
             })
         })
         .take(MAX_ROOMS)
@@ -590,6 +595,28 @@ mod tests {
         assert_eq!(rooms[0].username, "demo_model");
         assert_eq!(rooms[0].viewers, Some(42));
         assert!(rooms[0].stream_url.as_deref().unwrap().contains("m3u8"));
+    }
+
+    #[test]
+    fn listing_maps_tags_and_subject() {
+        let body = r#"{
+            "models": [{
+                "username": "demo_model",
+                "subject": "Evening show #oil",
+                "previewUrlThumbSmall": "https://example.com/thumb.jpg",
+                "viewersCount": 42,
+                "genderGroup": "C",
+                "tags": ["oil", "couple"],
+                "hlsPlaylist": "https://edge-hls.example/hls/1/master/1_240p.m3u8",
+                "isLive": true
+            }],
+            "totalCount": 1
+        }"#;
+        let rooms = parse_api_json(body).expect("rooms");
+        let item = room_to_item(&rooms[0]);
+        assert_eq!(item.description.as_deref(), Some("Evening show #oil"));
+        assert!(item.tags.iter().any(|t| t == "oil"));
+        assert!(item.tags.iter().any(|t| t == "couple"));
     }
 
     #[test]
@@ -696,6 +723,7 @@ fn parse_listing_html(html: &str) -> Option<Vec<HttpRoom>> {
                 age,
                 gender: None,
                 stream_url: None,
+                tags: vec![],
             });
 
             if rooms.len() >= MAX_ROOMS {
