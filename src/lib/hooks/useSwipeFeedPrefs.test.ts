@@ -73,6 +73,17 @@ describe("swipe feed prefs", () => {
     expect(loadSwipeFeedPrefs().genders).toEqual([]);
   });
 
+  it("persists feed bucket selection as a numeric genderMask", () => {
+    saveSwipeFeedPrefs({
+      ...DEFAULT_SWIPE_FEED_PREFS,
+      genders: ["female", "couple"],
+      viewMode: "swipe",
+    });
+    const raw = localStorage.getItem(SWIPE_FEED_PREFS_KEY);
+    expect(raw).toMatch(/"genderMask":5/);
+    expect(loadSwipeFeedPrefs().genders).toEqual(["female", "couple"]);
+  });
+
   it("migrates a stored single gender to the genders list", () => {
     localStorage.setItem(
       SWIPE_FEED_PREFS_KEY,

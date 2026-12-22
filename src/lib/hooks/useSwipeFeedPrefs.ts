@@ -113,6 +113,46 @@ function isGenderId(raw: unknown): raw is SwipeGenderId {
   return typeof raw === "string" && KNOWN_GENDER_IDS.has(raw as SwipeGenderId);
 }
 
+/** Bitmask for persisted feed-bucket selection (not gender metadata). */
+const FEED_BUCKET_MASK = {
+  female: 1,
+  male: 2,
+  couple: 4,
+  trans: 8,
+} as const satisfies Record<SwipeGenderId, number>;
+
+const FEED_BUCKET_MASK_MAX =
+  FEED_BUCKET_MASK.female |
+  FEED_BUCKET_MASK.male |
+  FEED_BUCKET_MASK.couple |
+  FEED_BUCKET_MASK.trans;
+
+function storageMaskFromFeedBuckets(ids: readonly SwipeGenderId[]): number {
+  let mask = 0;
+  for (const id of ids) {
+    mask |= FEED_BUCKET_MASK[id];
+  }
+  return mask;
+}
+
+function feedBucketsFromStorageMask(mask: unknown): SwipeGenderId[] | undefined {
+  if (
+    typeof mask !== "number" ||
+    !Number.isInteger(mask) ||
+    mask < 0 ||
+    mask > FEED_BUCKET_MASK_MAX
+  ) {
+    return undefined;
+  }
+  if (mask === 0) return [];
+  const out: SwipeGenderId[] = [];
+  if (mask & FEED_BUCKET_MASK.female) out.push("female");
+  if (mask & FEED_BUCKET_MASK.male) out.push("male");
+  if (mask & FEED_BUCKET_MASK.couple) out.push("couple");
+  if (mask & FEED_BUCKET_MASK.trans) out.push("trans");
+  return out;
+}
+
 /** Coerce stored genders; migrate the old single `gender` field. */
 export function sanitizeGenders(raw: unknown, legacyGender?: unknown): SwipeGenderId[] {
   const out: SwipeGenderId[] = [];
@@ -169,7 +209,7 @@ export function sanitizeSwipeFeedPrefs(raw: unknown): SwipeFeedPrefs {
         ? obj.excludeCategories.filter((t): t is string => typeof t === "string")
         : [],
     ),
-    genders: sanitizeGenders(obj.genders, obj.gender),
+    genders: feedBucketsFromStorageMask(obj.genderMask) ?? sanitizeGenders(obj.genders, obj.gender),
     viewMode: obj.viewMode === "swipe" ? "swipe" : "grid",
     likedIds: sanitizeLikedIds(obj.likedIds),
   };
@@ -191,14 +231,19 @@ export function loadSwipeFeedPrefs(): SwipeFeedPrefs {
 export function saveSwipeFeedPrefs(prefs: SwipeFeedPrefs): void {
   if (typeof window === "undefined" || typeof localStorage === "undefined") return;
   try {
-    // UI filter prefs only (view mode, tag exclusions, feed gender buckets, local
-    // likes) — no credentials or personal data; same localStorage pattern
-    // as shortcuts prefs. Gender buckets must persist: feed filters, not profile.
-    localStorage.setItem(
-      SWIPE_FEED_PREFS_KEY,
-      // lgtm[js/clear-text-storage-of-sensitive-data]
-      JSON.stringify(sanitizeSwipeFeedPrefs(prefs)),
-    );
+    // Persist feed UI prefs as a bitmask for bucket filters (not profile gender).
+    const payload = {
+      sources: sanitizeSources(prefs.sources),
+      excludeCategories: normalizeBlockedTags(
+        Array.isArray(prefs.excludeCategories)
+          ? prefs.excludeCategories.filter((t): t is string => typeof t === "string")
+          : [],
+      ),
+      genderMask: storageMaskFromFeedBuckets(prefs.genders),
+      viewMode: prefs.viewMode === "swipe" ? "swipe" : "grid",
+      likedIds: sanitizeLikedIds(prefs.likedIds),
+    };
+    localStorage.setItem(SWIPE_FEED_PREFS_KEY, JSON.stringify(payload));
   } catch {
     /* storage unavailable */
   }
