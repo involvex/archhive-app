@@ -1,6 +1,6 @@
 import { createRef } from "react";
 import { render, waitFor } from "@testing-library/react";
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, vi } from "vitest";
 import { HlsVideoPlayer } from "./HlsVideoPlayer";
 
 // vitest.setup stubs document.createElement for download helpers; restore real DOM
@@ -66,5 +66,32 @@ describe("HlsVideoPlayer", () => {
       expect(videoRef.current).toBeInstanceOf(HTMLVideoElement);
       expect(videoRef.current!.playbackRate).toBe(1.5);
     });
+  });
+
+  it("resumes playback when the document becomes visible again", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+    const videoRef = createRef<HTMLVideoElement>();
+    render(
+      <HlsVideoPlayer
+        ref={videoRef}
+        src="https://example.com/library/clip.mp4"
+        autoPlay
+        playsInline
+      />,
+    );
+    await waitFor(() => {
+      expect(videoRef.current).toBeInstanceOf(HTMLVideoElement);
+    });
+    play.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(play).toHaveBeenCalled();
   });
 });

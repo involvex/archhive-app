@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, isRoomOfflineError, safeMediaUrl } from "@/lib/api/client";
 import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import { matchingBlockedTag } from "@/lib/tagBlocklist";
-import { normalizeSwipeGender, SWIPE_SOURCES, type SwipeGender } from "./useSwipeFeedPrefs";
+import { normalizeSwipeGender, SWIPE_SOURCES, type SwipeGenderId } from "./useSwipeFeedPrefs";
 import type { MediaItem } from "@/lib/types";
 
 /** How close to the end of the loaded list `loadMore` kicks in. */
@@ -63,10 +63,13 @@ export function interleaveRoundRobin<T>(lists: readonly (readonly T[])[]): T[] {
 function isAllowed(
   item: MediaItem,
   excludeCategories: readonly string[],
-  gender: SwipeGender = "any",
+  genders: readonly SwipeGenderId[] = [],
 ): boolean {
   if (matchingBlockedTag(item.tags, excludeCategories)) return false;
-  if (gender !== "any" && normalizeSwipeGender(item.gender) !== gender) return false;
+  if (genders.length > 0) {
+    const bucket = normalizeSwipeGender(item.gender);
+    if (!bucket || bucket === "any" || !genders.includes(bucket)) return false;
+  }
   return true;
 }
 
@@ -90,8 +93,8 @@ interface SourceState {
 export interface UseSwipeFeedOptions {
   sources: string[];
   excludeCategories: string[];
-  /** Gender restriction; `any` (default) disables it. */
-  gender?: SwipeGender;
+  /** Selected gender buckets. Empty / omitted = no gender filter. */
+  genders?: readonly SwipeGenderId[];
   /** Flip to false to suspend fetching (e.g. grid mode in Explore). */
   enabled?: boolean;
 }
@@ -134,11 +137,12 @@ export interface UseSwipeFeedResult {
 export function useSwipeFeed({
   sources,
   excludeCategories,
-  gender = "any",
+  genders = [],
   enabled = true,
 }: UseSwipeFeedOptions): UseSwipeFeedResult {
   const sourcesKey = sources.join(",");
   const excludesKey = [...excludeCategories].sort().join(",");
+  const gendersKey = [...genders].sort().join(",");
 
   const [items, setItems] = useState<MediaItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -269,14 +273,15 @@ export function useSwipeFeed({
         const key = swipeItemKey(item);
         if (seenKeysRef.current.has(key)) continue;
         seenKeysRef.current.add(key);
-        if (!isAllowed(item, excludes, gender)) continue;
+        const selectedGenders = gendersKey ? (gendersKey.split(",") as SwipeGenderId[]) : [];
+        if (!isAllowed(item, excludes, selectedGenders)) continue;
         source.items.push(item);
         survivors.push(item);
       }
       source.served += survivors.length;
       return survivors;
     },
-    [excludesKey, gender],
+    [excludesKey, gendersKey],
   );
 
   /** Browse with in-flight dedupe keyed by site/kind/slug/page. */
@@ -428,7 +433,7 @@ export function useSwipeFeed({
     if (!enabled) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- fetch-on-input-change pattern
     void loadInitial();
-  }, [enabled, sourcesKey, excludesKey, loadInitial]);
+  }, [enabled, sourcesKey, excludesKey, gendersKey, loadInitial]);
 
   const goTo = useCallback(
     (index: number) => {

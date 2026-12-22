@@ -49,9 +49,34 @@ export const SWIPE_EDGE_RESISTANCE = 0.35;
 export const SWIPE_TRANSITION = "transform 0.35s cubic-bezier(0.22, 1, 0.36, 1)";
 
 const RECORD_DEFAULT_SECS = 15 * 60;
+/** Re-resolve a current HLS card that has not started (or frozen) this long. */
+export const SWIPE_STALL_RETRY_MS = 1500;
+const SWIPE_STALL_ERROR_MS = 6000;
+const SWIPE_FREEZE_POLL_MS = 400;
 
 function performerSlug(item: MediaItem): string {
   return item.channel ?? item.performers[0] ?? item.title;
+}
+
+function roomSubject(item: MediaItem): string {
+  const slug = performerSlug(item);
+  const desc = item.description?.trim() ?? "";
+  if (desc && desc !== slug && desc !== item.title) return desc;
+  if (desc) return desc;
+  const title = item.title?.trim() ?? "";
+  if (title && title !== slug && title !== item.channel) return title;
+  return "";
+}
+
+function embedSrcWithNonce(url: string, nonce: number): string {
+  try {
+    const parsed = new URL(url);
+    parsed.searchParams.set("_r", String(nonce));
+    return parsed.toString();
+  } catch {
+    const join = url.includes("?") ? "&" : "?";
+    return `${url}${join}_r=${nonce}`;
+  }
 }
 
 function formatViewers(n: number): string {
@@ -80,6 +105,8 @@ interface SwipeCardProps {
   onPlayingChange?: (playing: boolean) => void;
   /** Register the card's play-toggle so the root rail can drive it. */
   onRegisterTogglePlay?: (toggle: (() => void) | null) => void;
+  /** Bumped when the app returns to foreground so embed iframes remount. */
+  resumeNonce: number;
 }
 
 function SwipeCard({
@@ -91,6 +118,7 @@ function SwipeCard({
   onPlayerMutedChange,
   onPlayingChange,
   onRegisterTogglePlay,
+  resumeNonce,
 }: SwipeCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -118,6 +146,8 @@ function SwipeCard({
     }
   }, []);
 
+  const [metaExpanded, setMetaExpanded] = useState(false);
+
   // Frozen-poster watchdog: a current HLS card that never reaches `playing`
   // (manifest/segments failing — e.g. proxy 401/403) re-resolves once for a
   // fresh URL, then surfaces the tap-to-retry overlay instead of silently
@@ -130,22 +160,66 @@ function SwipeCard({
   // once for a fresh URL (the hook evicts the cached resolution) before
   // showing the tap-to-retry overlay.
   const fatalRetryRef = useRef(false);
+  // Swipe-back remounts the player with a cached URL. Try play immediately
+  // instead of waiting for the stall watchdog.
+  useEffect(() => {
+    if (!isCurrent || resolved?.kind !== "hls") return;
+    const video = videoRef.current;
+    if (video?.paused) {
+      void video.play().catch(() => setPlaying(false));
+    }
+  }, [isCurrent, resolved?.kind, resolved?.streamUrl, resumeNonce]);
+
   useEffect(() => {
     if (!isCurrent || resolved?.kind !== "hls" || !resolved.streamUrl) return;
     if (playing) {
       stallRetryRef.current = false;
       return;
     }
-    const timer = window.setTimeout(() => {
-      if (stallRetryRef.current) {
-        setVideoError("Playback stalled — the stream isn't loading. Tap to retry.");
-        return;
-      }
+    const retryTimer = window.setTimeout(() => {
+      if (stallRetryRef.current) return;
       stallRetryRef.current = true;
       onRetryResolve(item);
-    }, 6000);
-    return () => window.clearTimeout(timer);
+    }, SWIPE_STALL_RETRY_MS);
+    const errorTimer = window.setTimeout(() => {
+      setVideoError("Playback stalled — the stream isn't loading. Tap to retry.");
+    }, SWIPE_STALL_ERROR_MS);
+    return () => {
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(errorTimer);
+    };
   }, [isCurrent, resolved?.kind, resolved?.streamUrl, playing, item, onRetryResolve]);
+
+  // Frozen live frame: `playing` can stay true after a 1s app switch while
+  // currentTime stops advancing. Recover, then re-resolve a stale URL.
+  useEffect(() => {
+    if (!isCurrent || resolved?.kind !== "hls") return;
+    let lastTime = videoRef.current?.currentTime ?? 0;
+    let stuckMs = 0;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === "hidden") return;
+      const video = videoRef.current;
+      if (!video || video.paused) {
+        stuckMs = 0;
+        lastTime = video?.currentTime ?? lastTime;
+        return;
+      }
+      if (Math.abs(video.currentTime - lastTime) > 0.05) {
+        lastTime = video.currentTime;
+        stuckMs = 0;
+        return;
+      }
+      stuckMs += SWIPE_FREEZE_POLL_MS;
+      if (stuckMs < SWIPE_STALL_RETRY_MS) return;
+      stuckMs = 0;
+      void video.play().catch(() => {});
+      if (!stallRetryRef.current) {
+        stallRetryRef.current = true;
+        onRetryResolve(item);
+      }
+    }, SWIPE_FREEZE_POLL_MS);
+    return () => window.clearInterval(id);
+  }, [isCurrent, resolved?.kind, resolved?.streamUrl, item, onRetryResolve]);
 
   // Surface play state + toggle to the root-level rail (the card itself no
   // longer renders action buttons — inside the transformed track they lost
@@ -224,7 +298,8 @@ function SwipeCard({
       ) : isCurrent && resolved?.kind === "embed" && resolved.embedUrl ? (
         <div className="absolute inset-0 flex items-center justify-center">
           <iframe
-            src={resolved.embedUrl}
+            key={`${resolved.embedUrl}:${resumeNonce}`}
+            src={embedSrcWithNonce(resolved.embedUrl, resumeNonce)}
             className="aspect-video max-h-full w-full border-0"
             style={{ touchAction: "manipulation" }}
             title={`${item.title} live stream`}
@@ -331,33 +406,70 @@ function SwipeCard({
       {/* Action rail lives at the SwipeFeed root (z-30) — inside this
           transformed track it lost hit-testing on Android WebView. */}
 
-      {/* Bottom-left metadata */}
-      <div className="pointer-events-none absolute bottom-0 left-0 right-20 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white">
+      {/* Bottom-left metadata — tappable so the room subject and tags can expand. */}
+      <div className="absolute bottom-0 left-0 right-20 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white">
         {liveSite && slug ? (
           <Link
             to="/live/$site/$slug"
             search={{ fromSearch: "0", searchQuery: "", roomUrl: item.url }}
             params={{ site: liveSite, slug }}
-            className="pointer-events-auto text-base font-bold underline-offset-2 hover:underline"
+            className="text-base font-bold underline-offset-2 hover:underline"
           >
             @{slug}
           </Link>
         ) : (
           <p className="text-base font-bold">{item.performers[0] ?? item.title}</p>
         )}
-        <p className="mt-0.5 line-clamp-2 text-sm text-white/90">{item.title}</p>
-        {item.tags.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap gap-1">
-            {item.tags.slice(0, 6).map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white/90"
-              >
-                {tag}
-              </span>
-            ))}
-          </div>
-        )}
+        {(() => {
+          const subject = roomSubject(item);
+          const tags = item.tags.filter((t) => t.trim());
+          const shownTags = metaExpanded ? tags : tags.slice(0, 6);
+          if (!subject && tags.length === 0) return null;
+          return (
+            <>
+              {subject ? (
+                <button
+                  type="button"
+                  className="mt-0.5 block w-full text-left text-sm text-white/90"
+                  aria-expanded={metaExpanded}
+                  aria-label={metaExpanded ? "Collapse room details" : "Show room details"}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMetaExpanded((v) => !v);
+                  }}
+                >
+                  <span className={metaExpanded ? "whitespace-pre-wrap" : "line-clamp-2"}>
+                    {subject}
+                  </span>
+                </button>
+              ) : null}
+              {tags.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {shownTags.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] text-white/90"
+                    >
+                      {tag}
+                    </span>
+                  ))}
+                  {tags.length > 6 && (
+                    <button
+                      type="button"
+                      className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMetaExpanded((v) => !v);
+                      }}
+                    >
+                      {metaExpanded ? "less" : `+${tags.length - 6}`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
+          );
+        })()}
         {resolved?.kind === "embed" && (
           <p className="mt-1 text-[11px] text-white/60">
             Site embed player — swipe the right edge to move on.
@@ -450,6 +562,22 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
   const wheelLockRef = useRef(0);
   /** Timestamp of the last real drag; the click it still fires must not toggle play. */
   const lastDragEndRef = useRef(0);
+  /** Bumped when the app returns to foreground so embed/HLS cards remount/resume. */
+  const [resumeNonce, setResumeNonce] = useState(0);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        setResumeNonce((n) => n + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pageshow", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("pageshow", onVisible);
+    };
+  }, []);
 
   // Lock page scroll while the full-screen feed is mounted.
   useEffect(() => {
@@ -756,6 +884,7 @@ export function SwipeFeed({ feed, likedIds, onToggleLike, onClose, onInfo }: Swi
                   onPlayerMutedChange={onPlayerMutedChange}
                   onPlayingChange={index === currentIndex ? onCardPlayingChange : undefined}
                   onRegisterTogglePlay={index === currentIndex ? onRegisterTogglePlay : undefined}
+                  resumeNonce={resumeNonce}
                 />
               </div>
             ))}

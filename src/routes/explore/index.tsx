@@ -54,7 +54,7 @@ function ExploreIndexPage() {
     setViewMode,
     toggleSource,
     setExcludeCategories,
-    setGender: setSwipeGender,
+    toggleGender: toggleSwipeGender,
     toggleLike,
   } = useSwipeFeedPrefs();
   const isSwipe = prefs.viewMode === "swipe";
@@ -62,7 +62,7 @@ function ExploreIndexPage() {
   const swipeFeed = useSwipeFeed({
     sources: prefs.sources,
     excludeCategories: prefs.excludeCategories,
-    gender: prefs.gender,
+    genders: prefs.genders,
     enabled: isSwipe,
   });
 
@@ -237,13 +237,15 @@ function ExploreIndexPage() {
           className="text-xs font-medium text-[var(--color-primary)] underline-offset-2 hover:underline"
         >
           {showFeedControls ? "Hide" : "Feed"} sources &amp; exclusions
-          {prefs.excludeCategories.length > 0 || prefs.gender !== "any"
+          {prefs.excludeCategories.length > 0 || prefs.genders.length > 0
             ? ` (${[
                 prefs.excludeCategories.length > 0
                   ? `${prefs.excludeCategories.length} excluded`
                   : null,
-                prefs.gender !== "any"
-                  ? `gender: ${SWIPE_GENDERS.find((g) => g.id === prefs.gender)?.label ?? prefs.gender}`
+                prefs.genders.length > 0
+                  ? `gender: ${prefs.genders
+                      .map((id) => SWIPE_GENDERS.find((g) => g.id === id)?.label ?? id)
+                      .join(", ")}`
                   : null,
               ]
                 .filter(Boolean)
@@ -280,17 +282,18 @@ function ExploreIndexPage() {
             </div>
             <div>
               <p className="mb-1.5 text-xs font-medium text-[var(--color-muted-foreground)]">
-                Show only this gender in the swipe feed
+                Show these genders in the swipe feed
               </p>
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Swipe feed gender">
                 {SWIPE_GENDERS.map((g) => {
-                  const active = prefs.gender === g.id;
+                  const active =
+                    g.id === "any" ? prefs.genders.length === 0 : prefs.genders.includes(g.id);
                   return (
                     <button
                       key={g.id}
                       type="button"
                       aria-pressed={active}
-                      onClick={() => setSwipeGender(g.id)}
+                      onClick={() => toggleSwipeGender(g.id)}
                       className={cn(
                         "min-h-9 rounded-md px-2.5 text-xs font-medium",
                         active
@@ -303,9 +306,10 @@ function ExploreIndexPage() {
                   );
                 })}
               </div>
-              {prefs.gender !== "any" && (
+              {prefs.genders.length > 0 && (
                 <p className="mt-1.5 text-[11px] text-[var(--color-muted-foreground)]">
-                  Rooms without a listed gender are hidden while a gender filter is active.
+                  Rooms without a listed gender are hidden while a gender filter is active. Select
+                  more than one gender to mix them.
                 </p>
               )}
             </div>

@@ -21,6 +21,8 @@ export type SwipeViewMode = "grid" | "swipe";
  * Items whose listing has no gender pass only under `any`.
  */
 export type SwipeGender = "any" | "female" | "male" | "couple" | "trans";
+/** Gender buckets that can be selected together. Empty list = any. */
+export type SwipeGenderId = Exclude<SwipeGender, "any">;
 
 export const SWIPE_GENDERS: readonly { id: SwipeGender; label: string }[] = [
   { id: "any", label: "Any" },
@@ -29,6 +31,8 @@ export const SWIPE_GENDERS: readonly { id: SwipeGender; label: string }[] = [
   { id: "couple", label: "Couple" },
   { id: "trans", label: "Trans" },
 ];
+
+export const SWIPE_GENDER_IDS: readonly SwipeGenderId[] = ["female", "male", "couple", "trans"];
 
 /**
  * Normalize a site's raw gender value (`MediaItem.gender`) to a bucket.
@@ -64,8 +68,8 @@ export interface SwipeFeedPrefs {
   sources: string[];
   /** Global exclude list — items carrying any of these tags are hidden. */
   excludeCategories: string[];
-  /** Gender restriction for the feed; `any` disables it. */
-  gender: SwipeGender;
+  /** Selected gender buckets. Empty = no gender filter (any). */
+  genders: SwipeGenderId[];
   viewMode: SwipeViewMode;
   /** Local-only liked MediaItem ids (`site_id:url` keys, see useSwipeFeed). */
   likedIds: string[];
@@ -97,18 +101,35 @@ export const SWIPE_SOURCES: readonly SwipeSource[] = [
 export const DEFAULT_SWIPE_FEED_PREFS: SwipeFeedPrefs = {
   sources: SWIPE_SOURCES.map((s) => s.id),
   excludeCategories: [],
-  gender: "any",
+  genders: [],
   viewMode: "grid",
   likedIds: [],
 };
 
 const KNOWN_SOURCE_IDS = new Set(SWIPE_SOURCES.map((s) => s.id));
-const KNOWN_GENDERS = new Set<SwipeGender>(SWIPE_GENDERS.map((g) => g.id));
+const KNOWN_GENDER_IDS = new Set<SwipeGenderId>(SWIPE_GENDER_IDS);
 
-function sanitizeGender(raw: unknown): SwipeGender {
-  return typeof raw === "string" && KNOWN_GENDERS.has(raw as SwipeGender)
-    ? (raw as SwipeGender)
-    : "any";
+function isGenderId(raw: unknown): raw is SwipeGenderId {
+  return typeof raw === "string" && KNOWN_GENDER_IDS.has(raw as SwipeGenderId);
+}
+
+/** Coerce stored genders; migrate the old single `gender` field. */
+export function sanitizeGenders(raw: unknown, legacyGender?: unknown): SwipeGenderId[] {
+  const out: SwipeGenderId[] = [];
+  const seen = new Set<SwipeGenderId>();
+  const push = (id: SwipeGenderId) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (Array.isArray(raw)) {
+    for (const entry of raw) {
+      if (isGenderId(entry)) push(entry);
+    }
+    return SWIPE_GENDER_IDS.filter((id) => seen.has(id));
+  }
+  if (isGenderId(legacyGender)) return [legacyGender];
+  return [];
 }
 
 function sanitizeSources(raw: unknown): string[] {
@@ -148,7 +169,7 @@ export function sanitizeSwipeFeedPrefs(raw: unknown): SwipeFeedPrefs {
         ? obj.excludeCategories.filter((t): t is string => typeof t === "string")
         : [],
     ),
-    gender: sanitizeGender(obj.gender),
+    genders: sanitizeGenders(obj.genders, obj.gender),
     viewMode: obj.viewMode === "swipe" ? "swipe" : "grid",
     likedIds: sanitizeLikedIds(obj.likedIds),
   };
@@ -187,7 +208,8 @@ export interface UseSwipeFeedPrefsResult {
   setSources: (sources: string[]) => void;
   toggleSource: (id: string) => void;
   setExcludeCategories: (tags: string[]) => void;
-  setGender: (gender: SwipeGender) => void;
+  setGenders: (genders: SwipeGenderId[]) => void;
+  toggleGender: (id: SwipeGender) => void;
   toggleLike: (id: string) => void;
   isLiked: (id: string) => boolean;
 }
@@ -222,8 +244,20 @@ export function useSwipeFeedPrefs(): UseSwipeFeedPrefsResult {
     setPrefs((prev) => ({ ...prev, excludeCategories: normalizeBlockedTags(tags) }));
   }, []);
 
-  const setGender = useCallback((gender: SwipeGender) => {
-    setPrefs((prev) => (prev.gender === gender ? prev : { ...prev, gender }));
+  const setGenders = useCallback((genders: SwipeGenderId[]) => {
+    setPrefs((prev) => ({ ...prev, genders: sanitizeGenders(genders) }));
+  }, []);
+
+  const toggleGender = useCallback((id: SwipeGender) => {
+    setPrefs((prev) => {
+      if (id === "any") {
+        return prev.genders.length === 0 ? prev : { ...prev, genders: [] };
+      }
+      if (!isGenderId(id)) return prev;
+      const has = prev.genders.includes(id);
+      const next = has ? prev.genders.filter((g) => g !== id) : [...prev.genders, id];
+      return { ...prev, genders: sanitizeGenders(next) };
+    });
   }, []);
 
   const toggleLike = useCallback((id: string) => {
@@ -246,7 +280,8 @@ export function useSwipeFeedPrefs(): UseSwipeFeedPrefsResult {
     setSources,
     toggleSource,
     setExcludeCategories,
-    setGender,
+    setGenders,
+    toggleGender,
     toggleLike,
     isLiked,
   };
