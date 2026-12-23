@@ -123,6 +123,12 @@ function SwipeCard({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [videoError, setVideoError] = useState("");
+  /**
+   * True after an explicit user pause. System pauses while the document is
+   * hidden must not set this — otherwise a brief app switch would look like
+   * a user pause and the live card would stay frozen on return.
+   */
+  const userPausedRef = useRef(false);
 
   // Only force the element mute once the user has explicitly toggled, so the
   // player's own unmuted-autoplay attempt (and its "Tap to unmute" pill when
@@ -140,8 +146,10 @@ function SwipeCard({
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
+      userPausedRef.current = false;
       void video.play().catch(() => setPlaying(false));
     } else {
+      userPausedRef.current = true;
       video.pause();
     }
   }, []);
@@ -160,10 +168,17 @@ function SwipeCard({
   // once for a fresh URL (the hook evicts the cached resolution) before
   // showing the tap-to-retry overlay.
   const fatalRetryRef = useRef(false);
+  // Reset user-pause when the card is no longer current or the stream URL
+  // changes (swipe-back / re-resolve remounts autoPlay).
+  useEffect(() => {
+    userPausedRef.current = false;
+  }, [isCurrent, resolved?.streamUrl]);
+
   // Swipe-back remounts the player with a cached URL. Try play immediately
-  // instead of waiting for the stall watchdog.
+  // instead of waiting for the stall watchdog. Skip when the user paused.
   useEffect(() => {
     if (!isCurrent || resolved?.kind !== "hls") return;
+    if (userPausedRef.current) return;
     const video = videoRef.current;
     if (video?.paused) {
       void video.play().catch(() => setPlaying(false));
@@ -172,6 +187,7 @@ function SwipeCard({
 
   useEffect(() => {
     if (!isCurrent || resolved?.kind !== "hls" || !resolved.streamUrl) return;
+    if (userPausedRef.current) return;
     if (playing) {
       stallRetryRef.current = false;
       return;
@@ -276,12 +292,21 @@ function SwipeCard({
             poster={item.thumbnail}
             showPip={false}
             fullscreenButton={false}
+            isLive
             className="h-full w-full object-contain"
             onPlay={() => {
+              userPausedRef.current = false;
               fatalRetryRef.current = false;
               setPlaying(true);
             }}
-            onPause={() => setPlaying(false)}
+            onPause={() => {
+              setPlaying(false);
+              // Hidden-document pause is the WebView backgrounding the video,
+              // not the user. Keep userPausedRef false so resume can restart.
+              if (document.visibilityState !== "hidden") {
+                userPausedRef.current = true;
+              }
+            }}
             onMutedChange={(m) => onPlayerMutedChange?.(m)}
             onError={(mediaError) => {
               setPlaying(false);
@@ -406,14 +431,19 @@ function SwipeCard({
       {/* Action rail lives at the SwipeFeed root (z-30) — inside this
           transformed track it lost hit-testing on Android WebView. */}
 
-      {/* Bottom-left metadata — tappable so the room subject and tags can expand. */}
-      <div className="absolute bottom-0 left-0 right-20 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white">
+      {/* Bottom-left metadata. Wrapper is pointer-events-none so taps on
+          padding still reach the card play/pause surface; only the performer
+          link and expand controls receive hits. */}
+      <div
+        data-testid="swipe-card-meta"
+        className="pointer-events-none absolute bottom-0 left-0 right-20 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-white"
+      >
         {liveSite && slug ? (
           <Link
             to="/live/$site/$slug"
             search={{ fromSearch: "0", searchQuery: "", roomUrl: item.url }}
             params={{ site: liveSite, slug }}
-            className="text-base font-bold underline-offset-2 hover:underline"
+            className="pointer-events-auto text-base font-bold underline-offset-2 hover:underline"
           >
             @{slug}
           </Link>
@@ -430,7 +460,7 @@ function SwipeCard({
               {subject ? (
                 <button
                   type="button"
-                  className="mt-0.5 block w-full text-left text-sm text-white/90"
+                  className="pointer-events-auto mt-0.5 block w-full text-left text-sm text-white/90"
                   aria-expanded={metaExpanded}
                   aria-label={metaExpanded ? "Collapse room details" : "Show room details"}
                   onClick={(e) => {
@@ -456,7 +486,7 @@ function SwipeCard({
                   {tags.length > 6 && (
                     <button
                       type="button"
-                      className="rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80"
+                      className="pointer-events-auto rounded-full bg-white/10 px-2 py-0.5 text-[11px] text-white/80"
                       onClick={(e) => {
                         e.stopPropagation();
                         setMetaExpanded((v) => !v);

@@ -186,6 +186,7 @@ export function UrlPlayerDialog({
               audioSrc={audioUrl ?? undefined}
               autoPlay
               playbackRate={playbackRate}
+              isLive={Boolean(item?.is_live)}
               className="aspect-video max-h-[min(52dvh,26rem)] w-full rounded-md bg-black object-contain"
               onError={(mediaError: MediaError | null) => {
                 if (mediaError?.code === 4) {

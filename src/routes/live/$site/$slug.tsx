@@ -385,6 +385,7 @@ function LivePlayerPage() {
                   audioSrc={audioUrl || undefined}
                   autoPlay
                   playsInline
+                  isLive
                   className="h-full w-full object-contain"
                   onError={handlePlayerError}
                 />

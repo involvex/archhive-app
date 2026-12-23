@@ -94,4 +94,89 @@ describe("HlsVideoPlayer", () => {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(play).toHaveBeenCalled();
   });
+
+  it("resumes VOD at the current time instead of seeking to the end", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+    const videoRef = createRef<HTMLVideoElement>();
+    render(
+      <HlsVideoPlayer
+        ref={videoRef}
+        src="https://example.com/library/clip.mp4"
+        autoPlay
+        playsInline
+      />,
+    );
+    await waitFor(() => {
+      expect(videoRef.current).toBeInstanceOf(HTMLVideoElement);
+    });
+    const video = videoRef.current!;
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      writable: true,
+      value: 12,
+    });
+    Object.defineProperty(video, "seekable", {
+      configurable: true,
+      value: {
+        length: 1,
+        start: () => 0,
+        end: () => 120,
+      },
+    });
+    play.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(video.currentTime).toBe(12);
+    expect(play).toHaveBeenCalled();
+  });
+
+  it("seeks live playback to the live edge when returning to the foreground", async () => {
+    const play = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+    const videoRef = createRef<HTMLVideoElement>();
+    render(
+      <HlsVideoPlayer
+        ref={videoRef}
+        src="https://example.com/live.m3u8"
+        autoPlay
+        playsInline
+        isLive
+      />,
+    );
+    await waitFor(() => {
+      expect(videoRef.current).toBeInstanceOf(HTMLVideoElement);
+    });
+    const video = videoRef.current!;
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      writable: true,
+      value: 12,
+    });
+    Object.defineProperty(video, "seekable", {
+      configurable: true,
+      value: {
+        length: 1,
+        start: () => 0,
+        end: () => 120,
+      },
+    });
+    play.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(video.currentTime).toBe(119.75);
+    expect(play).toHaveBeenCalled();
+  });
 });
