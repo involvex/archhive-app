@@ -6,6 +6,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.10",
+    date: "2026-12-23",
+    changes: [
+      {
+        type: "added",
+        text: "Swipe feed: multi-select gender filters, live-room subject and tags on the card, and tag exclusions that use listing tags",
+      },
+      {
+        type: "fixed",
+        text: "Swipe and live playback recover after a brief app switch; library VOD resumes at the current time instead of jumping to the end",
+      },
+      {
+        type: "fixed",
+        text: "An explicit swipe-card pause stays paused after returning to the foreground; metadata padding no longer blocks tap-to-play",
+      },
+    ],
+  },
+  {
     version: "0.9.9",
     date: "2026-12-21",
     changes: [

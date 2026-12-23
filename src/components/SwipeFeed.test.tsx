@@ -289,6 +289,51 @@ describe("SwipeFeed", () => {
     expect(playSpy).toHaveBeenCalled();
   });
 
+  it("keeps an explicit pause when returning to the foreground", () => {
+    renderFeed(makeFeed());
+    const video = document.querySelector("video");
+    expect(video).not.toBeNull();
+    let paused = false;
+    Object.defineProperty(video!, "paused", {
+      configurable: true,
+      get: () => paused,
+    });
+    fireEvent.play(video!);
+    fireEvent.click(screen.getByLabelText("Pause video"));
+    paused = true;
+    // jsdom's pause() stub does not emit a pause event; HlsVideoPlayer
+    // records the user pause from that event (wantPlayingRef).
+    fireEvent.pause(video!);
+    const playSpy = vi.mocked(HTMLMediaElement.prototype.play);
+    playSpy.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    expect(playSpy).not.toHaveBeenCalled();
+  });
+
+  it("resumes after a system pause while the document was hidden", () => {
+    renderFeed(makeFeed());
+    const video = document.querySelector("video");
+    expect(video).not.toBeNull();
+    fireEvent.play(video!);
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "hidden",
+    });
+    fireEvent.pause(video!);
+    const playSpy = vi.mocked(HTMLMediaElement.prototype.play);
+    playSpy.mockClear();
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    fireEvent(document, new Event("visibilitychange"));
+    expect(playSpy).toHaveBeenCalled();
+  });
+
   it("remounts the embed iframe with a cache-busting query after returning to foreground", () => {
     const items = [item("chaturbate", 9)];
     const feed = makeFeed({
@@ -317,6 +362,36 @@ describe("SwipeFeed", () => {
     const after = document.querySelector("iframe")?.getAttribute("src") ?? "";
     expect(after).toContain("_r=");
     expect(after).not.toBe(before);
+  });
+
+  it("keeps metadata padding from stealing card play/pause hits", () => {
+    const items = [
+      {
+        ...item("chaturbate", 1),
+        title: "model1",
+        description: "Late night show #latina",
+        tags: ["latina", "lovense"],
+      },
+    ];
+    const feed = makeFeed({
+      items,
+      currentIndex: 0,
+      windowItems: [{ item: items[0], index: 0 }],
+      resolved: new Map([
+        [
+          swipeItemKey(items[0]),
+          { kind: "hls" as const, streamUrl: "https://cdn.example.com/a.m3u8" },
+        ],
+      ]),
+    });
+    renderFeed(feed);
+    const meta = screen.getByTestId("swipe-card-meta");
+    expect(meta.className).toContain("pointer-events-none");
+    expect(screen.getByText("@model1").className).toContain("pointer-events-auto");
+    const expand = screen.getByLabelText("Show room details");
+    expect(expand.className).toContain("pointer-events-auto");
+    fireEvent.click(expand);
+    expect(screen.getByLabelText("Collapse room details")).toBeTruthy();
   });
 
   it("shows the room subject and tags on the current card", () => {

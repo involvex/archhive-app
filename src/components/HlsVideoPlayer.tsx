@@ -34,6 +34,12 @@ export interface HlsVideoPlayerProps {
   fullscreenButton?: boolean;
   /** HTMLMediaElement playback rate (default 1). Applied to video + companion audio. */
   playbackRate?: number;
+  /**
+   * Live sources (swipe feed, live rooms, live items in the URL player) seek to
+   * the live edge when returning to the foreground. VOD (library scenes, Files)
+   * resumes at the current `currentTime` — `seekable.end` is the duration there.
+   */
+  isLive?: boolean;
   onError?: (error: MediaError | null) => void;
   onTimeUpdate?: () => void;
   onPause?: () => void;
@@ -73,6 +79,7 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       showPip = true,
       fullscreenButton = true,
       playbackRate = 1,
+      isLive = false,
       onError,
       onTimeUpdate,
       onPause,
@@ -99,6 +106,8 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
     const lastSyncRef = useRef(0);
     /** True when playback should be running; background pauses must not clear it. */
     const wantPlayingRef = useRef(Boolean(autoPlay));
+    const isLiveRef = useRef(isLive);
+    isLiveRef.current = isLive;
     const [needsUnmute, setNeedsUnmute] = useState(false);
     const [pipAvailable, setPipAvailable] = useState(false);
     const containerRef = useRef<HTMLDivElement | null>(null);
@@ -264,16 +273,21 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
           audioHls.startLoad();
         }
       }
-      try {
-        const ranges = video.seekable;
-        if (ranges && ranges.length > 0) {
-          const end = ranges.end(ranges.length - 1);
-          if (Number.isFinite(end) && end > 0 && end - video.currentTime > 1.5) {
-            video.currentTime = Math.max(0, end - 0.25);
+      // Live streams drift behind the edge while backgrounded. VOD must not
+      // seek: `seekable.end` is the clip duration, so a background/return
+      // would jump to the last second.
+      if (isLiveRef.current) {
+        try {
+          const ranges = video.seekable;
+          if (ranges && ranges.length > 0) {
+            const end = ranges.end(ranges.length - 1);
+            if (Number.isFinite(end) && end > 0 && end - video.currentTime > 1.5) {
+              video.currentTime = Math.max(0, end - 0.25);
+            }
           }
+        } catch {
+          /* live edge not seekable yet */
         }
-      } catch {
-        /* live edge not seekable yet */
       }
       void video.play().catch(() => {});
       const audio = audioRef.current;
