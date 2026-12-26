@@ -26,6 +26,12 @@ import {
   parseSavedSearchBackup,
   savedSearchIdentityKey,
 } from "@/lib/savedSearchBackup";
+import {
+  backupNeedsPassword,
+  cookieExportPasswordError,
+  encryptedCookieSiteCount,
+  isSupportedSettingsBackupSchema,
+} from "@/lib/settingsBackup";
 import { SETTINGS_TABS, visibleSettingsTabs, type SettingsTab } from "@/lib/settings/capabilities";
 import type {
   BinaryLatestVersions,
@@ -47,6 +53,7 @@ import type {
   ScheduledBackupStatus,
   LanTokenInfo,
   LanTokenScope,
+  SettingsBackup,
 } from "@/lib/types";
 import { DuplicateGroupCard } from "@/components/DuplicateGroupCard";
 import { DirectoryPickerDialog } from "@/components/DirectoryPickerDialog";
@@ -279,6 +286,9 @@ function SettingsPage() {
   const [savedSearchBackupStatus, setSavedSearchBackupStatus] = useState<string | null>(null);
   const [savedSearchBackupBusy, setSavedSearchBackupBusy] = useState(false);
   const [includeRemoteCreds, setIncludeRemoteCreds] = useState(false);
+  const [cookieExportPassword, setCookieExportPassword] = useState("");
+  const [cookieExportPasswordConfirm, setCookieExportPasswordConfirm] = useState("");
+  const [cookieImportPassword, setCookieImportPassword] = useState("");
   const [pickingFolder, setPickingFolder] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [libraryPickerStatus, setLibraryPickerStatus] = useState("");
@@ -1063,54 +1073,88 @@ function SettingsPage() {
     }
   }
 
+  async function writeSettingsBackupFile(backup: SettingsBackup) {
+    const text = JSON.stringify(backup, null, 2);
+    const filename = `archhive-settings-backup-${Date.now()}.json`;
+    const cookieNote = backup.encrypted_cookies ? "encrypted cookie bundle" : "no cookies";
+
+    // Android WebView: neither Web Share with files nor <a download>
+    // reliably surfaces the file — share it through the system sheet
+    // (FileProvider) so it can be saved to Drive/Files.
+    if (runtime === "mobile-tauri") {
+      await api.shareTextFile(filename, text, "ArcHive settings backup");
+      setBackupStatus(
+        `Shared settings backup (${cookieNote}). Save the file from the share sheet.`,
+      );
+      return;
+    }
+    const file = new File([text], filename, { type: "application/json" });
+
+    // Android WebView: <a download> often does nothing useful — use Share sheet.
+    const nav = navigator as Navigator & {
+      canShare?: (data: ShareData) => boolean;
+      share?: (data: ShareData) => Promise<void>;
+    };
+    if (typeof nav.share === "function") {
+      const shareData: ShareData = { files: [file], title: "ArcHive settings backup" };
+      if (!nav.canShare || nav.canShare(shareData)) {
+        await nav.share(shareData);
+        setBackupStatus(
+          `Shared settings backup (${cookieNote}). Save the file to Drive/Files from the share sheet.`,
+        );
+        return;
+      }
+    }
+
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setBackupStatus(
+      backup.encrypted_cookies
+        ? "Exported settings + encrypted cookies. Keep this file and the password private."
+        : "Exported settings without cookies.",
+    );
+  }
+
   async function handleExportSettingsBackup() {
     setBackupStatus(null);
     setBackupBusy(true);
     try {
       const backup = await api.exportSettingsBackup();
-      const text = JSON.stringify(backup, null, 2);
-      const filename = `archhive-settings-backup-${Date.now()}.json`;
-
-      // Android WebView: neither Web Share with files nor <a download>
-      // reliably surfaces the file — share it through the system sheet
-      // (FileProvider) so it can be saved to Drive/Files.
-      if (runtime === "mobile-tauri") {
-        await api.shareTextFile(filename, text, "ArcHive settings backup");
-        setBackupStatus(
-          `Shared ${backup.cookies.length} cookie site(s). Save the file from the share sheet.`,
-        );
+      await writeSettingsBackupFile(backup);
+    } catch (e) {
+      if (e instanceof Error && e.name === "AbortError") {
+        setBackupStatus("Share cancelled.");
         return;
       }
-      const file = new File([text], filename, { type: "application/json" });
+      setBackupStatus(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setBackupBusy(false);
+    }
+  }
 
-      // Android WebView: <a download> often does nothing useful — use Share sheet.
-      const nav = navigator as Navigator & {
-        canShare?: (data: ShareData) => boolean;
-        share?: (data: ShareData) => Promise<void>;
-      };
-      if (typeof nav.share === "function") {
-        const shareData: ShareData = { files: [file], title: "ArcHive settings backup" };
-        if (!nav.canShare || nav.canShare(shareData)) {
-          await nav.share(shareData);
-          setBackupStatus(
-            `Shared ${backup.cookies.length} cookie site(s). Save the file to Drive/Files from the share sheet.`,
-          );
-          return;
-        }
-      }
-
-      const blob = new Blob([text], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      setBackupStatus(
-        `Exported settings + ${backup.cookies.length} cookie site(s). Keep this file private — it contains secrets.`,
-      );
+  async function handleExportSettingsBackupWithCookies() {
+    setBackupStatus(null);
+    const passwordError = cookieExportPasswordError(
+      cookieExportPassword,
+      cookieExportPasswordConfirm,
+    );
+    if (passwordError) {
+      setBackupStatus(passwordError);
+      return;
+    }
+    setBackupBusy(true);
+    try {
+      const backup = await api.exportSettingsBackupWithCookies(cookieExportPassword);
+      await writeSettingsBackupFile(backup);
+      setCookieExportPassword("");
+      setCookieExportPasswordConfirm("");
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") {
         setBackupStatus("Share cancelled.");
@@ -1149,13 +1193,22 @@ function SettingsPage() {
         setBackupStatus("Import cancelled.");
         return;
       }
-      const backup = JSON.parse(text) as import("@/lib/types").SettingsBackup;
-      if (!backup || backup.schema_version !== 1 || !backup.settings) {
-        throw new Error("Invalid backup file (expected schema_version 1).");
+      const backup = JSON.parse(text) as SettingsBackup;
+      if (!backup || !isSupportedSettingsBackupSchema(backup.schema_version) || !backup.settings) {
+        throw new Error("Invalid backup file (expected schema_version 1 or 2).");
       }
+      if (backup.schema_version === 2 && (backup.cookies?.length ?? 0) > 0) {
+        throw new Error("This backup contains plaintext cookies and cannot be imported.");
+      }
+      if (backupNeedsPassword(backup) && !cookieImportPassword) {
+        throw new Error("This backup has an encrypted cookie bundle. Enter the password first.");
+      }
+      const cookieSummary = backupNeedsPassword(backup)
+        ? "encrypted cookies"
+        : `${encryptedCookieSiteCount(backup) ?? 0} cookie site(s)`;
       if (
         !window.confirm(
-          `Import settings and ${backup.cookies?.length ?? 0} cookie site(s)? This overwrites local settings and cookies on this device.`,
+          `Import settings and ${cookieSummary}? This overwrites local settings and cookies on this device.`,
         )
       ) {
         setBackupStatus("Import cancelled.");
@@ -1163,7 +1216,9 @@ function SettingsPage() {
       }
       const result = await api.importSettingsBackup(backup, {
         include_remote_credentials: includeRemoteCreds,
+        password: cookieImportPassword || undefined,
       });
+      setCookieImportPassword("");
       const device = await api.getDeviceSettings();
       updateSettings(device);
       setHostSettings(device);
@@ -3808,8 +3863,9 @@ function SettingsPage() {
               <div className="space-y-3">
                 <p className="font-medium">Settings + cookies</p>
                 <p className="text-[var(--color-muted-foreground)]">
-                  Export settings and site cookies to move them between desktop and Android. The
-                  file contains secrets — do not share it publicly.
+                  Export settings to move them between desktop and Android. Cookie export is
+                  optional and refuses to write a file without a password. Library zip backups stay
+                  cookie-free.
                 </p>
                 <label className="flex items-center gap-2 text-xs">
                   <input
@@ -3820,6 +3876,37 @@ function SettingsPage() {
                   />
                   On import, also restore Remote LAN host / token
                 </label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs">
+                    <span>Cookie export password</span>
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      value={cookieExportPassword}
+                      onChange={(e) => setCookieExportPassword(e.target.value)}
+                      placeholder="At least 8 characters"
+                    />
+                  </label>
+                  <label className="space-y-1 text-xs">
+                    <span>Confirm password</span>
+                    <Input
+                      type="password"
+                      autoComplete="new-password"
+                      value={cookieExportPasswordConfirm}
+                      onChange={(e) => setCookieExportPasswordConfirm(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <label className="block space-y-1 text-xs">
+                  <span>Cookie import password</span>
+                  <Input
+                    type="password"
+                    autoComplete="current-password"
+                    value={cookieImportPassword}
+                    onChange={(e) => setCookieImportPassword(e.target.value)}
+                    placeholder="Required for encrypted cookie backups"
+                  />
+                </label>
                 <div className="flex flex-wrap gap-2">
                   <Button
                     size="sm"
@@ -3828,6 +3915,14 @@ function SettingsPage() {
                     onClick={() => void handleExportSettingsBackup()}
                   >
                     Export settings
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={backupBusy || runtime === "browser"}
+                    onClick={() => void handleExportSettingsBackupWithCookies()}
+                  >
+                    Export settings + cookies
                   </Button>
                   <Button
                     size="sm"

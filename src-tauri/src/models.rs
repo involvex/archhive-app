@@ -1632,13 +1632,28 @@ pub struct CookieBackupEntry {
     pub netscape: String,
 }
 
+/// Password-wrapped cookie payload for settings backups (schema 2).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EncryptedCookieBundle {
+    pub kdf: String,
+    pub iterations: u32,
+    pub salt: String,
+    pub nonce: String,
+    pub ciphertext: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SettingsBackup {
     pub schema_version: u32,
     pub app_version: String,
     pub exported_at: String,
     pub settings: AppSettings,
+    /// Legacy schema 1 plaintext cookies. New exports always write an empty list.
+    #[serde(default)]
     pub cookies: Vec<CookieBackupEntry>,
+    /// Schema 2 password-encrypted cookies. Absent on settings-only / legacy files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_cookies: Option<EncryptedCookieBundle>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1646,6 +1661,9 @@ pub struct SettingsBackupImportOptions {
     /// When true, apply `remote_host` / `remote_token` from the backup.
     #[serde(default)]
     pub include_remote_credentials: bool,
+    /// Required to decrypt `encrypted_cookies` on schema 2 files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

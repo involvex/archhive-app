@@ -1596,7 +1596,7 @@ export const api = {
     return localInvoke<DiagnosticsData>("get_diagnostics");
   },
 
-  /** Export settings + cookies from the on-device vault (cross-device portable). */
+  /** Export settings without cookies (cross-device portable, no secrets). */
   async exportSettingsBackup(): Promise<SettingsBackup> {
     // In browser mode with a remote host, use the LAN API endpoint.
     // In Tauri mode, use local IPC (which accesses the local device's vault).
@@ -1604,6 +1604,22 @@ export const api = {
       "export_settings_backup",
       undefined,
       "/api/settings/backup",
+    );
+  },
+
+  /**
+   * Export settings plus a password-encrypted cookie bundle (R50).
+   * Refuses empty passwords on the host.
+   */
+  async exportSettingsBackupWithCookies(password: string): Promise<SettingsBackup> {
+    return localOrRemote<SettingsBackup>(
+      "export_settings_backup_with_cookies",
+      { password },
+      "/api/settings/backup/export",
+      {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      },
     );
   },
 
@@ -1684,11 +1700,17 @@ export const api = {
     // In Tauri mode, use local IPC (which accesses the local device's vault).
     return localOrRemote<SettingsBackupImportResult>(
       "import_settings_backup",
-      { backup, options: options ?? { include_remote_credentials: false } },
+      {
+        backup,
+        options: options ?? { include_remote_credentials: false },
+      },
       "/api/settings/backup",
       {
         method: "POST",
-        body: JSON.stringify({ backup, options: options ?? { include_remote_credentials: false } }),
+        body: JSON.stringify({
+          backup,
+          options: options ?? { include_remote_credentials: false },
+        }),
       },
     );
   },

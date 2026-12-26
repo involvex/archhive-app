@@ -132,4 +132,6 @@ Lines exported as `#HttpOnly_<domain>` are treated as cookies, not comments.
 
 - Cookies are encrypted at rest (AES-256-GCM).
 - Plaintext cookie files are written only for yt-dlp `--cookies` usage under the app data directory.
+- Settings export can omit cookies, or include them only as a password-encrypted bundle (R50). Cookie export refuses to run without a password.
+- Library zip backups stay cookie-free. Legacy schema 1 plaintext settings backups still import.
 - Do not share exported cookie files.

@@ -1,3 +1,9 @@
+mod cookie_bundle;
+
+pub use cookie_bundle::{
+    decrypt_cookie_entries, encrypt_cookie_entries, validate_cookie_export_password,
+};
+
 use crate::error::{AppError, AppResult};
 use aes_gcm::{
     aead::{Aead, AeadCore, KeyInit, OsRng},

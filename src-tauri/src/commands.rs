@@ -624,6 +624,14 @@ pub fn export_settings_backup(
 }
 
 #[tauri::command]
+pub fn export_settings_backup_with_cookies(
+    state: State<'_, Arc<AppState>>,
+    password: String,
+) -> CmdResult<crate::models::SettingsBackup> {
+    map_err(state.export_settings_backup_with_cookies(&password))
+}
+
+#[tauri::command]
 pub fn export_library_backup(
     state: State<'_, Arc<AppState>>,
     path: Option<String>,
@@ -685,6 +693,7 @@ pub fn import_settings_backup(
 ) -> CmdResult<crate::models::SettingsBackupImportResult> {
     let opts = options.unwrap_or(crate::models::SettingsBackupImportOptions {
         include_remote_credentials: false,
+        password: None,
     });
     let result = map_err(state.import_settings_backup(&backup, &opts))?;
     #[cfg(not(mobile))]
