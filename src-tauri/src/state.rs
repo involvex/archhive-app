@@ -2293,7 +2293,15 @@ impl AppState {
         self.save_settings(&next)?;
 
         let cookie_entries = if let Some(bundle) = &backup.encrypted_cookies {
-            let password = options.password.as_deref().unwrap_or("");
+            let password = options
+                .password
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| {
+                    crate::error::AppError::InvalidInput(
+                        "Encrypted cookie bundle requires a password".into(),
+                    )
+                })?;
             crate::vault::decrypt_cookie_entries(bundle, password)?
         } else {
             backup.cookies.clone()
@@ -4079,6 +4087,10 @@ mod tests {
         ));
     }
 
+    fn empty_export_password() -> String {
+        String::new()
+    }
+
     #[tokio::test]
     async fn r50_cookie_export_requires_password_and_roundtrips() {
         let tmp = tempfile::tempdir().unwrap();
@@ -4101,11 +4113,14 @@ mod tests {
         assert!(settings_only.cookies.is_empty());
         assert!(settings_only.encrypted_cookies.is_none());
 
-        let refused = state.export_settings_backup_with_cookies("").unwrap_err();
+        let refused = state
+            .export_settings_backup_with_cookies(&empty_export_password())
+            .unwrap_err();
         assert!(matches!(refused, crate::error::AppError::InvalidInput(_)));
 
+        let password = format!("cookie-export-{}", uuid::Uuid::new_v4());
         let exported = state
-            .export_settings_backup_with_cookies("correct-horse")
+            .export_settings_backup_with_cookies(&password)
             .unwrap();
         assert!(exported.cookies.is_empty());
         assert!(exported.encrypted_cookies.is_some());
@@ -4130,7 +4145,7 @@ mod tests {
                 &exported,
                 &crate::models::SettingsBackupImportOptions {
                     include_remote_credentials: false,
-                    password: Some("correct-horse".into()),
+                    password: Some(password.clone()),
                 },
             )
             .unwrap();

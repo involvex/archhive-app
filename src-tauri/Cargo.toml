@@ -63,6 +63,8 @@ walkdir = "2"
 aes-gcm = "0.10"
 base64 = "0.22"
 sha2 = "0.10"
+# Pin 0.12 so PBKDF2 stays on sha2 0.10 already in the tree.
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 md5 = "0.7"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "bmp", "ico", "tiff", "webp"] }
 image_hasher = "2.0"
