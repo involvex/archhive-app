@@ -367,6 +367,18 @@ mod tests {
         assert_eq!(exported.manifest.schema_version, 1);
         assert!(exported.manifest.scene_count >= 1);
         assert!(zip_path.is_file());
+        let zip_file = File::open(&zip_path).unwrap();
+        let mut archive = ZipArchive::new(BufReader::new(zip_file)).unwrap();
+        let names: Vec<String> = (0..archive.len())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            vec![MANIFEST_NAME.to_string(), DB_ENTRY_NAME.to_string()]
+        );
+        assert!(!names
+            .iter()
+            .any(|n| n.to_ascii_lowercase().contains("cookie")));
 
         let dry = dry_run_library_backup(&db, &zip_path).unwrap();
         assert_eq!(dry.manifest.scene_count, exported.manifest.scene_count);

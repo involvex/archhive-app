@@ -295,6 +295,10 @@ impl LanServer {
                 "/api/settings/backup",
                 get(export_settings_backup).post(import_settings_backup),
             )
+            .route(
+                "/api/settings/backup/export",
+                post(export_settings_backup_with_cookies),
+            )
             .route("/api/library/scan", post(scan_library))
             .route("/api/library/watch-folder", get(watch_folder_status))
             .route(
@@ -1176,6 +1180,25 @@ async fn export_settings_backup(
 }
 
 #[derive(Deserialize)]
+struct ExportBackupPasswordBody {
+    password: String,
+}
+
+async fn export_settings_backup_with_cookies(
+    State(state): State<ApiState>,
+    Json(body): Json<ExportBackupPasswordBody>,
+) -> Result<Json<crate::models::SettingsBackup>, StatusCode> {
+    let backup = state
+        .app
+        .export_settings_backup_with_cookies(&body.password)
+        .map_err(|e| match e {
+            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
+    Ok(Json(backup))
+}
+
+#[derive(Deserialize)]
 struct ImportBackupBody {
     backup: crate::models::SettingsBackup,
     #[serde(default)]
@@ -1190,11 +1213,15 @@ async fn import_settings_backup(
         .options
         .unwrap_or(crate::models::SettingsBackupImportOptions {
             include_remote_credentials: false,
+            password: None,
         });
     let result = state
         .app
         .import_settings_backup(&body.backup, &opts)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        .map_err(|e| match e {
+            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
     Ok(Json(result))
 }
 

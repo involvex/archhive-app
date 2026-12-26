@@ -803,16 +803,26 @@ export interface CookieBackupEntry {
   netscape: string;
 }
 
+export interface EncryptedCookieBundle {
+  kdf: string;
+  iterations: number;
+  salt: string;
+  nonce: string;
+  ciphertext: string;
+}
+
 export interface SettingsBackup {
   schema_version: number;
   app_version: string;
   exported_at: string;
   settings: AppSettings;
   cookies: CookieBackupEntry[];
+  encrypted_cookies?: EncryptedCookieBundle | null;
 }
 
 export interface SettingsBackupImportOptions {
   include_remote_credentials?: boolean;
+  password?: string;
 }
 
 export interface SettingsBackupImportResult {

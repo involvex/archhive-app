@@ -7,8 +7,12 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.9.10",
-    date: "2026-12-23",
+    date: "2026-12-26",
     changes: [
+      {
+        type: "added",
+        text: "Optional encrypted cookie export: Settings → Diagnostics can write a password-wrapped cookie bundle; export refuses without a password, and library zip backups stay cookie-free",
+      },
       {
         type: "added",
         text: "Swipe feed: multi-select gender filters, live-room subject and tags on the card, and tag exclusions that use listing tags",

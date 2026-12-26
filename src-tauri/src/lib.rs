@@ -369,6 +369,7 @@ pub fn run() {
             commands::termux_status,
             commands::termux_push_cookies,
             commands::export_settings_backup,
+            commands::export_settings_backup_with_cookies,
             commands::import_settings_backup,
             commands::export_library_backup,
             commands::dry_run_library_backup,

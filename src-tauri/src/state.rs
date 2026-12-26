@@ -2195,18 +2195,43 @@ impl AppState {
         self.vault.delete_cookies(site_id)
     }
 
+    /// Settings-only portable backup. Cookies are omitted so a GET/read-scope
+    /// export cannot leak Netscape cookie text.
     pub fn export_settings_backup(&self) -> AppResult<crate::models::SettingsBackup> {
+        self.build_settings_backup(None)
+    }
+
+    /// Settings backup with cookies wrapped in a password-encrypted bundle.
+    /// Refuses empty/short passwords (R50).
+    pub fn export_settings_backup_with_cookies(
+        &self,
+        password: &str,
+    ) -> AppResult<crate::models::SettingsBackup> {
+        crate::vault::validate_cookie_export_password(password)?;
+        self.build_settings_backup(Some(password))
+    }
+
+    fn build_settings_backup(
+        &self,
+        cookie_password: Option<&str>,
+    ) -> AppResult<crate::models::SettingsBackup> {
         let mut settings = self.get_settings()?;
         // Do not export host LAN secrets (primary or scoped).
         settings.lan_token = None;
         settings.lan_tokens.clear();
-        let cookies = self.vault.export_all_netscape()?;
+        let encrypted_cookies = if let Some(password) = cookie_password {
+            let cookies = self.vault.export_all_netscape()?;
+            Some(crate::vault::encrypt_cookie_entries(&cookies, password)?)
+        } else {
+            None
+        };
         Ok(crate::models::SettingsBackup {
-            schema_version: 1,
+            schema_version: 2,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             exported_at: chrono::Utc::now().to_rfc3339(),
             settings,
-            cookies,
+            cookies: Vec::new(),
+            encrypted_cookies,
         })
     }
 
@@ -2215,11 +2240,16 @@ impl AppState {
         backup: &crate::models::SettingsBackup,
         options: &crate::models::SettingsBackupImportOptions,
     ) -> AppResult<crate::models::SettingsBackupImportResult> {
-        if backup.schema_version != 1 {
+        if backup.schema_version != 1 && backup.schema_version != 2 {
             return Err(crate::error::AppError::InvalidInput(format!(
                 "Unsupported backup schema_version {}",
                 backup.schema_version
             )));
+        }
+        if backup.schema_version == 2 && !backup.cookies.is_empty() {
+            return Err(crate::error::AppError::InvalidInput(
+                "Settings backup schema 2 must not contain plaintext cookies".into(),
+            ));
         }
 
         let current = self.get_settings().unwrap_or_default();
@@ -2262,8 +2292,23 @@ impl AppState {
 
         self.save_settings(&next)?;
 
+        let cookie_entries = if let Some(bundle) = &backup.encrypted_cookies {
+            let password = options
+                .password
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| {
+                    crate::error::AppError::InvalidInput(
+                        "Encrypted cookie bundle requires a password".into(),
+                    )
+                })?;
+            crate::vault::decrypt_cookie_entries(bundle, password)?
+        } else {
+            backup.cookies.clone()
+        };
+
         let mut cookies_imported = 0u32;
-        for entry in &backup.cookies {
+        for entry in &cookie_entries {
             if entry.netscape.trim().is_empty() {
                 continue;
             }
@@ -4040,6 +4085,90 @@ mod tests {
             24,
             &now
         ));
+    }
+
+    fn empty_export_password() -> String {
+        String::new()
+    }
+
+    #[tokio::test]
+    async fn r50_cookie_export_requires_password_and_roundtrips() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().to_path_buf();
+        let db = std::sync::Arc::new(crate::db::Database::new(data_dir.clone()).unwrap());
+        let state = AppState::with_runtime(
+            db,
+            data_dir.clone(),
+            crate::runtime::AppRuntime::headless(data_dir),
+            None,
+        )
+        .unwrap();
+        state
+            .vault
+            .save_cookies("reddit", ".reddit.com\tTRUE\t/\tTRUE\t0\tsession\tabc\n")
+            .unwrap();
+
+        let settings_only = state.export_settings_backup().unwrap();
+        assert_eq!(settings_only.schema_version, 2);
+        assert!(settings_only.cookies.is_empty());
+        assert!(settings_only.encrypted_cookies.is_none());
+
+        let refused = state
+            .export_settings_backup_with_cookies(&empty_export_password())
+            .unwrap_err();
+        assert!(matches!(refused, crate::error::AppError::InvalidInput(_)));
+
+        let password = format!("cookie-export-{}", uuid::Uuid::new_v4());
+        let exported = state
+            .export_settings_backup_with_cookies(&password)
+            .unwrap();
+        assert!(exported.cookies.is_empty());
+        assert!(exported.encrypted_cookies.is_some());
+        let json = serde_json::to_string(&exported).unwrap();
+        assert!(!json.contains("session"));
+        assert!(!json.contains("netscape"));
+
+        state.vault.delete_cookies("reddit").unwrap();
+        let missing = state
+            .import_settings_backup(
+                &exported,
+                &crate::models::SettingsBackupImportOptions {
+                    include_remote_credentials: false,
+                    password: None,
+                },
+            )
+            .unwrap_err();
+        assert!(matches!(missing, crate::error::AppError::InvalidInput(_)));
+
+        let imported = state
+            .import_settings_backup(
+                &exported,
+                &crate::models::SettingsBackupImportOptions {
+                    include_remote_credentials: false,
+                    password: Some(password.clone()),
+                },
+            )
+            .unwrap();
+        assert_eq!(imported.cookies_imported, 1);
+        let restored = state.vault.export_all_netscape().unwrap();
+        assert_eq!(restored.len(), 1);
+        assert!(restored[0].netscape.contains("session"));
+
+        let mut legacy = exported.clone();
+        legacy.schema_version = 1;
+        legacy.encrypted_cookies = None;
+        legacy.cookies = restored;
+        state.vault.delete_cookies("reddit").unwrap();
+        let legacy_imported = state
+            .import_settings_backup(
+                &legacy,
+                &crate::models::SettingsBackupImportOptions {
+                    include_remote_credentials: false,
+                    password: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(legacy_imported.cookies_imported, 1);
     }
 
     #[test]
