@@ -435,6 +435,7 @@ pub async fn resolve_livestream(
     state: State<'_, Arc<AppState>>,
     url: String,
 ) -> CmdResult<serde_json::Value> {
+    let proxy_referer = crate::sites::urls::livestream_proxy_referer(&url);
     let embed_url = crate::sites::urls::derive_embed_url(&url);
     // Resolve via the native/yt-dlp cascade. If it fails, fall back to the
     // embed iframe (e.g. Chaturbate affiliate embed with embed_video_only=1).
@@ -445,18 +446,17 @@ pub async fn resolve_livestream(
     //
     // On success cam URLs are proxy-wrapped (Referer/cookie/TLS-gated CDNs
     // 403 a bare WebView fetch; see `AppState::proxied_livestream_url`).
+    // Aggregator listing URLs (CamsFinder / CamGirlFinder) detect as those
+    // sites, so wrap by the resolved CDN host and replay the underlying
+    // Chaturbate/Stripchat room as Referer.
     // Await media-server readiness first: the loopback/LAN server starts in
     // a boot task, and resolves that beat it would embed no token (bare CDN
     // URL → frozen poster).
     let _ = state.ensure_media_server().await;
-    let site_id = state
-        .sites
-        .detect(&url)
-        .unwrap_or_else(|| "custom".to_string());
     let wrap = |u: &str| -> String {
-        if matches!(site_id.as_str(), "chaturbate" | "stripchat") && !u.is_empty() {
+        if crate::sites::urls::livestream_needs_proxy(&url, u) {
             // Local IPC: no caller token (loopback falls back to its own).
-            state.proxied_livestream_url(u, &url, None)
+            state.proxied_livestream_url(u, &proxy_referer, None)
         } else {
             u.to_string()
         }

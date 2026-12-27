@@ -134,6 +134,115 @@ pub fn strip_duration_from_title(text: &str) -> String {
     re.replace(text, "").trim().to_string()
 }
 
+/// Map an aggregator listing URL to the underlying Chaturbate/Stripchat room
+/// so resolvers, embed fallbacks, and the media proxy replay the right Referer.
+///
+/// CamGirlFinder `cb`/`sc` out-links and CamsFinder `/model/{site}/{name}`
+/// pages become `https://chaturbate.com/{name}/` (or Stripchat). Direct room
+/// URLs and unknown hosts are returned unchanged.
+pub fn livestream_proxy_referer(listing_url: &str) -> String {
+    let trimmed = listing_url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("chaturbate.com/") || lower.contains("stripchat.com/") {
+        return trimmed.to_string();
+    }
+    if let Some(room) = camgirlfinder_room_url(trimmed, &lower) {
+        return room;
+    }
+    if let Some(room) = camsfinder_room_url(trimmed, &lower) {
+        return room;
+    }
+    trimmed.to_string()
+}
+
+/// True when a resolved live stream must go through `/api/media/proxy`.
+///
+/// Direct Chaturbate/Stripchat listings already wrap. Aggregator pages
+/// (`camsfinder.com`, `camgirlfinder.net`) detect as those sites, so wrap by
+/// the resolved CDN host (mmcdn / Stripchat media) as well.
+pub fn livestream_needs_proxy(listing_url: &str, stream_url: &str) -> bool {
+    let stream = stream_url.trim();
+    if stream.is_empty() {
+        return false;
+    }
+    if stream_host_needs_proxy(stream) {
+        return true;
+    }
+    let referer = livestream_proxy_referer(listing_url).to_ascii_lowercase();
+    referer.contains("chaturbate.com/") || referer.contains("stripchat.com/")
+}
+
+fn stream_host_needs_proxy(stream_url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(stream_url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    host == "mmcdn.com"
+        || host.ends_with(".mmcdn.com")
+        || host == "stripchat.com"
+        || host.ends_with(".stripchat.com")
+        || host == "media.stripchat.com"
+        || host.ends_with(".media.stripchat.com")
+}
+
+fn camgirlfinder_room_url(listing_url: &str, lower: &str) -> Option<String> {
+    for needle in ["camgirlfinder.net/out/", "camgirlfinder.to/out/"] {
+        let Some(idx) = lower.find(needle) else {
+            continue;
+        };
+        let rest = &listing_url[idx + needle.len()..];
+        let mut parts = rest.trim_matches('/').split('/');
+        let platform = parts.next().unwrap_or("").to_ascii_lowercase();
+        let model = parts
+            .next()
+            .unwrap_or("")
+            .split('?')
+            .next()
+            .unwrap_or("")
+            .trim();
+        if model.is_empty() {
+            return None;
+        }
+        return match platform.as_str() {
+            "cb" => Some(format!("https://chaturbate.com/{model}/")),
+            "sc" => Some(format!("https://stripchat.com/{model}/")),
+            _ => None,
+        };
+    }
+    None
+}
+
+fn camsfinder_room_url(listing_url: &str, lower: &str) -> Option<String> {
+    if !lower.contains("camsfinder.com/") {
+        return None;
+    }
+    let path = listing_url
+        .split("://")
+        .nth(1)
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_, path)| path.trim_end_matches('/'))
+        .unwrap_or("");
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+    if segments.len() < 3 || segments[0] != "model" {
+        return None;
+    }
+    let site = segments[1].to_ascii_lowercase();
+    let name = segments[2].split('?').next().unwrap_or(segments[2]).trim();
+    if name.is_empty() {
+        return None;
+    }
+    match site.as_str() {
+        "chaturbate" | "cb" => Some(format!("https://chaturbate.com/{name}/")),
+        "stripchat" | "sc" => Some(format!("https://stripchat.com/{name}/")),
+        _ => None,
+    }
+}
+
 /// Derive an embed URL from a live cam room URL.
 /// For Chaturbate, appends `embed_video_only=1` so the iframe plays video
 /// directly (no chat) as a fallback when yt-dlp stream resolution fails.
@@ -143,9 +252,13 @@ pub fn strip_duration_from_title(text: &str) -> String {
 /// policies. The `autoplay=1` parameter helps, but users may need to interact
 /// with the player to enable audio on some browsers.
 pub fn derive_embed_url(url: &str) -> String {
+    let mapped = livestream_proxy_referer(url);
+    let url = mapped.as_str();
     // CamsFinder blocks framing of every page (X-Frame-Options: SAMEORIGIN on
     // the site and its /embed/ endpoint), so there is no embeddable player —
     // return an empty URL and let the UI show the error/open-in-browser path.
+    // Chaturbate/Stripchat rooms listed on CamsFinder map to the underlying
+    // room first, so those still get a real embed fallback.
     if url.contains("camsfinder.com") {
         return String::new();
     }
@@ -480,6 +593,53 @@ https://cdn.example/chunklist_audio.m3u8
         assert!(!u.contains("disable_sound"));
         assert!(u.contains("embed_video_only=1"));
         assert!(u.contains("autoplay=1"));
+    }
+
+    #[test]
+    fn aggregator_listing_urls_map_to_underlying_rooms() {
+        assert_eq!(
+            livestream_proxy_referer("https://www.camsfinder.com/model/chaturbate/alice"),
+            "https://chaturbate.com/alice/"
+        );
+        assert_eq!(
+            livestream_proxy_referer("https://www.camsfinder.com/model/cb/alice"),
+            "https://chaturbate.com/alice/"
+        );
+        assert_eq!(
+            livestream_proxy_referer("https://api.camgirlfinder.net/out/cb/sexyana04"),
+            "https://chaturbate.com/sexyana04/"
+        );
+        assert_eq!(
+            livestream_proxy_referer("https://chaturbate.com/alice/"),
+            "https://chaturbate.com/alice/"
+        );
+        let embed = derive_embed_url("https://www.camsfinder.com/model/chaturbate/alice");
+        assert!(embed.contains("chaturbate.com/embed/alice/"));
+        assert_eq!(
+            derive_embed_url("https://www.camsfinder.com/model/bongacams/x"),
+            ""
+        );
+    }
+
+    #[test]
+    fn aggregator_mmcdn_streams_need_proxy_wrap() {
+        assert!(livestream_needs_proxy(
+            "https://www.camsfinder.com/model/chaturbate/alice",
+            "https://edge123.live.mmcdn.com/live-hls/amlst/alice/playlist.m3u8"
+        ));
+        assert!(livestream_needs_proxy(
+            "https://api.camgirlfinder.net/out/cb/alice",
+            "https://edge.mmcdn.com/foo.m3u8"
+        ));
+        assert!(livestream_needs_proxy(
+            "https://chaturbate.com/alice/",
+            "https://edge.mmcdn.com/foo.m3u8"
+        ));
+        assert!(!livestream_needs_proxy(
+            "https://www.camsfinder.com/model/bongacams/x",
+            "https://cdn.example/video.m3u8"
+        ));
+        assert!(!livestream_needs_proxy("https://chaturbate.com/alice/", ""));
     }
 
     #[test]

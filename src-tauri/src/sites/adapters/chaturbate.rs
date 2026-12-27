@@ -384,6 +384,30 @@ pub(crate) async fn resolve_stream_url_native(ctx: &SiteContext, url: &str) -> A
     Ok(resolve_livestream_urls_native(ctx, url).await?.0)
 }
 
+/// Native edge HLS first; yt-dlp only on parse misses. Offline/private/away
+/// verdicts stay final so callers do not hide them behind a 403.
+pub(crate) async fn resolve_livestream_urls_with_fallback(
+    ctx: &SiteContext,
+    url: &str,
+) -> AppResult<(String, Option<String>)> {
+    match resolve_livestream_urls_native(ctx, url).await {
+        Ok(pair) => Ok(pair),
+        Err(e) if is_room_unavailable(&e) => Err(e),
+        Err(e) => {
+            info!("[chaturbate] native resolve failed, trying yt-dlp: {e}");
+            crate::sites::urls::resolve_cam_stream_urls(ctx, "chaturbate", url).await
+        }
+    }
+}
+
+/// Single-URL cascade used by aggregator adapters (`resolve_stream_url`).
+pub(crate) async fn resolve_stream_url_with_fallback(
+    ctx: &SiteContext,
+    url: &str,
+) -> AppResult<String> {
+    Ok(resolve_livestream_urls_with_fallback(ctx, url).await?.0)
+}
+
 /// Room data parsed from server-rendered HTML or API response.
 struct HttpRoom {
     username: String,

@@ -104,7 +104,8 @@ Set the same `ARCHHIVE_*` env vars. Place the Vite `dist/` at `ARCHHIVE_STATIC_U
   `docker compose exec archhive archhive-db check --data-dir /data`
 - **Update yt-dlp:** rebuild the image (runtime stage downloads latest yt-dlp) or exec into the container and replace `/usr/local/bin/yt-dlp`
 - **Cookies:** import via the web UI or a Remote LAN client (Settings → Cookies); vault key lives under `/data`
-- **Chaturbate/Stripchat:** HTTP/API scraping works; desktop webview fallbacks are unavailable in the container
+- **Chaturbate/Stripchat:** HTTP/API scraping works; desktop webview fallbacks are unavailable in the container. Live playback uses the native edge HLS resolver (`wreq` Chrome TLS profile) and `/api/media/proxy` — yt-dlp still 403s mmcdn playlists. CamsFinder/CamGirlFinder Chaturbate rooms map to the underlying `chaturbate.com` URL before resolve.
+- **Image size:** `archhive-serve` still links GTK 3 + WebKitGTK 4.1 because it shares the Tauri app crate; a GUI-free feature split is still follow-up work.
 
 ## Architecture
 
