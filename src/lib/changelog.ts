@@ -7,7 +7,7 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.9.10",
-    date: "2026-12-26",
+    date: "2026-12-27",
     changes: [
       {
         type: "added",
@@ -24,6 +24,10 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         type: "fixed",
         text: "An explicit swipe-card pause stays paused after returning to the foreground; metadata padding no longer blocks tap-to-play",
+      },
+      {
+        type: "fixed",
+        text: "Chaturbate HLS on Docker/headless self-host resolves through native edge AJAX and the media proxy; CamsFinder and CamGirlFinder rooms map to chaturbate.com",
       },
     ],
   },
