@@ -74,7 +74,8 @@ impl SiteAdapter for CamsFinderAdapter {
         let (site, room_url) = resolve_underlying_room(ctx, url).await?;
         match site.as_str() {
             "chaturbate" => {
-                crate::sites::urls::resolve_cam_stream_url(ctx, "chaturbate", &room_url).await
+                crate::sites::adapters::chaturbate::resolve_stream_url_with_fallback(ctx, &room_url)
+                    .await
             }
             "stripchat" => {
                 // Native __PRELOADED_STATE__ resolver first (muxed master).
@@ -135,10 +136,9 @@ pub(crate) async fn resolve_underlying_room(
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
 
     if segments.len() >= 3 && segments[0] == "model" {
-        return Ok((
-            segments[1].to_lowercase(),
-            model_page_url(segments[1], segments[2]),
-        ));
+        let site = normalize_cam_site(segments[1]);
+        let name = segments[2];
+        return Ok((site.clone(), playable_room_url(&site, name)));
     }
 
     // Single segment: find the model by username via the search page.
@@ -153,8 +153,8 @@ pub(crate) async fn resolve_underlying_room(
         )
         .await?;
     if let Some((site, model_name)) = find_model_in_html(&html, name) {
-        let page = model_page_url(&site, &model_name);
-        return Ok((site, page));
+        let site = normalize_cam_site(&site);
+        return Ok((site.clone(), playable_room_url(&site, &model_name)));
     }
     Err(AppError::Site(format!(
         "Model '{name}' not found on CamsFinder"
@@ -170,7 +170,8 @@ pub(crate) async fn resolve_livestream_urls(
     let (site, room_url) = resolve_underlying_room(ctx, url).await?;
     match site.as_str() {
         "chaturbate" => {
-            crate::sites::urls::resolve_cam_stream_urls(ctx, "chaturbate", &room_url).await
+            crate::sites::adapters::chaturbate::resolve_livestream_urls_with_fallback(ctx, &room_url)
+                .await
         }
         "stripchat" => {
             // Native muxed master first. Private-show/offline verdicts are
@@ -194,6 +195,24 @@ pub(crate) async fn resolve_livestream_urls(
 
 fn model_page_url(site: &str, name: &str) -> String {
     format!("{BASE}/model/{site}/{name}")
+}
+
+fn normalize_cam_site(site: &str) -> String {
+    match site.to_ascii_lowercase().as_str() {
+        "cb" | "chaturbate" => "chaturbate".to_string(),
+        "sc" | "stripchat" => "stripchat".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Chaturbate/Stripchat resolvers need the underlying room URL, not the
+/// CamsFinder model page (native AJAX extracts the username from the host).
+fn playable_room_url(site: &str, name: &str) -> String {
+    match site {
+        "chaturbate" => format!("https://chaturbate.com/{name}/"),
+        "stripchat" => format!("https://stripchat.com/{name}/"),
+        _ => model_page_url(site, name),
+    }
 }
 
 fn with_page(url: &str, page: u32) -> String {
@@ -414,6 +433,24 @@ fn build_browse_page(rooms: Vec<CamRoom>, page: u32) -> BrowsePage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn playable_room_url_maps_supported_sites() {
+        assert_eq!(
+            playable_room_url("chaturbate", "alice"),
+            "https://chaturbate.com/alice/"
+        );
+        assert_eq!(
+            playable_room_url("stripchat", "Maddie"),
+            "https://stripchat.com/Maddie/"
+        );
+        assert_eq!(
+            playable_room_url("bongacams", "wild-angel777"),
+            "https://www.camsfinder.com/model/bongacams/wild-angel777"
+        );
+        assert_eq!(normalize_cam_site("cb"), "chaturbate");
+        assert_eq!(normalize_cam_site("SC"), "stripchat");
+    }
 
     #[test]
     fn split_model_href_parses_site_and_name() {

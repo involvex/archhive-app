@@ -17,11 +17,11 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R50 Optional encrypted cookie bundle (Wave 2)
 - [ ] R51 Android screenshot block (Wave 2)
 - [ ] Share Docker self-host: free announcement draft in SHARE.md
-- [ ] Docker: headless feature-gate without GTK/WebKit link (smaller image)
-- [ ] Chaturbate Direct HLS: yt-dlp m3u8 403 in container — embed fallback works; harden cookies/UA or edge resolve
+- [ ] Docker: headless feature-gate without GTK/WebKit link (smaller image). `ldd archhive-serve` still shows `libwebkit2gtk-4.1`, `libgtk-3`, and `libjavascriptcoregtk-4.1`; dropping them needs a Tauri crate split, not a Cargo flag.
 
 ## Done
 
+- [x] Chaturbate Direct HLS on headless/self-host — native edge AJAX (`wreq`) + media proxy; aggregator CamsFinder/CamGirlFinder rooms map to `chaturbate.com` and wrap mmcdn
 - [x] Docker self-host — `archhive-serve` + Dockerfile/Compose + DOCKER.md; Remote LAN clients; same-origin SPA bootstrap
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses

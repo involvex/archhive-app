@@ -105,6 +105,11 @@ impl SiteRegistry {
         if lower.contains("camgirlfinder.net") || lower.contains("camgirlfinder.to") {
             return Some("camgirlfinder".to_string());
         }
+        // Host match first: `/model/chaturbate/{name}` would otherwise hit the
+        // adapter-id substring loop and resolve as Chaturbate with username "model".
+        if lower.contains("camsfinder.com") {
+            return Some("camsfinder".to_string());
+        }
         for adapter in &self.adapters {
             if lower.contains(&adapter.id().to_lowercase()) {
                 return Some(adapter.id().to_string());
@@ -141,5 +146,26 @@ mod tests {
                 site.display_name
             );
         }
+    }
+
+    #[test]
+    fn camsfinder_model_urls_detect_as_camsfinder() {
+        let registry = SiteRegistry::new();
+        assert_eq!(
+            registry
+                .detect("https://www.camsfinder.com/model/chaturbate/alice")
+                .as_deref(),
+            Some("camsfinder")
+        );
+        assert_eq!(
+            registry
+                .detect("https://www.camsfinder.com/model/stripchat/Maddie")
+                .as_deref(),
+            Some("camsfinder")
+        );
+        assert_eq!(
+            registry.detect("https://chaturbate.com/alice/").as_deref(),
+            Some("chaturbate")
+        );
     }
 }

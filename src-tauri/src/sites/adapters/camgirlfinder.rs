@@ -126,7 +126,8 @@ impl SiteAdapter for CamgirlfinderAdapter {
         let (site, room_url) = resolve_underlying_room(url)?;
         match site.as_str() {
             "chaturbate" => {
-                crate::sites::urls::resolve_cam_stream_url(ctx, "chaturbate", &room_url).await
+                crate::sites::adapters::chaturbate::resolve_stream_url_with_fallback(ctx, &room_url)
+                    .await
             }
             "stripchat" => {
                 if let Ok(master) =
@@ -174,7 +175,10 @@ pub(crate) async fn resolve_livestream_urls(
     let (site, room_url) = resolve_underlying_room(url)?;
     match site.as_str() {
         "chaturbate" => {
-            crate::sites::urls::resolve_cam_stream_urls(ctx, "chaturbate", &room_url).await
+            crate::sites::adapters::chaturbate::resolve_livestream_urls_with_fallback(
+                ctx, &room_url,
+            )
+            .await
         }
         "stripchat" => {
             match crate::sites::adapters::stripchat::resolve_stream_url_native(ctx, &room_url).await
