@@ -341,6 +341,13 @@ impl MediaVault {
             }
         }
 
+        if let Err(e) = crate::library::subtitles::relocate_sidecars(source_path, &dest, false) {
+            tracing::warn!(
+                "vault: subtitle move failed for {}: {e}",
+                source_path.display()
+            );
+        }
+
         db.mark_scene_vaulted(&scene.id, &dest.to_string_lossy(), Some(source))?;
         let scene = db.get_scene(&scene.id)?;
         Ok(VaultedScene {
@@ -460,6 +467,13 @@ impl MediaVault {
                     board_src.display()
                 );
             }
+        }
+
+        if let Err(e) = crate::library::subtitles::relocate_sidecars(current_path, &dest, false) {
+            tracing::warn!(
+                "vault restore: subtitle move failed for {}: {e}",
+                dest.display()
+            );
         }
 
         db.mark_scene_unvaulted(&scene.id, &dest.to_string_lossy())?;

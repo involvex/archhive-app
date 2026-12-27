@@ -1570,6 +1570,14 @@ pub struct OrphanSidecar {
     pub size: u64,
 }
 
+/// One subtitle sidecar / remote caption track (R33). `id` is the language tag.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SubtitleTrack {
+    pub id: String,
+    pub label: String,
+    pub language: String,
+}
+
 /// Q43: total sidecar thumbnail cache size under the library root.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThumbCacheStats {

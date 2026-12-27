@@ -75,7 +75,11 @@ pub fn read_scope_allowed(method: &Method, path: &str) -> bool {
         return true;
     }
     // Media / stream (loopback parity)
-    if path == "/api/files/stream" || path == "/api/media/proxy" || path == "/api/media/stream-url"
+    if path == "/api/files/stream"
+        || path == "/api/media/proxy"
+        || path == "/api/media/stream-url"
+        || path == "/api/media/subtitles"
+        || path == "/api/media/subtitles/vtt"
     {
         return true;
     }
@@ -83,6 +87,8 @@ pub fn read_scope_allowed(method: &Method, path: &str) -> bool {
         && (path.ends_with("/media")
             || path.ends_with("/thumb")
             || path.ends_with("/storyboard")
+            || path.ends_with("/subtitles")
+            || path.contains("/subtitles/")
             || path.ends_with("/watch")
             || path.ends_with("/suggest-tags"))
     {
@@ -217,6 +223,15 @@ mod tests {
         assert!(read_scope_allowed(&Method::GET, "/api/scenes/abc"));
         assert!(read_scope_allowed(&Method::GET, "/api/scenes/abc/media"));
         assert!(read_scope_allowed(&Method::HEAD, "/api/scenes/abc/thumb"));
+        assert!(read_scope_allowed(
+            &Method::GET,
+            "/api/scenes/abc/subtitles"
+        ));
+        assert!(read_scope_allowed(
+            &Method::GET,
+            "/api/scenes/abc/subtitles/en"
+        ));
+        assert!(read_scope_allowed(&Method::GET, "/api/media/subtitles"));
         assert!(read_scope_allowed(&Method::GET, "/api/sites"));
         assert!(read_scope_allowed(
             &Method::GET,

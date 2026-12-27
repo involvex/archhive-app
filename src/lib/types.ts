@@ -127,6 +127,13 @@ export interface DownloadJob {
   queue_position?: number | null;
 }
 
+/** Mirrors `models::SubtitleTrack` (R33). */
+export interface SubtitleTrack {
+  id: string;
+  label: string;
+  language: string;
+}
+
 export interface Scene {
   id: string;
   title: string;

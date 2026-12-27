@@ -2958,7 +2958,87 @@ impl AppState {
         // Soft-fail storyboard refresh on explicit probe (covers replaced files).
         let _ = ffmpeg.extract_storyboard(path, 5, 5).await;
 
+        // Soft-fail subtitle fetch when the scene still has a source URL (R33).
+        if let Some(url) = scene
+            .source_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            self.fetch_scene_subtitles(path, url).await;
+        }
+
         self.db.get_scene(scene_id)
+    }
+
+    async fn fetch_scene_subtitles(&self, video_path: &std::path::Path, url: &str) {
+        let site_id = self
+            .sites
+            .detect(url)
+            .unwrap_or_else(|| "custom".to_string());
+        let cookies = self.site_ctx.cookie_file_for_site(&site_id);
+        let runner = crate::sites::yt_dlp::SidecarRunner::new(self.site_ctx.app().clone());
+        crate::library::subtitles::fetch_for_video(
+            &runner,
+            url,
+            video_path,
+            cookies.as_deref(),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        )
+        .await;
+    }
+
+    pub fn list_scene_subtitles(
+        &self,
+        scene_id: &str,
+    ) -> AppResult<Vec<crate::models::SubtitleTrack>> {
+        let scene = self.db.get_scene(scene_id)?;
+        let path = scene
+            .path
+            .as_deref()
+            .ok_or_else(|| crate::error::AppError::NotFound("scene has no path".into()))?;
+        Ok(crate::library::subtitles::list_tracks(
+            std::path::Path::new(path),
+        ))
+    }
+
+    pub fn read_scene_subtitle_vtt(&self, scene_id: &str, track_id: &str) -> AppResult<String> {
+        let scene = self.db.get_scene(scene_id)?;
+        let path = scene
+            .path
+            .as_deref()
+            .ok_or_else(|| crate::error::AppError::NotFound("scene has no path".into()))?;
+        let sidecar =
+            crate::library::subtitles::sidecar_path_for_track(std::path::Path::new(path), track_id)
+                .ok_or_else(|| {
+                    crate::error::AppError::NotFound("subtitle track not found".into())
+                })?;
+        crate::library::subtitles::read_track_vtt(&sidecar)
+    }
+
+    pub async fn list_url_subtitles(
+        &self,
+        url: &str,
+    ) -> AppResult<Vec<crate::models::SubtitleTrack>> {
+        let json = self.resolve_url_subtitle_json(url).await?;
+        Ok(crate::library::subtitles::tracks_from_ytdlp_json(&json))
+    }
+
+    pub async fn read_url_subtitle_vtt(&self, url: &str, lang: &str) -> AppResult<String> {
+        let json = self.resolve_url_subtitle_json(url).await?;
+        let caption_url = crate::library::subtitles::pick_caption_url(&json, lang)
+            .ok_or_else(|| crate::error::AppError::NotFound("subtitle track not found".into()))?;
+        crate::library::subtitles::fetch_remote_vtt(&caption_url).await
+    }
+
+    async fn resolve_url_subtitle_json(&self, url: &str) -> AppResult<serde_json::Value> {
+        let site_id = self
+            .sites
+            .detect(url)
+            .unwrap_or_else(|| "custom".to_string());
+        let cookies = self.site_ctx.cookie_file_for_site(&site_id);
+        let runner = crate::sites::yt_dlp::SidecarRunner::new(self.site_ctx.app().clone());
+        runner.resolve_media_json(url, cookies.as_deref()).await
     }
 
     /// Write `{stem}.jpg` from the frame at `position_secs` and update the scene.

@@ -52,6 +52,23 @@ describe("HlsVideoPlayer", () => {
     expect(fromDom).toBe(videoRef.current);
   });
 
+  it("mounts a WebVTT track when subtitleSrc is set", async () => {
+    const { container } = render(
+      <HlsVideoPlayer
+        src="https://example.com/a.mp4"
+        subtitleSrc="blob:https://example.com/subs"
+        subtitleLang="en"
+        subtitleLabel="English"
+      />,
+    );
+    await waitFor(() => {
+      const track = container.querySelector("track");
+      expect(track).toBeTruthy();
+      expect(track?.getAttribute("src")).toBe("blob:https://example.com/subs");
+      expect(track?.getAttribute("srclang")).toBe("en");
+    });
+  });
+
   it("applies playbackRate to the video element", async () => {
     const videoRef = createRef<HTMLVideoElement>();
     render(

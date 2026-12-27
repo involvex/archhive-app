@@ -5,7 +5,7 @@ use crate::models::{
     ExportCollectionRequest, ExportCollectionResult, FfmpegStatus, HealthResponse, LanHost,
     LibraryStats, MarkWatchedRequest, MarkWatchedResult, MediaItem, MergeDuplicatesResult,
     OrphanSidecar, Performer, PornhubCategoryEntry, SaveSearchRequest, SavedSearch, ScanResult,
-    Scene, SceneFilter, SceneSort, SiteInfo, Studio, Tag, UpdateCollectionRequest,
+    Scene, SceneFilter, SceneSort, SiteInfo, Studio, SubtitleTrack, Tag, UpdateCollectionRequest,
     UpdateSavedSearchRequest, UpdateSceneRequest, VaultActionResult, VaultScene, VaultStatus,
     WatchProgress, WatchlistPollResult, WatchlistStatus,
 };
@@ -871,6 +871,44 @@ pub async fn probe_scene_metadata(
     scene_id: String,
 ) -> CmdResult<Scene> {
     map_err(state.probe_scene_metadata(&scene_id).await)
+}
+
+#[tauri::command]
+pub fn list_scene_subtitles(
+    state: State<'_, Arc<AppState>>,
+    scene_id: String,
+) -> CmdResult<Vec<SubtitleTrack>> {
+    let scene = map_err(state.get_scene(&scene_id))?;
+    ensure_scene_visible(&state, &scene)?;
+    map_err(state.list_scene_subtitles(&scene_id))
+}
+
+#[tauri::command]
+pub fn read_scene_subtitle(
+    state: State<'_, Arc<AppState>>,
+    scene_id: String,
+    track_id: String,
+) -> CmdResult<String> {
+    let scene = map_err(state.get_scene(&scene_id))?;
+    ensure_scene_visible(&state, &scene)?;
+    map_err(state.read_scene_subtitle_vtt(&scene_id, &track_id))
+}
+
+#[tauri::command]
+pub async fn list_url_subtitles(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+) -> CmdResult<Vec<SubtitleTrack>> {
+    map_err(state.list_url_subtitles(&url).await)
+}
+
+#[tauri::command]
+pub async fn read_url_subtitle(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+    lang: String,
+) -> CmdResult<String> {
+    map_err(state.read_url_subtitle_vtt(&url, &lang).await)
 }
 
 #[tauri::command]

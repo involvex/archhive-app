@@ -4,8 +4,10 @@ import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import { Button } from "@/components/ui/button";
 import { HlsVideoPlayer, STREAM_URL_EXPIRED_ERROR } from "@/components/HlsVideoPlayer";
 import { PlaybackSpeedControl } from "@/components/PlaybackSpeedControl";
+import { SubtitlePicker } from "@/components/SubtitlePicker";
+import { vttBlobUrl } from "@/lib/subtitles";
 import { AlertCircle, ChevronLeft, ChevronRight, Loader2, X } from "lucide-react";
-import type { MediaItem } from "@/lib/types";
+import type { MediaItem, SubtitleTrack } from "@/lib/types";
 import { ExtLink } from "@/components/ExtLink";
 
 interface UrlPlayerDialogProps {
@@ -33,6 +35,17 @@ export function UrlPlayerDialog({
   const [queued, setQueued] = useState(false);
   // Survives Next/Previous while the dialog stays open (not reset in resolveStream).
   const [playbackRate, setPlaybackRate] = useState(1);
+  const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
+  const [subtitleLang, setSubtitleLang] = useState("");
+  const [subtitleSrc, setSubtitleSrc] = useState<string | undefined>();
+  const subtitleItemKey = item ? `${item.id}:${item.url}` : "";
+  const [subtitleKey, setSubtitleKey] = useState(subtitleItemKey);
+  if (subtitleKey !== subtitleItemKey) {
+    setSubtitleKey(subtitleItemKey);
+    setSubtitleTracks([]);
+    setSubtitleLang("");
+    setSubtitleSrc(undefined);
+  }
 
   const index = useMemo(() => {
     if (!item || !playlist?.length) return -1;
@@ -104,6 +117,44 @@ export function UrlPlayerDialog({
     setQueued(false);
     void resolveStream();
   }, [open, item, resolveStream]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!open || !item || item.is_live) return;
+    void api
+      .listUrlSubtitles(item.url)
+      .then((tracks) => {
+        if (!cancelled) setSubtitleTracks(tracks);
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleTracks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, item]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let blobUrl: string | undefined;
+    if (!item || !subtitleLang) {
+      return;
+    }
+    void api
+      .readUrlSubtitle(item.url, subtitleLang)
+      .then((vtt) => {
+        if (cancelled) return;
+        blobUrl = vttBlobUrl(vtt);
+        setSubtitleSrc(blobUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleSrc(undefined);
+      });
+    return () => {
+      cancelled = true;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [item, subtitleLang]);
 
   useEffect(() => {
     if (!open) return;
@@ -187,6 +238,11 @@ export function UrlPlayerDialog({
               autoPlay
               playbackRate={playbackRate}
               isLive={Boolean(item?.is_live)}
+              subtitleSrc={subtitleLang ? subtitleSrc : undefined}
+              subtitleLang={subtitleLang || undefined}
+              subtitleLabel={
+                subtitleTracks.find((t) => t.id === subtitleLang)?.label ?? subtitleLang
+              }
               className="aspect-video max-h-[min(52dvh,26rem)] w-full rounded-md bg-black object-contain"
               onError={(mediaError: MediaError | null) => {
                 if (mediaError?.code === 4) {
@@ -285,6 +341,13 @@ export function UrlPlayerDialog({
         <div className="shrink-0 space-y-2 border-t border-[var(--color-border)] px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           {streamUrl && !error && (
             <PlaybackSpeedControl value={playbackRate} onChange={setPlaybackRate} />
+          )}
+          {streamUrl && !error && !item.is_live && (
+            <SubtitlePicker
+              tracks={subtitleTracks}
+              value={subtitleLang}
+              onChange={setSubtitleLang}
+            />
           )}
           {(prevItem || nextItem) && onSelectItem && (
             <div className="flex items-center justify-between gap-2">

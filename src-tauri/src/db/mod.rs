@@ -3552,6 +3552,7 @@ impl Database {
                 std::fs::rename(old, &target)
                     .map_err(|e| AppError::Other(format!("could not rename {old_path}: {e}")))?;
                 new_path = Some(target.to_string_lossy().to_string());
+                let _ = crate::library::subtitles::relocate_sidecars(old, &target, false);
                 // Keep the `<stem>.jpg` thumbnail sidecar next to the video.
                 if let Some(thumb) = existing.thumb.as_deref() {
                     let thumb = std::path::Path::new(thumb);
@@ -3665,6 +3666,7 @@ impl Database {
         if delete_files {
             if let Some(ref p) = path {
                 let video = std::path::Path::new(p);
+                crate::library::subtitles::delete_sidecars(video);
                 let _ = std::fs::remove_file(video);
                 let storyboard = crate::library::thumbnail::storyboard_path_for_video(video);
                 let _ = std::fs::remove_file(storyboard);

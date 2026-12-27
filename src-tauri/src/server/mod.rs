@@ -154,6 +154,12 @@ struct SceneThumbQuery {
 }
 
 #[derive(Deserialize)]
+struct UrlSubtitleQuery {
+    url: String,
+    lang: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct CookieBody {
     cookies: String,
 }
@@ -260,11 +266,15 @@ impl LanServer {
             )
             .route("/api/scenes/{id}/thumb", get(scene_thumb))
             .route("/api/scenes/{id}/storyboard", get(scene_storyboard))
+            .route("/api/scenes/{id}/subtitles", get(list_scene_subtitles))
+            .route("/api/scenes/{id}/subtitles/{track}", get(scene_subtitle))
             .route("/api/scenes/{id}/media", get(scene_media))
             .route("/api/scenes/batch", post(batch_update_scenes))
             .route("/api/scenes/transcode", post(transcode_scenes))
             .route("/api/media/resolve", post(resolve_media_details))
             .route("/api/media/stream-url", post(resolve_stream_url))
+            .route("/api/media/subtitles", get(list_url_subtitles))
+            .route("/api/media/subtitles/vtt", get(url_subtitle_vtt))
             .route("/api/media/livestream", post(resolve_livestream))
             .route("/api/media/record-livestream", post(record_livestream))
             .route("/api/media/proxy", get(proxy_remote_media))
@@ -568,11 +578,19 @@ fn loopback_route_allowed(method: &Method, path: &str) -> bool {
     if !matches!(*method, Method::GET | Method::HEAD) {
         return false;
     }
-    if path == "/api/health" || path == "/api/files/stream" || path == "/api/media/proxy" {
+    if path == "/api/health"
+        || path == "/api/files/stream"
+        || path == "/api/media/proxy"
+        || path == "/api/media/subtitles"
+        || path == "/api/media/subtitles/vtt"
+    {
         return true;
     }
     path.starts_with("/api/scenes/")
-        && (path.ends_with("/media") || path.ends_with("/thumb") || path.ends_with("/storyboard"))
+        && (path.ends_with("/media")
+            || path.ends_with("/thumb")
+            || path.ends_with("/storyboard")
+            || path.contains("/subtitles"))
 }
 
 async fn health(State(state): State<ApiState>) -> Json<serde_json::Value> {
@@ -987,6 +1005,98 @@ async fn scene_storyboard(
         .header(header::CONTENT_TYPE, "image/jpeg")
         .header(header::CACHE_CONTROL, "private, max-age=3600")
         .body(Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn list_scene_subtitles(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let scene = state
+        .app
+        .get_scene(&id)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    guard_vault_path(&state, scene.path.as_deref())?;
+    let tracks = state
+        .app
+        .list_scene_subtitles(&id)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Ok(Json(serde_json::json!(tracks)))
+}
+
+async fn scene_subtitle(
+    State(state): State<ApiState>,
+    Path((id, track)): Path<(String, String)>,
+) -> Result<Response, StatusCode> {
+    let scene = state
+        .app
+        .get_scene(&id)
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let video = scene.path.as_deref().ok_or(StatusCode::NOT_FOUND)?;
+    guard_vault_path(&state, Some(video))?;
+    if !crate::library::subtitles::is_safe_track_id(&track) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let sidecar =
+        crate::library::subtitles::sidecar_path_for_track(std::path::Path::new(video), &track)
+            .ok_or(StatusCode::NOT_FOUND)?;
+    let sidecar_str = sidecar.to_string_lossy().to_string();
+    guard_vault_path(&state, Some(&sidecar_str))?;
+    let canonical = sidecar.canonicalize().map_err(|_| StatusCode::NOT_FOUND)?;
+    if state
+        .app
+        .media_vault
+        .is_vault_path(&canonical.to_string_lossy())
+    {
+        guard_vault_path(&state, Some(&canonical.to_string_lossy()))?;
+    } else {
+        let library_root = state
+            .app
+            .cached_library_root()
+            .map_err(|_| StatusCode::FORBIDDEN)?;
+        if !canonical.starts_with(&library_root) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    let vtt =
+        crate::library::subtitles::read_track_vtt(&canonical).map_err(|_| StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/vtt; charset=utf-8")
+        .header(header::CACHE_CONTROL, "private, max-age=60")
+        .body(Body::from(vtt))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn list_url_subtitles(
+    State(state): State<ApiState>,
+    Query(q): Query<UrlSubtitleQuery>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let tracks = state
+        .app
+        .list_url_subtitles(&q.url)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!(tracks)))
+}
+
+async fn url_subtitle_vtt(
+    State(state): State<ApiState>,
+    Query(q): Query<UrlSubtitleQuery>,
+) -> Result<Response, StatusCode> {
+    let lang = q.lang.as_deref().unwrap_or("").trim();
+    if lang.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let vtt = state
+        .app
+        .read_url_subtitle_vtt(&q.url, lang)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "text/vtt; charset=utf-8")
+        .body(Body::from(vtt))
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
@@ -3219,6 +3329,8 @@ mod loopback_scope_tests {
         assert!(allowed(&Method::GET, "/api/scenes/abc/media"));
         assert!(allowed(&Method::HEAD, "/api/scenes/abc/thumb"));
         assert!(allowed(&Method::GET, "/api/scenes/abc/storyboard"));
+        assert!(allowed(&Method::GET, "/api/scenes/abc/subtitles"));
+        assert!(allowed(&Method::GET, "/api/scenes/abc/subtitles/en"));
         assert!(allowed(&Method::GET, "/api/files/stream"));
         assert!(allowed(&Method::GET, "/api/media/proxy"));
 

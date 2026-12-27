@@ -24,11 +24,13 @@ import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { FrameThumbScrubber } from "@/components/FrameThumbScrubber";
 import { PlaybackSpeedControl } from "@/components/PlaybackSpeedControl";
+import { SubtitlePicker } from "@/components/SubtitlePicker";
+import { vttBlobUrl } from "@/lib/subtitles";
+import type { Scene, SubtitleTrack, WatchProgress } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { APP_FULLSCREEN_CLASS, usePlayerFullscreen } from "@/lib/hooks/usePlayerFullscreen";
 import { useLandscapeFullscreenSuggest } from "@/lib/hooks/useLandscapeFullscreenSuggest";
 import { ExtLink } from "@/components/ExtLink";
-import type { Scene, WatchProgress } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { formatDuration } from "@/components/SceneCard";
 import { splitNotesWithTimestamps } from "@/lib/noteTimestamps";
@@ -113,6 +115,9 @@ function ScenePlayerBody({
   const [pickingFrame, setPickingFrame] = useState(false);
   const [pickerSecs, setPickerSecs] = useState(0);
   const [pickerDuration, setPickerDuration] = useState(0);
+  const [subtitleTracks, setSubtitleTracks] = useState<SubtitleTrack[]>([]);
+  const [subtitleLang, setSubtitleLang] = useState("");
+  const [subtitleSrc, setSubtitleSrc] = useState<string | undefined>();
   const [pickerSceneId, setPickerSceneId] = useState(scene.id);
   // Reset picker when the dialog navigates to another scene (render-time adjust).
   if (pickerSceneId !== scene.id) {
@@ -120,6 +125,9 @@ function ScenePlayerBody({
     setPickingFrame(false);
     setPickerSecs(0);
     setPickerDuration(0);
+    setSubtitleTracks([]);
+    setSubtitleLang("");
+    setSubtitleSrc(undefined);
   }
   // Q40: fullscreen container (double-tap middle zone + action-bar button).
   const playerContainerRef = useRef<HTMLDivElement | null>(null);
@@ -256,6 +264,43 @@ function ScenePlayerBody({
       cancelled = true;
     };
   }, [scene.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void api
+      .listSceneSubtitles(scene.id)
+      .then((tracks) => {
+        if (!cancelled) setSubtitleTracks(tracks);
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleTracks([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [scene.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let blobUrl: string | undefined;
+    if (!subtitleLang) {
+      return;
+    }
+    void api
+      .readSceneSubtitle(scene.id, subtitleLang)
+      .then((vtt) => {
+        if (cancelled) return;
+        blobUrl = vttBlobUrl(vtt);
+        setSubtitleSrc(blobUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setSubtitleSrc(undefined);
+      });
+    return () => {
+      cancelled = true;
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
+    };
+  }, [scene.id, subtitleLang]);
 
   const data = detail ?? scene;
   const mediaSrc = sceneMediaUrl(data);
@@ -528,6 +573,11 @@ function ScenePlayerBody({
               src={mediaSrc}
               key={mediaSrc}
               fullscreenButton={false}
+              subtitleSrc={subtitleLang ? subtitleSrc : undefined}
+              subtitleLang={subtitleLang || undefined}
+              subtitleLabel={
+                subtitleTracks.find((t) => t.id === subtitleLang)?.label ?? subtitleLang
+              }
               controls
               playsInline
               preload="metadata"
@@ -707,6 +757,9 @@ function ScenePlayerBody({
       <div className="shrink-0 space-y-2 border-t border-[var(--color-border)] px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {webPlayable && (
           <PlaybackSpeedControl value={playbackRate} onChange={onPlaybackRateChange} />
+        )}
+        {webPlayable && (
+          <SubtitlePicker tracks={subtitleTracks} value={subtitleLang} onChange={setSubtitleLang} />
         )}
         {scenes && scenes.length > 1 && currentIndex != null && onNavigate && (
           <div className="flex items-center justify-between gap-2">
