@@ -37,6 +37,7 @@ import type {
   Performer,
   Scene,
   SceneFilter,
+  SubtitleTrack,
   Studio,
   Collection,
   CreateCollectionRequest,
@@ -216,6 +217,21 @@ async function remoteFetch<T>(path: string, init?: RequestInit): Promise<T> {
     throw new Error(text || "Invalid response from remote host");
   }
   return res.json() as Promise<T>;
+}
+
+async function remoteFetchText(path: string): Promise<string> {
+  const base = getRemoteBase();
+  if (!base) {
+    throw new Error(
+      "Remote host not configured. Open Settings → Engine and pick a discovered LAN host.",
+    );
+  }
+  const res = await fetch(`${base}${path}`, { headers: remoteHeaders(true) });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(text || res.statusText);
+  }
+  return res.text();
 }
 
 async function localInvoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -1051,6 +1067,37 @@ export const api = {
       });
     }
     return localInvoke<Scene>("set_scene_thumb_from_image", { sceneId, image });
+  },
+
+  async listSceneSubtitles(sceneId: string): Promise<SubtitleTrack[]> {
+    return localOrRemote(
+      "list_scene_subtitles",
+      { sceneId },
+      `/api/scenes/${encodeURIComponent(sceneId)}/subtitles`,
+    );
+  },
+
+  async readSceneSubtitle(sceneId: string, trackId: string): Promise<string> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetchText(
+        `/api/scenes/${encodeURIComponent(sceneId)}/subtitles/${encodeURIComponent(trackId)}`,
+      );
+    }
+    return localInvoke<string>("read_scene_subtitle", { sceneId, trackId });
+  },
+
+  async listUrlSubtitles(url: string): Promise<SubtitleTrack[]> {
+    const qs = `?url=${encodeURIComponent(url)}`;
+    return localOrRemote("list_url_subtitles", { url }, `/api/media/subtitles${qs}`);
+  },
+
+  async readUrlSubtitle(url: string, lang: string): Promise<string> {
+    if (shouldUseRemoteApi()) {
+      return remoteFetchText(
+        `/api/media/subtitles/vtt?url=${encodeURIComponent(url)}&lang=${encodeURIComponent(lang)}`,
+      );
+    }
+    return localInvoke<string>("read_url_subtitle", { url, lang });
   },
 
   async resolveMediaDetails(url: string): Promise<MediaItem> {

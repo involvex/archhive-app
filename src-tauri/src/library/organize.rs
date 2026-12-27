@@ -211,6 +211,12 @@ fn relocate_sidecars(
     let board_dest = storyboard_path_for_video(dest_video);
     relocate_optional_sidecar(&board_src, &board_dest, mode)?;
 
+    crate::library::subtitles::relocate_sidecars(
+        src_video,
+        dest_video,
+        mode == AutoOrganizeMode::Copy,
+    )?;
+
     Ok(new_thumb)
 }
 

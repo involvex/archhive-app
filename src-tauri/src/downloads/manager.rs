@@ -855,6 +855,18 @@ async fn run_job_with_plan(
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(job.url.as_str());
             for output_path in &existing {
+                // Soft-fail: missing captions must not fail the video job (R33).
+                if matches!(plan.tool, DownloadTool::YtDlp | DownloadTool::FfmpegHls) {
+                    let runner = SidecarRunner::new(runtime.clone());
+                    crate::library::subtitles::fetch_for_video(
+                        &runner,
+                        source_url,
+                        Path::new(output_path),
+                        cookies.as_deref(),
+                        cancel.clone(),
+                    )
+                    .await;
+                }
                 let file_title = Path::new(output_path)
                     .file_stem()
                     .and_then(|s| s.to_str())

@@ -6,6 +6,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.11",
+    date: "2026-12-27",
+    changes: [
+      {
+        type: "added",
+        text: "Subtitle sidecars: downloads fetch VTT captions when the site provides them; Scene and URL players offer a language picker; LAN serves scene subtitle tracks",
+      },
+    ],
+  },
+  {
     version: "0.9.10",
     date: "2026-12-27",
     changes: [

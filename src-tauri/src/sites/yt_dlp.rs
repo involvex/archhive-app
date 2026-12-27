@@ -353,6 +353,55 @@ impl SidecarRunner {
             .await
     }
 
+    /// Soft subtitle fetch beside an existing video (`--skip-download`).
+    /// Writes `{stem}.{lang}.vtt` using the video stem so listing does not
+    /// depend on the original naming template.
+    pub async fn fetch_subtitles(
+        &self,
+        url: &str,
+        video_path: &Path,
+        cookies_file: Option<&Path>,
+        cancel: Arc<AtomicBool>,
+    ) -> AppResult<()> {
+        let dir = video_path
+            .parent()
+            .ok_or_else(|| AppError::Download("video has no parent directory".into()))?;
+        let stem = video_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| AppError::Download("video has no file stem".into()))?;
+        let output = dir.join(format!("{stem}.%(ext)s"));
+        let mut args = vec![
+            url.to_string(),
+            "-o".to_string(),
+            output.to_string_lossy().to_string(),
+            "--skip-download".to_string(),
+            "--write-subs".to_string(),
+            "--write-auto-subs".to_string(),
+            "--sub-langs".to_string(),
+            "all,-live_chat".to_string(),
+            "--convert-subs".to_string(),
+            "vtt".to_string(),
+            "--no-overwrites".to_string(),
+            "--no-playlist".to_string(),
+            "--newline".to_string(),
+        ];
+        if let Some(cookies) = cookies_file {
+            args.push("--cookies".to_string());
+            args.push(cookies.to_string_lossy().to_string());
+        }
+        self.spawn_cancellable(
+            "yt-dlp",
+            &args,
+            cancel,
+            |_| {},
+            Some(&dir.to_string_lossy()),
+        )
+        .await?;
+        Ok(())
+    }
+
     /// Build yt-dlp `-f` / `-S` args from download quality prefs.
     pub fn format_selection_args(
         quality: crate::models::DownloadQuality,

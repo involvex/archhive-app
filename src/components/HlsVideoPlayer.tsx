@@ -51,6 +51,10 @@ export interface HlsVideoPlayerProps {
    * Lets parents mirror real element state instead of guessing it.
    */
   onMutedChange?: (muted: boolean) => void;
+  /** Blob or HTTP URL of the active WebVTT track (R33). */
+  subtitleSrc?: string;
+  subtitleLang?: string;
+  subtitleLabel?: string;
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -86,6 +90,9 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       onPlay,
       onEnded,
       onMutedChange,
+      subtitleSrc,
+      subtitleLang,
+      subtitleLabel,
     }: HlsVideoPlayerProps,
     ref: Ref<HTMLVideoElement>,
   ) => {
@@ -309,6 +316,21 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
       };
     }, [resumePlayback]);
 
+    useEffect(() => {
+      const video = videoRef.current;
+      if (!video) return;
+      const apply = () => {
+        for (const track of Array.from(video.textTracks)) {
+          track.mode = subtitleSrc ? "showing" : "disabled";
+        }
+      };
+      apply();
+      video.textTracks.addEventListener?.("addtrack", apply);
+      return () => {
+        video.textTracks.removeEventListener?.("addtrack", apply);
+      };
+    }, [subtitleSrc, src]);
+
     // Keep rate on video + companion audio; re-apply when src remounts (key={src}).
     useEffect(() => {
       const applyRate = () => {
@@ -512,7 +534,17 @@ export const HlsVideoPlayer = forwardRef<HTMLVideoElement, HlsVideoPlayerProps>(
             syncAudio("volume");
           }}
         >
-          <track kind="captions" />
+          {subtitleSrc ? (
+            <track
+              kind="subtitles"
+              src={subtitleSrc}
+              srcLang={subtitleLang || "und"}
+              label={subtitleLabel || subtitleLang || "Subtitles"}
+              default
+            />
+          ) : (
+            <track kind="captions" />
+          )}
         </video>
         {/* Hidden companion audio for split A/V live streams. */}
         {audioSrc ? (
