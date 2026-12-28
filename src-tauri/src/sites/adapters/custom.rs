@@ -75,6 +75,7 @@ impl SiteAdapter for CustomUrlAdapter {
                     gender: None,
                     stream_url: None,
                     embed_url: None,
+                    locked: None,
                 }],
                 page: query.page,
                 has_more: false,

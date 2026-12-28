@@ -39,6 +39,7 @@ pub async fn resolve(url: &str) -> AppResult<MediaItem> {
             gender: None,
             stream_url: None,
             embed_url: None,
+            locked: None,
         });
     }
 
@@ -63,6 +64,7 @@ pub async fn resolve(url: &str) -> AppResult<MediaItem> {
                 // Direct URLs play in the in-app player without resolving.
                 stream_url: Some(url.to_string()),
                 embed_url: None,
+                locked: None,
             });
         }
     }

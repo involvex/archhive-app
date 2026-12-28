@@ -20,6 +20,8 @@ export interface MediaItem {
   gender?: string;
   stream_url?: string;
   embed_url?: string;
+  /** True when the listing marks the video private, locked, or otherwise unplayable. */
+  locked?: boolean;
 }
 
 export interface BrowsePage {

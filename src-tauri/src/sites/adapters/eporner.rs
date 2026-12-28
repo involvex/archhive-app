@@ -107,6 +107,7 @@ impl SiteAdapter for EpornerAdapter {
                     gender: None,
                     stream_url: None,
                     embed_url: None,
+                    locked: None,
                 }],
                 page: query.page,
                 has_more: false,
@@ -401,6 +402,7 @@ fn parse_listing_html(html: &str, site_id: &str) -> Vec<MediaItem> {
                 gender: None,
                 stream_url: None,
                 embed_url: None,
+                locked: None,
             })
         })
         .collect()
@@ -546,6 +548,7 @@ fn parse_api_json(body: &str, page: u32, site_id: &str) -> Option<BrowsePage> {
                 .get("embed")
                 .and_then(|e| e.as_str())
                 .map(|s| s.to_string()),
+            locked: None,
         });
     }
 

@@ -35,6 +35,7 @@ pub async fn ytdlp_browse_fallback(
             gender: None,
             stream_url: None,
             embed_url: None,
+            locked: None,
         })
         .collect())
 }

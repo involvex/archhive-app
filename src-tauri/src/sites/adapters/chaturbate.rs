@@ -218,6 +218,7 @@ impl ChaturbateAdapter {
                 gender: None,
                 stream_url: None,
                 embed_url: Some(format!("{BASE}/embed/{username}/")),
+                locked: None,
             }],
             page: query.page,
             has_more: false,
@@ -469,6 +470,7 @@ fn http_room_to_item(room: &HttpRoom) -> MediaItem {
         gender: room.gender.clone(),
         stream_url: None,
         embed_url: Some(embed_url),
+        locked: None,
     }
 }
 
@@ -824,6 +826,7 @@ fn _map_room(room: crate::sites::adapters::chaturbate_webview::_RawRoom) -> Medi
         gender: room.gender,
         stream_url: None,
         embed_url: Some(embed_url),
+        locked: None,
     }
 }
 

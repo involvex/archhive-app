@@ -50,6 +50,22 @@ struct Card {
     title: Option<(u8, String)>,
     thumbnail: Option<String>,
     duration: Option<u32>,
+    locked: bool,
+}
+
+fn classes_mark_locked(el: ElementRef<'_>) -> bool {
+    el.value()
+        .classes()
+        .any(|c| c.eq_ignore_ascii_case("private") || c.eq_ignore_ascii_case("locked"))
+}
+
+/// True when the video anchor or an ancestor is marked `private` or `locked`.
+fn listing_item_locked(el: &ElementRef<'_>) -> bool {
+    if classes_mark_locked(*el) {
+        return true;
+    }
+    el.ancestors()
+        .any(|node| ElementRef::wrap(node).is_some_and(classes_mark_locked))
 }
 
 /// Parse a listing page into media items, merging duplicate anchors per video.
@@ -114,6 +130,9 @@ pub fn parse_listing(html: &str, spec: &ListingSpec<'_>) -> Vec<MediaItem> {
         if card.duration.is_none() {
             card.duration = parse_duration_text(&text);
         }
+        if !card.locked {
+            card.locked = listing_item_locked(&el);
+        }
     }
 
     order
@@ -141,6 +160,7 @@ pub fn parse_listing(html: &str, spec: &ListingSpec<'_>) -> Vec<MediaItem> {
                 gender: None,
                 stream_url: None,
                 embed_url: None,
+                locked: card.locked.then_some(true),
             })
         })
         .collect()
@@ -524,6 +544,27 @@ mod tests {
             Some("https://cdn.example.com/t.jpg")
         );
         assert_eq!(items[0].duration, Some(600));
+        assert_eq!(items[0].locked, None);
+    }
+
+    #[test]
+    fn marks_private_or_locked_ancestor() {
+        let html = r#"
+          <div class="item private">
+            <a href="/videos/priv/" title="Private Clip">Private Clip</a>
+          </div>
+          <div class="locked">
+            <a href="/videos/lock/" title="Locked Clip">Locked Clip</a>
+          </div>
+          <div class="item">
+            <a href="/videos/ok/" title="Public Clip">Public Clip</a>
+          </div>"#;
+        let is_video = |h: &str| h.contains("/videos/");
+        let items = parse_listing(html, &spec(&is_video, &no_junk));
+        assert_eq!(items.len(), 3);
+        assert_eq!(items[0].locked, Some(true));
+        assert_eq!(items[1].locked, Some(true));
+        assert_eq!(items[2].locked, None);
     }
 
     #[test]

@@ -415,6 +415,7 @@ fn room_to_item(room: &CamRoom) -> MediaItem {
         gender: Some("girl".to_string()),
         stream_url: None,
         embed_url: None,
+        locked: None,
     }
 }
 

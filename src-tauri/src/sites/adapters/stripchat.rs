@@ -372,6 +372,7 @@ impl StripchatAdapter {
                 gender: None,
                 stream_url: None,
                 embed_url: Some(format!("{BASE}/embed/{username}/")),
+                locked: None,
             }],
             page: query.page,
             has_more: false,
@@ -415,6 +416,7 @@ fn room_to_item(room: &HttpRoom) -> MediaItem {
         gender: room.gender.clone(),
         stream_url: room.stream_url.clone(),
         embed_url: Some(embed_url),
+        locked: None,
     }
 }
 
@@ -872,6 +874,7 @@ fn map_room(room: &crate::sites::adapters::stripchat_webview::_RawRoom) -> Media
         gender: room.gender.clone(),
         stream_url: None,
         embed_url: Some(embed_url),
+        locked: None,
     }
 }
 

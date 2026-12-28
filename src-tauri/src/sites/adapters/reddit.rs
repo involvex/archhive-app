@@ -275,6 +275,7 @@ fn parse_reddit(html: &str) -> Vec<MediaItem> {
                 gender: None,
                 stream_url: None,
                 embed_url: None,
+                locked: None,
             });
             if items.len() >= 30 {
                 return items;

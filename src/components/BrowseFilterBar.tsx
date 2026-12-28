@@ -1,4 +1,5 @@
 import { X } from "lucide-react";
+import { isDurationRangeInvalid } from "@/lib/sceneList";
 import type { BrowseFilters, BrowseKind, BrowseOptions, FilterOption } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -15,14 +16,35 @@ export type LocalDurationId = (typeof LOCAL_DURATIONS)[number]["id"];
 export interface LocalFilters {
   text: string;
   duration: LocalDurationId;
+  minMinutes?: number;
+  maxMinutes?: number;
+  playableOnly: boolean;
 }
 
-export const EMPTY_LOCAL_FILTERS: LocalFilters = { text: "", duration: "" };
+export const EMPTY_LOCAL_FILTERS: LocalFilters = {
+  text: "",
+  duration: "",
+  playableOnly: false,
+};
+
+export function localFiltersActive(f: LocalFilters): boolean {
+  return Boolean(
+    f.text.trim() || f.duration || f.minMinutes != null || f.maxMinutes != null || f.playableOnly,
+  );
+}
+
+function parseMinutesInput(raw: string): number | undefined {
+  if (!raw.trim()) return undefined;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return undefined;
+  return n;
+}
 
 /**
  * Keep items matching the on-device filters. Text matches title, channel,
- * performers and tags (`-word` excludes). Items without a known duration
- * pass the duration filter so sites that don't report it aren't emptied.
+ * performers and tags (`-word` excludes). Coarse length buckets keep items
+ * without a known duration; a min/max minutes range drops them. Playable
+ * only hides listing items flagged `locked`.
  */
 export function applyLocalFilters<
   T extends {
@@ -31,13 +53,18 @@ export function applyLocalFilters<
     channel?: string | null;
     performers?: string[];
     tags?: string[];
+    locked?: boolean;
   },
 >(items: T[], f: LocalFilters): T[] {
   const words = f.text.toLowerCase().split(/\s+/).filter(Boolean);
   const include = words.filter((w) => !w.startsWith("-"));
   const exclude = words.filter((w) => w.startsWith("-") && w.length > 1).map((w) => w.slice(1));
   const bucket = LOCAL_DURATIONS.find((d) => d.id === f.duration) ?? LOCAL_DURATIONS[0];
-  if (!include.length && !exclude.length && !f.duration) return items;
+  const rangeInvalid = isDurationRangeInvalid(f.minMinutes, f.maxMinutes);
+  const rangeActive = !rangeInvalid && (f.minMinutes != null || f.maxMinutes != null);
+  if (!include.length && !exclude.length && !f.duration && !rangeActive && !f.playableOnly) {
+    return items;
+  }
   return items.filter((item) => {
     const hay = [item.title, item.channel ?? "", ...(item.performers ?? []), ...(item.tags ?? [])]
       .join(" ")
@@ -47,6 +74,12 @@ export function applyLocalFilters<
     if (f.duration && item.duration != null) {
       if (item.duration < bucket.min || item.duration >= bucket.max) return false;
     }
+    if (rangeActive) {
+      if (item.duration == null || item.duration <= 0) return false;
+      if (f.minMinutes != null && item.duration < f.minMinutes * 60) return false;
+      if (f.maxMinutes != null && item.duration > f.maxMinutes * 60) return false;
+    }
+    if (f.playableOnly && item.locked) return false;
     return true;
   });
 }
@@ -109,6 +142,7 @@ export function BrowseFilterBar({
   onLocalChange,
 }: BrowseFilterBarProps) {
   const siteFilters = Boolean(options && options.filter_kinds.includes(kind));
+  const rangeInvalid = isDurationRangeInvalid(local.minMinutes, local.maxMinutes);
   const active =
     Boolean(
       filters.sort ||
@@ -118,7 +152,7 @@ export function BrowseFilterBar({
       filters.include ||
       filters.exclude ||
       filters.tag,
-    ) || Boolean(local.text || local.duration);
+    ) || localFiltersActive(local);
 
   return (
     <div className="flex flex-wrap items-end gap-2">
@@ -172,6 +206,69 @@ export function BrowseFilterBar({
           onChange={(e) => onLocalChange({ ...local, text: e.target.value })}
         />
       </label>
+      <div className="flex w-full flex-col gap-2 rounded-md border border-[var(--color-border)] p-2">
+        <p className="text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+          Advanced filters
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+            Min minutes
+            <input
+              type="number"
+              min={0}
+              step={1}
+              inputMode="decimal"
+              className={cn(
+                "h-8 w-24 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 text-xs normal-case tracking-normal text-[var(--color-foreground)]",
+                local.minMinutes != null && "border-[var(--color-primary)]",
+              )}
+              placeholder="Min"
+              value={local.minMinutes ?? ""}
+              onChange={(e) =>
+                onLocalChange({ ...local, minMinutes: parseMinutesInput(e.target.value) })
+              }
+              aria-label="Minimum duration in minutes"
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-[10px] uppercase tracking-wide text-[var(--color-muted-foreground)]">
+            Max minutes
+            <input
+              type="number"
+              min={0}
+              step={1}
+              inputMode="decimal"
+              className={cn(
+                "h-8 w-24 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 text-xs normal-case tracking-normal text-[var(--color-foreground)]",
+                local.maxMinutes != null && "border-[var(--color-primary)]",
+              )}
+              placeholder="Max"
+              value={local.maxMinutes ?? ""}
+              onChange={(e) =>
+                onLocalChange({ ...local, maxMinutes: parseMinutesInput(e.target.value) })
+              }
+              aria-label="Maximum duration in minutes"
+            />
+          </label>
+          <button
+            type="button"
+            className={cn(
+              "mb-0.5 inline-flex h-8 items-center rounded-md border px-2.5 text-xs",
+              local.playableOnly
+                ? "border-[var(--color-primary)] bg-[var(--color-primary)] text-[var(--color-primary-foreground)]"
+                : "border-[var(--color-border)] text-[var(--color-foreground)] hover:bg-[var(--color-muted)]",
+            )}
+            aria-pressed={local.playableOnly}
+            onClick={() => onLocalChange({ ...local, playableOnly: !local.playableOnly })}
+          >
+            Playable only
+          </button>
+        </div>
+        {rangeInvalid && (
+          <p className="text-xs text-amber-400" role="alert">
+            Min duration can&apos;t exceed max duration — adjust the range to see results.
+          </p>
+        )}
+      </div>
       {active && (
         <button
           type="button"
