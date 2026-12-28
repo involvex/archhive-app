@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Find tools: Browse can hand a query or screenshot to Murmur, SauceMatch, or whos.tv in the system browser",
+      },
+      {
+        type: "added",
         text: "Subtitle sidecars: downloads fetch VTT captions when the site provides them; Scene and URL players offer a language picker; LAN serves scene subtitle tracks",
       },
       {

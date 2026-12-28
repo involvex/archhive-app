@@ -128,6 +128,20 @@ loaded results. Category / tag indexes come from `list_categories()`
 | RedGifs    | trending, latest, top                   | —                            | —                     |
 | Chaturbate | —                                       | —                            | top hashtags API      |
 
+## Find tools (outbound)
+
+Browse → **Find** (`/browse/find`) hands a text query or a screenshot/clip to
+third-party search sites in the system browser. ArcHive does not scrape or
+embed these sites, and it does not upload the file.
+
+- [Murmur](https://askmurmur.ai/) — copies the query and opens the homepage
+  (keyword search is a SPA). Community Find uses
+  `https://askmurmur.ai/find/new?q=…`.
+- [SauceMatch](https://saucematch.com/) — reverse screenshot/clip search.
+  ArcHive opens the homepage; paste or drop the file there.
+- [whos.tv](https://whos.tv/en) — image search on the homepage; text search
+  uses `https://whos.tv/en/result?search=…`.
+
 ## SCrawler Parity Roadmap
 
 Future adapters: Threads, Pinterest, OnlyFans (cookie + DRM limitations), Bluesky, LPSG.
