@@ -5,10 +5,11 @@ import {
   pendingGroups,
   replaceGroup,
   runAllSitesSearch,
-  searchableSites,
   type AllSitesGroup,
   type AllSitesQueryKind,
 } from "@/lib/browse/allSites";
+import { rankAllSitesGroups } from "@/lib/browse/rank";
+import { routedSearchableSites } from "@/lib/browse/sourceRoute";
 import { useSiteStatusStore } from "@/lib/stores/siteStatus";
 import type { MediaItem, SiteInfo } from "@/lib/types";
 
@@ -20,8 +21,9 @@ export interface UseAllSitesSearchResult {
 }
 
 /**
- * Cross-site search (R46). Fans out `api.browse` with the same concurrency cap
- * and stale-request drop as trending.
+ * Cross-site search (R46). Routes sources from the query, fans out `api.browse`
+ * with the same concurrency cap and stale-request drop as trending, then ranks
+ * titles locally.
  */
 export function useAllSitesSearch(
   sites: SiteInfo[],
@@ -29,14 +31,14 @@ export function useAllSitesSearch(
   kind: AllSitesQueryKind,
   enabled = true,
 ): UseAllSitesSearchResult {
-  const targets = searchableSites(sites);
+  const targets = routedSearchableSites(sites, slug, kind);
   const [groups, setGroups] = useState<AllSitesGroup[]>(() => pendingGroups(targets));
   const [loading, setLoading] = useState(false);
   const requestIdRef = useRef(0);
 
   const load = useCallback(async () => {
-    const currentTargets = searchableSites(sites);
     const query = slug.trim();
+    const currentTargets = routedSearchableSites(sites, query, kind);
     if (!enabled || !query || currentTargets.length === 0) {
       setGroups(pendingGroups(currentTargets));
       setLoading(false);
@@ -48,7 +50,7 @@ export function useAllSitesSearch(
     setLoading(true);
 
     const result = await runAllSitesSearch({
-      sites: currentTargets,
+      sites,
       slug: query,
       kind,
       browse: (siteId, browseKind, browseSlug, page) =>
@@ -61,13 +63,13 @@ export function useAllSitesSearch(
         } else if (group.error) {
           useSiteStatusStore.getState().recordError(group.siteId, group.error);
         }
-        setGroups((prev) => replaceGroup(prev, group));
+        setGroups((prev) => rankAllSitesGroups(replaceGroup(prev, group), query));
       },
     });
 
     if (result.stale || requestId !== requestIdRef.current) return;
 
-    setGroups(result.groups);
+    setGroups(rankAllSitesGroups(result.groups, query));
     setLoading(false);
   }, [enabled, kind, slug, sites]);
 

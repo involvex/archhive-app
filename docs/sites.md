@@ -128,6 +128,19 @@ loaded results. Category / tag indexes come from `list_categories()`
 | RedGifs    | trending, latest, top                   | —                            | —                     |
 | Chaturbate | —                                       | —                            | top hashtags API      |
 
+## All-sites ranking
+
+Auto-detect keyword search (`/browse/all/$slug`) still fans out page 1, then
+ranks locally:
+
+- Source routing sends JAV codes to tube sites, live queries to cam sites
+  first, and `r/` queries to Reddit first. Default keywords search tubes,
+  then YouTube and Reddit. Cam sites stay on their own Browse pages unless
+  the query looks live.
+- Empty keyword searches retry once with a local synonym (`bj` → `blowjob`).
+- Titles, performers, and tags are scored against the query so Best matches
+  and each site group put closer hits first.
+
 ## Find tools (outbound)
 
 Browse → **Find** (`/browse/find`) hands a text query or a screenshot/clip to

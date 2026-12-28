@@ -1,17 +1,13 @@
 import { classifySiteError } from "@/lib/sites/status";
 import type { BrowseKind, BrowsePage, MediaItem, SiteInfo } from "@/lib/types";
+import { browseSlugForQuery } from "./queryIntent";
+import { routedSearchableSites } from "./sourceRoute";
+import { synonymBrowseSlug } from "./synonyms";
 
 /** Max concurrent site searches. Matches trending so All sites cannot flood hosts. */
 export const ALL_SITES_CONCURRENCY = 3;
 
-/** Sites the All sites fan-out never queries, even if they advertise search. */
-export const ALL_SITES_SKIP_IDS = new Set([
-  "tiktok",
-  "instagram",
-  "twitter",
-  "custom",
-  "generic_ytdlp",
-]);
+export { ALL_SITES_SKIP_IDS } from "./sourceRoute";
 
 export type AllSitesQueryKind = "search" | "tag";
 
@@ -32,12 +28,7 @@ export type AllSitesBrowseFn = (
   page?: number,
 ) => Promise<BrowsePage>;
 
-/** Listed sites that support search, minus All-sites skip ids. */
-export function searchableSites(sites: SiteInfo[]): SiteInfo[] {
-  return sites.filter(
-    (site) => site.supported_kinds.includes("search") && !ALL_SITES_SKIP_IDS.has(site.id),
-  );
-}
+export { searchableSites } from "./sourceRoute";
 
 /** Tag queries use `tag` when the site supports it; otherwise fall back to `search`. */
 export function browseKindForAllSites(site: SiteInfo, kind: AllSitesQueryKind): BrowseKind {
@@ -103,8 +94,9 @@ export interface RunAllSitesSearchResult {
 export async function runAllSitesSearch(
   options: RunAllSitesSearchOptions,
 ): Promise<RunAllSitesSearchResult> {
-  const slug = options.slug.trim();
-  const targets = searchableSites(options.sites);
+  const rawSlug = options.slug.trim();
+  const slug = browseSlugForQuery(rawSlug, options.kind);
+  const targets = routedSearchableSites(options.sites, rawSlug, options.kind);
   const groups = pendingGroups(targets);
   const byId = new Map(groups.map((group) => [group.siteId, group]));
   const isCurrent = options.isCurrent ?? (() => true);
@@ -113,40 +105,52 @@ export async function runAllSitesSearch(
     return { stale: !isCurrent(), groups };
   }
 
-  const queue = [...targets];
-  const concurrency = Math.max(1, options.concurrency ?? ALL_SITES_CONCURRENCY);
+  const searchWave = async (waveSlug: string) => {
+    const queue = [...targets];
+    const concurrency = Math.max(1, options.concurrency ?? ALL_SITES_CONCURRENCY);
 
-  const worker = async () => {
-    for (;;) {
-      if (!isCurrent()) return;
-      const site = queue.shift();
-      if (!site) return;
-      const kind = browseKindForAllSites(site, options.kind);
-      let next: AllSitesGroup;
-      try {
-        const page = await options.browse(site.id, kind, slug, 1);
-        next = {
-          siteId: site.id,
-          displayName: site.display_name,
-          status: statusFromBrowseResult(page.items),
-          items: page.items,
-        };
-      } catch (err) {
-        const message = errorMessage(err).replace(/^site error:\s*/i, "");
-        next = {
-          siteId: site.id,
-          displayName: site.display_name,
-          status: statusFromBrowseError(message),
-          items: [],
-          error: message,
-        };
+    const worker = async () => {
+      for (;;) {
+        if (!isCurrent()) return;
+        const site = queue.shift();
+        if (!site) return;
+        const kind = browseKindForAllSites(site, options.kind);
+        let next: AllSitesGroup;
+        try {
+          const page = await options.browse(site.id, kind, waveSlug, 1);
+          next = {
+            siteId: site.id,
+            displayName: site.display_name,
+            status: statusFromBrowseResult(page.items),
+            items: page.items,
+          };
+        } catch (err) {
+          const message = errorMessage(err).replace(/^site error:\s*/i, "");
+          next = {
+            siteId: site.id,
+            displayName: site.display_name,
+            status: statusFromBrowseError(message),
+            items: [],
+            error: message,
+          };
+        }
+        byId.set(site.id, next);
+        if (isCurrent()) options.onGroup?.(next);
       }
-      byId.set(site.id, next);
-      if (isCurrent()) options.onGroup?.(next);
-    }
+    };
+
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()),
+    );
   };
 
-  await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, () => worker()));
+  await searchWave(slug);
+
+  const hitCount = targets.reduce((sum, site) => sum + (byId.get(site.id)?.items.length ?? 0), 0);
+  const retrySlug = hitCount === 0 && options.kind === "search" ? synonymBrowseSlug(rawSlug) : null;
+  if (retrySlug && retrySlug !== slug && isCurrent()) {
+    await searchWave(retrySlug);
+  }
 
   return {
     stale: !isCurrent(),

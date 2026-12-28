@@ -183,4 +183,33 @@ describe("runAllSitesSearch", () => {
     expect(isStaleRequest(1, 2)).toBe(true);
     expect(isStaleRequest(2, 2)).toBe(false);
   });
+
+  it("routes JAV codes to tube sites and canonicalizes the slug", async () => {
+    const browse = vi.fn(async (siteId: string) => page([item(siteId, 1)]));
+    const result = await runAllSitesSearch({
+      sites: [site("pornhub"), site("chaturbate"), site("youtube"), site("xvideos")],
+      slug: "sone001",
+      kind: "search",
+      browse,
+    });
+    expect(result.groups.map((group) => group.siteId)).toEqual(["pornhub", "xvideos"]);
+    expect(browse).toHaveBeenCalledWith("pornhub", "search", "SONE-001", 1);
+    expect(browse).not.toHaveBeenCalledWith("chaturbate", "search", "SONE-001", 1);
+  });
+
+  it("retries an empty keyword search with a local synonym", async () => {
+    const browse = vi.fn(async (_siteId: string, _kind: string, slug: string) => {
+      if (slug === "blowjob") return page([item("pornhub", 1)]);
+      return page([]);
+    });
+    const result = await runAllSitesSearch({
+      sites: [site("pornhub")],
+      slug: "bj",
+      kind: "search",
+      browse,
+    });
+    expect(browse).toHaveBeenCalledWith("pornhub", "search", "bj", 1);
+    expect(browse).toHaveBeenCalledWith("pornhub", "search", "blowjob", 1);
+    expect(result.groups[0]?.items).toHaveLength(1);
+  });
 });
