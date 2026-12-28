@@ -24,6 +24,7 @@ $pluginDest = Join-Path $pluginDestDir "YtDlpPlugin.kt"
 $pluginSrc = Join-Path $Overlays "YtDlpPlugin.kt"
 $proguardOverlay = Join-Path $Overlays "proguard-ytdlp.pro"
 $fgServiceSrc = Join-Path $Overlays "DownloadForegroundService.kt"
+$notifBridgeSrc = Join-Path $Overlays "DownloadNotificationBridge.kt"
 $lanShareServiceSrc = Join-Path $Overlays "LanShareForegroundService.kt"
 $resumeWorkerSrc = Join-Path $Overlays "PendingResumeWorker.kt"
 
@@ -43,6 +44,12 @@ Write-Host "Installed YtDlpPlugin.kt -> $pluginDest"
 if (Test-Path $fgServiceSrc) {
     Copy-Item -Path $fgServiceSrc -Destination (Join-Path $pluginDestDir "DownloadForegroundService.kt") -Force
     Write-Host "Installed DownloadForegroundService.kt"
+}
+if (Test-Path $notifBridgeSrc) {
+    Copy-Item -Path $notifBridgeSrc -Destination (Join-Path $pluginDestDir "DownloadNotificationBridge.kt") -Force
+    Write-Host "Installed DownloadNotificationBridge.kt"
+} else {
+    throw "Missing overlay: $notifBridgeSrc"
 }
 if (Test-Path $lanShareServiceSrc) {
     Copy-Item -Path $lanShareServiceSrc -Destination (Join-Path $pluginDestDir "LanShareForegroundService.kt") -Force
@@ -244,6 +251,49 @@ if ($proguardNow -notmatch [regex]::Escape('com.archhive.app.**Args')) {
     $argsKeep = "-keep class com.archhive.app.**Args { *; }`r`n"
     Set-Content -Path $proguardPath -Value ($proguardNow.TrimEnd() + "`r`n" + $argsKeep) -NoNewline
     Write-Host "Added plugin Args ProGuard keeps."
+}
+
+# Forward notification tap / Pause / Cancel extras into the pull-model bridge.
+$mainActivityPath = Join-Path $pluginDestDir "MainActivity.kt"
+if (Test-Path $mainActivityPath) {
+    $activity = Get-Content $mainActivityPath -Raw
+    $activityChanged = $false
+    if ($activity -notmatch 'import android\.content\.Intent') {
+        $activity = $activity -replace '(package com\.archhive\.app\s*)', "`$1`r`nimport android.content.Intent`r`n"
+        $activityChanged = $true
+    }
+    if ($activity -notmatch 'DownloadNotificationBridge') {
+        if ($activity -match 'ShareIntentPlugin\.setPendingFromIntent\(intent\)') {
+            $activity = $activity -replace 'ShareIntentPlugin\.setPendingFromIntent\(intent\)', "ShareIntentPlugin.setPendingFromIntent(intent)`r`n    DownloadNotificationBridge.setPendingFromIntent(intent)"
+            $activityChanged = $true
+        } else {
+            $oldCreate = '    super.onCreate(savedInstanceState)'
+            $newCreate = "    super.onCreate(savedInstanceState)`r`n    DownloadNotificationBridge.setPendingFromIntent(intent)"
+            if ($activity -match [regex]::Escape($oldCreate)) {
+                $activity = $activity -replace [regex]::Escape($oldCreate), $newCreate
+                $activityChanged = $true
+            }
+            if ($activity -notmatch 'fun onNewIntent') {
+                $lastBrace = $activity.LastIndexOf('}')
+                if ($lastBrace -gt 0) {
+                    $newIntentBlock = @'
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    DownloadNotificationBridge.setPendingFromIntent(intent)
+  }
+'@
+                    $activity = $activity.Substring(0, $lastBrace) + $newIntentBlock + "`r`n}`r`n"
+                    $activityChanged = $true
+                }
+            }
+        }
+    }
+    if ($activityChanged) {
+        Set-Content -Path $mainActivityPath -Value $activity -NoNewline
+        Write-Host "Patched MainActivity.kt with download-notification forwarding."
+    }
 }
 
 Write-Host "Android YtDlp overlay patch complete (youtubedl-android $YoutubeDlAndroidVersion)."

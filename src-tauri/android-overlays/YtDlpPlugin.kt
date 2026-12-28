@@ -411,6 +411,12 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
                 args.title.ifBlank { "ArcHive downloads" },
                 args.text.ifBlank { "Downloading…" },
                 args.progress,
+                args.pauseIds,
+                args.cancelIds,
+                args.jobIds,
+                args.canPause,
+                args.grouped,
+                args.jobsJson.ifBlank { "[]" },
             )
             val ret = JSObject()
             ret.put("ok", true)
@@ -432,6 +438,12 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
                 args.title.ifBlank { "ArcHive downloads" },
                 args.text.ifBlank { "Downloading…" },
                 args.progress,
+                args.pauseIds,
+                args.cancelIds,
+                args.jobIds,
+                args.canPause,
+                args.grouped,
+                args.jobsJson.ifBlank { "[]" },
             )
             val ret = JSObject()
             ret.put("ok", true)
@@ -593,6 +605,20 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    /**
+     * Take + clear a pending download-notification tap or Pause/Cancel action.
+     * Pull model, same as ShareIntentPlugin.getSharedText.
+     */
+    @Command
+    fun getPendingDownloadNotification(invoke: Invoke) {
+        val taken = DownloadNotificationBridge.take()
+        val ret = JSObject()
+        ret.put("action", taken.action)
+        ret.put("jobIds", taken.jobIds)
+        ret.put("openDownloads", taken.openDownloads)
+        invoke.resolve(ret)
+    }
+
     @Command
     fun cancelPendingResume(invoke: Invoke) {
         try {
@@ -659,6 +685,12 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
         var title: String = "ArcHive downloads",
         var text: String = "Downloading…",
         var progress: Int = -1,
+        var pauseIds: String = "",
+        var cancelIds: String = "",
+        var jobIds: String = "",
+        var canPause: Boolean = true,
+        var grouped: Boolean = false,
+        var jobsJson: String = "[]",
     )
 
     class ResumeArgs @JvmOverloads constructor(

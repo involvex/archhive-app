@@ -351,40 +351,87 @@ pub fn execute_media(app: &AppHandle, tool: &str, args: &[String]) -> AppResult<
     }
 }
 
+/// Payload for the Android download foreground notification.
+#[derive(Debug, Clone)]
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub struct KeepAliveNotice {
+    pub title: String,
+    pub text: String,
+    pub progress: i32,
+    pub pause_ids: Vec<String>,
+    pub cancel_ids: Vec<String>,
+    pub job_ids: Vec<String>,
+    pub can_pause: bool,
+    pub grouped: bool,
+    pub jobs_json: String,
+}
+
+/// Pending shade action pulled from [DownloadNotificationBridge] on Android.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingDownloadNotification {
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub job_ids: String,
+    #[serde(default)]
+    pub open_downloads: bool,
+}
+
+#[cfg(target_os = "android")]
+fn keep_alive_payload(notice: &KeepAliveNotice) -> serde_json::Value {
+    serde_json::json!({
+        "title": notice.title,
+        "text": notice.text,
+        "progress": notice.progress,
+        "pauseIds": notice.pause_ids.join(","),
+        "cancelIds": notice.cancel_ids.join(","),
+        "jobIds": notice.job_ids.join(","),
+        "canPause": notice.can_pause,
+        "grouped": notice.grouped,
+        "jobsJson": notice.jobs_json,
+    })
+}
+
 /// Best-effort Android keep-alive / WorkManager helpers (no-op off Android).
-pub fn start_keep_alive(app: &AppHandle, title: &str, text: &str, progress: i32) {
+pub fn start_keep_alive(app: &AppHandle, notice: &KeepAliveNotice) {
     #[cfg(target_os = "android")]
     {
-        use serde_json::json;
+        let payload = keep_alive_payload(notice);
         let _ = with_plugin_state(app, |state| {
-            let _ = state.handle()?.run_mobile_plugin::<PluginResponse>(
-                "startKeepAlive",
-                json!({ "title": title, "text": text, "progress": progress }),
-            );
+            let _ = state
+                .handle()?
+                .run_mobile_plugin::<PluginResponse>("startKeepAlive", payload);
             Ok(())
         });
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, title, text, progress);
+        let _ = (app, notice);
     }
 }
 
-pub fn update_keep_alive(app: &AppHandle, title: &str, text: &str, progress: i32) {
+/// Take + clear a pending notification tap / Pause / Cancel. Desktop returns empty.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn take_pending_download_notification(
+    app: &AppHandle,
+) -> AppResult<PendingDownloadNotification> {
     #[cfg(target_os = "android")]
     {
-        use serde_json::json;
-        let _ = with_plugin_state(app, |state| {
-            let _ = state.handle()?.run_mobile_plugin::<PluginResponse>(
-                "updateKeepAlive",
-                json!({ "title": title, "text": text, "progress": progress }),
-            );
-            Ok(())
-        });
+        with_plugin_state(app, |state| {
+            let response: PendingDownloadNotification = state
+                .handle()?
+                .run_mobile_plugin("getPendingDownloadNotification", serde_json::json!({}))
+                .map_err(|e| {
+                    AppError::Download(format!("download notification plugin invoke failed: {e}"))
+                })?;
+            Ok(response)
+        })
     }
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, title, text, progress);
+        let _ = app;
+        Ok(PendingDownloadNotification::default())
     }
 }
 

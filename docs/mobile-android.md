@@ -40,7 +40,7 @@ bun run android:regen
 `android:regen` also applies [`scripts/apply-android-patches.ps1`](../scripts/apply-android-patches.ps1), which runs:
 
 - [`scripts/patch-android-lan.ps1`](../scripts/patch-android-lan.ps1) — cleartext HTTP + media permissions + PiP + FG service
-- [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/)
+- [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `DownloadNotificationBridge.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/). The download notification exposes Pause/Cancel and opens Downloads on tap.
 - [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding
 
 Then it runs [`scripts/validate-android-build.ps1`](../scripts/validate-android-build.ps1) (`-Strict`) so a broken overlay fails the regen.

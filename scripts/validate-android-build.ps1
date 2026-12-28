@@ -37,6 +37,7 @@ $cookiePlugin = Join-Path $gen "app\src\main\java\com\archhive\app\CookieHarvest
 $termuxPlugin = Join-Path $gen "app\src\main\java\com\archhive\app\TermuxBridgePlugin.kt"
 $mainActivity = Join-Path $gen "app\src\main\java\com\archhive\app\MainActivity.kt"
 $fgService = Join-Path $gen "app\src\main\java\com\archhive\app\DownloadForegroundService.kt"
+$notifBridge = Join-Path $gen "app\src\main\java\com\archhive\app\DownloadNotificationBridge.kt"
 $lanShareService = Join-Path $gen "app\src\main\java\com\archhive\app\LanShareForegroundService.kt"
 $resumeWorker = Join-Path $gen "app\src\main\java\com\archhive\app\PendingResumeWorker.kt"
 $cookieBrowser = Join-Path $gen "app\src\main\java\com\archhive\app\CookieBrowserPlugin.kt"
@@ -61,8 +62,25 @@ if (-not (Test-Path $termuxPlugin)) {
 if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'ShareIntentPlugin')) {
     Add-Fail "MainActivity.kt missing share-intent forwarding (run scripts/apply-android-patches.ps1)"
 }
+if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'DownloadNotificationBridge')) {
+    Add-Fail "MainActivity.kt missing download-notification forwarding (run scripts/apply-android-patches.ps1)"
+}
 if (-not (Test-Path $fgService)) {
     Add-Fail "Missing DownloadForegroundService.kt"
+} else {
+    $fgText = Get-Content $fgService -Raw
+    if ($fgText -notmatch 'SERVICE_ACTION_PAUSE') {
+        Add-Fail "DownloadForegroundService.kt missing Pause notification action"
+    }
+    if ($fgText -notmatch 'SERVICE_ACTION_CANCEL') {
+        Add-Fail "DownloadForegroundService.kt missing Cancel notification action"
+    }
+    if ($fgText -notmatch 'EXTRA_OPEN_DOWNLOADS') {
+        Add-Fail "DownloadForegroundService.kt missing Downloads tap extra"
+    }
+}
+if (-not (Test-Path $notifBridge)) {
+    Add-Fail "Missing DownloadNotificationBridge.kt (run scripts/apply-android-patches.ps1)"
 }
 if (-not (Test-Path $lanShareService)) {
     Add-Fail "Missing LanShareForegroundService.kt"

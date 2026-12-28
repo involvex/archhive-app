@@ -104,6 +104,12 @@ export interface BulkImportResult {
   skipped: number;
 }
 
+export interface PendingDownloadNotification {
+  action: string;
+  jobIds: string;
+  openDownloads: boolean;
+}
+
 export interface DownloadJob {
   id: string;
   url: string;

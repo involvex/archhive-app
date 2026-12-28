@@ -13,6 +13,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "Subtitle sidecars: downloads fetch VTT captions when the site provides them; Scene and URL players offer a language picker; LAN serves scene subtitle tracks",
       },
+      {
+        type: "added",
+        text: "Android download notification: Pause and Cancel actions, tap opens Downloads, and the ongoing notice stays up for Wi-Fi or battery waits with a grouped summary for batch queues",
+      },
     ],
   },
   {

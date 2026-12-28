@@ -210,6 +210,7 @@ impl DownloadManager {
         job.status = DownloadStatus::Paused;
         self.db.update_download_job(&job)?;
         self.runtime.emit("download:progress", &job);
+        sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }
 
@@ -229,6 +230,7 @@ impl DownloadManager {
         self.db.update_download_job(&job)?;
         self.runtime.emit("download:progress", &job);
         self.enqueue(id)?;
+        sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }
 
@@ -269,6 +271,7 @@ impl DownloadManager {
         job.status = DownloadStatus::Cancelled;
         self.db.update_download_job(&job)?;
         self.runtime.emit("download:progress", &job);
+        sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }
 
@@ -281,6 +284,7 @@ impl DownloadManager {
         self.clear_cancel(id);
         self.db.delete_download_job(id)?;
         self.runtime.emit("download:deleted", id);
+        sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }
 }
@@ -1039,6 +1043,7 @@ fn handle_stopped(db: &Database, runtime: &AppRuntime, job_id: &str) -> AppResul
     job.status = DownloadStatus::Paused;
     db.update_download_job(&job)?;
     runtime.emit("download:progress", &job);
+    sync_android_download_lifecycle(db, runtime);
     Ok(job)
 }
 
@@ -1062,34 +1067,169 @@ fn update_progress(
         job.status = DownloadStatus::Active;
         let _ = db.update_download_job(&job);
         runtime.emit("download:progress", &job);
-        let pct = job.progress.round() as i32;
-        if let Some(app) = runtime.app_handle() {
-            crate::mobile::ytdlp_bridge::update_keep_alive(
-                app,
-                "ArcHive downloads",
-                &format!(
-                    "{}% — {}",
-                    pct,
-                    job.title.as_deref().unwrap_or("Downloading")
-                ),
-                pct.clamp(0, 100),
-            );
-        }
+        sync_android_download_lifecycle(db, runtime);
     }
 }
 
+/// Snapshot used to drive the Android download foreground notification.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct AndroidKeepAliveSnapshot {
+    pub title: String,
+    pub text: String,
+    pub progress: i32,
+    pub pause_ids: Vec<String>,
+    pub cancel_ids: Vec<String>,
+    pub job_ids: Vec<String>,
+    pub can_pause: bool,
+    pub grouped: bool,
+    pub jobs_json: String,
+}
+
+fn job_label(job: &DownloadJob) -> String {
+    job.title
+        .as_deref()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .unwrap_or("Downloading")
+        .to_string()
+}
+
+/// Build the keep-alive notice for the current queue. `None` means stop the service.
+pub(crate) fn android_keep_alive_snapshot(
+    jobs: &[DownloadJob],
+    pause_on_battery_saver: bool,
+) -> Option<AndroidKeepAliveSnapshot> {
+    let active: Vec<&DownloadJob> = jobs
+        .iter()
+        .filter(|j| matches!(j.status, DownloadStatus::Active))
+        .collect();
+    let pending: Vec<&DownloadJob> = jobs
+        .iter()
+        .filter(|j| matches!(j.status, DownloadStatus::Pending))
+        .collect();
+    let waiting: Vec<&DownloadJob> = jobs
+        .iter()
+        .filter(|j| matches!(j.status, DownloadStatus::WaitingForWifi))
+        .collect();
+    let paused: Vec<&DownloadJob> = jobs
+        .iter()
+        .filter(|j| matches!(j.status, DownloadStatus::Paused))
+        .collect();
+
+    let battery_paused = pause_on_battery_saver && !paused.is_empty() && active.is_empty();
+    if active.is_empty() && pending.is_empty() && waiting.is_empty() && !battery_paused {
+        return None;
+    }
+
+    let mut pause_ids: Vec<String> = active
+        .iter()
+        .chain(pending.iter())
+        .map(|j| j.id.clone())
+        .collect();
+    let mut cancel_ids: Vec<String> = active
+        .iter()
+        .chain(pending.iter())
+        .chain(waiting.iter())
+        .map(|j| j.id.clone())
+        .collect();
+    if battery_paused {
+        cancel_ids.extend(paused.iter().map(|j| j.id.clone()));
+    }
+    pause_ids.sort();
+    pause_ids.dedup();
+    cancel_ids.sort();
+    cancel_ids.dedup();
+
+    let grouped = active.len() > 1;
+    let can_pause = !pause_ids.is_empty();
+    let job_ids = if !active.is_empty() {
+        active.iter().map(|j| j.id.clone()).collect()
+    } else if !waiting.is_empty() {
+        waiting.iter().map(|j| j.id.clone()).collect()
+    } else if !pending.is_empty() {
+        pending.iter().map(|j| j.id.clone()).collect()
+    } else {
+        paused.iter().map(|j| j.id.clone()).collect()
+    };
+
+    let (title, text, progress) = if active.len() == 1 {
+        let job = active[0];
+        let pct = job.progress.round() as i32;
+        (
+            "ArcHive downloads".to_string(),
+            format!("{}% — {}", pct.clamp(0, 100), job_label(job)),
+            pct.clamp(0, 100),
+        )
+    } else if grouped {
+        (
+            "ArcHive downloads".to_string(),
+            format!("{} active", active.len()),
+            active[0].progress.round() as i32,
+        )
+    } else if !waiting.is_empty() {
+        (
+            "ArcHive downloads".to_string(),
+            "Waiting for Wi-Fi".to_string(),
+            -1,
+        )
+    } else if !pending.is_empty() {
+        (
+            "ArcHive downloads".to_string(),
+            if pending.len() == 1 {
+                "Queued".to_string()
+            } else {
+                format!("{} queued", pending.len())
+            },
+            -1,
+        )
+    } else {
+        (
+            "ArcHive downloads".to_string(),
+            "Paused — battery saver".to_string(),
+            -1,
+        )
+    };
+
+    let jobs_json = serde_json::to_string(
+        &active
+            .iter()
+            .map(|j| {
+                serde_json::json!({
+                    "id": j.id,
+                    "title": job_label(j),
+                    "progress": (j.progress.round() as i32).clamp(0, 100),
+                })
+            })
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|_| "[]".to_string());
+
+    Some(AndroidKeepAliveSnapshot {
+        title,
+        text,
+        progress: progress.clamp(-1, 100),
+        pause_ids,
+        cancel_ids,
+        job_ids,
+        can_pause,
+        grouped,
+        jobs_json,
+    })
+}
+
 /// Keep Android foreground service / WorkManager in sync with the download queue.
-fn sync_android_download_lifecycle(db: &Database, runtime: &AppRuntime) {
+pub(crate) fn sync_android_download_lifecycle(db: &Database, runtime: &AppRuntime) {
     let Some(app) = runtime.app_handle() else {
         return;
     };
     let Ok(jobs) = db.list_download_jobs() else {
         return;
     };
-    let active: Vec<_> = jobs
-        .iter()
-        .filter(|j| matches!(j.status, DownloadStatus::Active))
-        .collect();
+    let settings = db.get_settings().ok();
+    let pause_on_battery = settings
+        .as_ref()
+        .map(|s| s.pause_on_battery_saver)
+        .unwrap_or(true);
     let waiting = jobs.iter().any(|j| {
         matches!(
             j.status,
@@ -1097,30 +1237,33 @@ fn sync_android_download_lifecycle(db: &Database, runtime: &AppRuntime) {
         )
     });
 
-    if !active.is_empty() {
-        let title = active
-            .first()
-            .and_then(|j| j.title.clone())
-            .unwrap_or_else(|| "ArcHive downloads".into());
-        let text = if active.len() == 1 {
-            format!("{:.0}%", active[0].progress)
-        } else {
-            format!("{} active", active.len())
+    if let Some(snapshot) = android_keep_alive_snapshot(&jobs, pause_on_battery) {
+        let notice = crate::mobile::ytdlp_bridge::KeepAliveNotice {
+            title: snapshot.title,
+            text: snapshot.text,
+            progress: snapshot.progress,
+            pause_ids: snapshot.pause_ids,
+            cancel_ids: snapshot.cancel_ids,
+            job_ids: snapshot.job_ids,
+            can_pause: snapshot.can_pause,
+            grouped: snapshot.grouped,
+            jobs_json: snapshot.jobs_json,
         };
-        let progress = active[0].progress.round() as i32;
-        crate::mobile::ytdlp_bridge::start_keep_alive(app, "ArcHive downloads", &text, progress);
-        let _ = title;
+        crate::mobile::ytdlp_bridge::start_keep_alive(app, &notice);
     } else {
         crate::mobile::ytdlp_bridge::stop_keep_alive(app);
     }
 
     if waiting {
-        let require_unmetered = db
-            .get_settings()
+        let require_unmetered = settings
+            .as_ref()
             .map(|s| s.download_on_wifi_only)
             .unwrap_or(false);
         crate::mobile::ytdlp_bridge::schedule_pending_resume(app, require_unmetered);
-    } else if active.is_empty() {
+    } else if !jobs
+        .iter()
+        .any(|j| matches!(j.status, DownloadStatus::Active))
+    {
         crate::mobile::ytdlp_bridge::cancel_pending_resume(app);
     }
 }
@@ -1241,5 +1384,64 @@ mod tests {
         assert_eq!(final_job.retry_count, 0);
         assert_eq!(final_job.status, DownloadStatus::Pending);
         assert_eq!(final_job.error, None);
+    }
+
+    fn sample_job(id: &str, status: DownloadStatus, progress: f32, title: &str) -> DownloadJob {
+        DownloadJob {
+            id: id.to_string(),
+            url: format!("https://example.com/{id}"),
+            adapter: "generic_ytdlp".into(),
+            status,
+            progress,
+            output_path: None,
+            error: None,
+            title: Some(title.to_string()),
+            created_at: "2026-01-01T00:00:00Z".into(),
+            retry_count: 0,
+            last_retry_at: None,
+            sort_order: 0,
+            queue_position: None,
+        }
+    }
+
+    #[test]
+    fn keep_alive_stops_when_queue_is_idle() {
+        let jobs = vec![sample_job("a", DownloadStatus::Completed, 100.0, "done")];
+        assert!(android_keep_alive_snapshot(&jobs, true).is_none());
+    }
+
+    #[test]
+    fn keep_alive_shows_wifi_wait_text() {
+        let jobs = vec![sample_job("w", DownloadStatus::WaitingForWifi, 0.0, "clip")];
+        let snap = android_keep_alive_snapshot(&jobs, true).expect("waiting jobs keep the service");
+        assert_eq!(snap.text, "Waiting for Wi-Fi");
+        assert!(!snap.can_pause);
+        assert_eq!(snap.cancel_ids, vec!["w".to_string()]);
+        assert_eq!(snap.progress, -1);
+    }
+
+    #[test]
+    fn keep_alive_groups_multiple_active_jobs() {
+        let jobs = vec![
+            sample_job("a", DownloadStatus::Active, 10.0, "one"),
+            sample_job("b", DownloadStatus::Active, 40.0, "two"),
+        ];
+        let snap = android_keep_alive_snapshot(&jobs, false).expect("active jobs");
+        assert!(snap.grouped);
+        assert_eq!(snap.text, "2 active");
+        assert!(snap.can_pause);
+        assert_eq!(snap.pause_ids.len(), 2);
+        assert!(snap.jobs_json.contains("\"id\":\"a\""));
+        assert!(snap.jobs_json.contains("\"id\":\"b\""));
+    }
+
+    #[test]
+    fn keep_alive_battery_saver_paused_text() {
+        let jobs = vec![sample_job("p", DownloadStatus::Paused, 12.0, "clip")];
+        assert!(android_keep_alive_snapshot(&jobs, false).is_none());
+        let snap = android_keep_alive_snapshot(&jobs, true).expect("battery pause keeps notice");
+        assert_eq!(snap.text, "Paused — battery saver");
+        assert!(!snap.can_pause);
+        assert_eq!(snap.cancel_ids, vec!["p".to_string()]);
     }
 }
