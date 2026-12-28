@@ -91,6 +91,7 @@ impl NetworkMonitor {
             }
         }
 
+        crate::downloads::manager::sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }
 

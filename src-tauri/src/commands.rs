@@ -227,6 +227,50 @@ pub async fn queue_bulk_import(
     )
 }
 
+#[cfg(target_os = "android")]
+fn split_job_ids(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
+/// Android download notification: take + clear a pending tap or Pause/Cancel
+/// action. Pause/cancel reuse the same queue commands as the Downloads page.
+/// Desktop returns an empty payload.
+#[tauri::command]
+pub fn consume_download_notification(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> CmdResult<crate::mobile::ytdlp_bridge::PendingDownloadNotification> {
+    #[cfg(target_os = "android")]
+    {
+        let pending = crate::mobile::ytdlp_bridge::take_pending_download_notification(&app)
+            .unwrap_or_default();
+        let ids = split_job_ids(&pending.job_ids);
+        match pending.action.as_str() {
+            "pause" => {
+                for id in &ids {
+                    let _ = state.pause_download(id);
+                }
+            }
+            "cancel" => {
+                for id in &ids {
+                    let _ = state.cancel_download(id);
+                }
+            }
+            _ => {}
+        }
+        Ok(pending)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state);
+        Ok(crate::mobile::ytdlp_bridge::PendingDownloadNotification::default())
+    }
+}
+
 /// Android share-target intake: take + clear the pending shared text stashed by
 /// ShareIntentPlugin (ACTION_SEND / ACTION_SEND_MULTIPLE, text/plain).
 /// Returns `None` on desktop and when nothing was shared.

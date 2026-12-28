@@ -41,6 +41,13 @@ if [[ -f "$OVERLAYS/DownloadForegroundService.kt" ]]; then
   cp "$OVERLAYS/DownloadForegroundService.kt" "$PLUGIN_DEST_DIR/DownloadForegroundService.kt"
   echo "Installed DownloadForegroundService.kt"
 fi
+if [[ -f "$OVERLAYS/DownloadNotificationBridge.kt" ]]; then
+  cp "$OVERLAYS/DownloadNotificationBridge.kt" "$PLUGIN_DEST_DIR/DownloadNotificationBridge.kt"
+  echo "Installed DownloadNotificationBridge.kt"
+else
+  echo "Missing overlay: $OVERLAYS/DownloadNotificationBridge.kt" >&2
+  exit 1
+fi
 if [[ -f "$OVERLAYS/PendingResumeWorker.kt" ]]; then
   cp "$OVERLAYS/PendingResumeWorker.kt" "$PLUGIN_DEST_DIR/PendingResumeWorker.kt"
   echo "Installed PendingResumeWorker.kt"
@@ -220,6 +227,41 @@ fi
 if ! grep -q 'CookieBrowserPlugin' "$PROGUARD"; then
   printf '\n-keep class com.archhive.app.CookieBrowserPlugin { *; }\n-keep class com.archhive.app.CookieBrowserPlugin$OpenArgs { *; }\n' >> "$PROGUARD"
   echo "Added CookieBrowserPlugin ProGuard keeps."
+fi
+
+MAIN_ACTIVITY="$PLUGIN_DEST_DIR/MainActivity.kt"
+if [[ -f "$MAIN_ACTIVITY" ]] && ! grep -q 'DownloadNotificationBridge' "$MAIN_ACTIVITY"; then
+  python3 - "$MAIN_ACTIVITY" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+if "import android.content.Intent" not in text:
+    text = text.replace("package com.archhive.app", "package com.archhive.app\nimport android.content.Intent", 1)
+if "ShareIntentPlugin.setPendingFromIntent(intent)" in text:
+    text = text.replace(
+        "ShareIntentPlugin.setPendingFromIntent(intent)",
+        "ShareIntentPlugin.setPendingFromIntent(intent)\n    DownloadNotificationBridge.setPendingFromIntent(intent)",
+    )
+elif "DownloadNotificationBridge.setPendingFromIntent(intent)" not in text:
+    old = "    super.onCreate(savedInstanceState)"
+    new = "    super.onCreate(savedInstanceState)\n    DownloadNotificationBridge.setPendingFromIntent(intent)"
+    if old in text:
+        text = text.replace(old, new, 1)
+    if "fun onNewIntent" not in text:
+        idx = text.rfind("}")
+        if idx > 0:
+            block = """
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    DownloadNotificationBridge.setPendingFromIntent(intent)
+  }
+"""
+            text = text[:idx] + block + "\n}\n"
+path.write_text(text)
+print("Patched MainActivity.kt with download-notification forwarding.")
+PY
 fi
 
 echo "Android YtDlp overlay patch complete (youtubedl-android $YOUTUBE_DL_ANDROID_VERSION)."

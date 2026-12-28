@@ -78,7 +78,8 @@ if ($activity -notmatch 'import android\.content\.Intent') {
 if ($activity -notmatch 'ShareIntentPlugin') {
     $oldCreate = '    super.onCreate(savedInstanceState)'
     $newCreate = '    super.onCreate(savedInstanceState)
-    ShareIntentPlugin.setPendingFromIntent(intent)'
+    ShareIntentPlugin.setPendingFromIntent(intent)
+    DownloadNotificationBridge.setPendingFromIntent(intent)'
     if ($activity -match [regex]::Escape($oldCreate)) {
         $activity = $activity -replace [regex]::Escape($oldCreate), $newCreate
         $activityChanged = $true
@@ -91,11 +92,17 @@ if ($activity -notmatch 'ShareIntentPlugin') {
     super.onNewIntent(intent)
     setIntent(intent)
     ShareIntentPlugin.setPendingFromIntent(intent)
+    DownloadNotificationBridge.setPendingFromIntent(intent)
   }
 '@
         $activity = $activity.Substring(0, $lastBrace) + $newIntentBlock + "`r`n}`r`n"
         $activityChanged = $true
     }
+}
+
+if ($activity -notmatch 'DownloadNotificationBridge') {
+    $activity = $activity -replace 'ShareIntentPlugin\.setPendingFromIntent\(intent\)', "ShareIntentPlugin.setPendingFromIntent(intent)`r`n    DownloadNotificationBridge.setPendingFromIntent(intent)"
+    $activityChanged = $true
 }
 
 if ($activityChanged) {

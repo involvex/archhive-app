@@ -41,6 +41,7 @@ import { api } from "@/lib/api/client";
 import { useTheme } from "@/lib/hooks/useTheme";
 import { isMobileDevice, isTauri } from "@/lib/tauri";
 import { pollPendingShare } from "@/lib/share";
+import { pollPendingDownloadNotification } from "@/lib/downloadNotification";
 import { useShareStore } from "@/lib/stores/share";
 import { looksLikeCookieExport } from "@/lib/cookies/import";
 import { CookieShareImportDialog } from "@/components/CookieShareImportDialog";
@@ -227,6 +228,38 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       }
       useShareStore.getState().setPendingShare(text);
       if (!location.pathname.startsWith("/downloads")) {
+        navigate({ to: "/downloads" });
+      }
+    };
+    void check();
+    const id = window.setInterval(() => void check(), 2500);
+    const onFocus = () => void check();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void check();
+    };
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [navigate, location.pathname]);
+
+  // Android download notification: tap opens Downloads; Pause/Cancel reuse
+  // the same queue commands as the Downloads page. Pull model, same cadence
+  // as the share-target poll.
+  useEffect(() => {
+    if (!isMobileDevice() || !isTauri()) return;
+    let cancelled = false;
+    const check = async () => {
+      const pending = await pollPendingDownloadNotification();
+      if (cancelled) return;
+      if (!pending.openDownloads && pending.action !== "pause" && pending.action !== "cancel") {
+        return;
+      }
+      if (pending.openDownloads && !location.pathname.startsWith("/downloads")) {
         navigate({ to: "/downloads" });
       }
     };
