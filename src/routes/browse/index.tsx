@@ -368,6 +368,20 @@ function BrowsePage() {
           <Search className="h-4 w-4 mr-1.5" />
           Cup &amp; Color
         </Button>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            const q = searchInput.trim();
+            void navigate({
+              to: "/browse/find",
+              search: q ? { q } : {},
+            });
+          }}
+        >
+          <Search className="h-4 w-4 mr-1.5" />
+          Find
+        </Button>
         <Button size="sm" variant="secondary" onClick={() => navigate({ to: "/browse/studios" })}>
           <Clapperboard className="h-4 w-4 mr-1.5" />
           Studios

@@ -18,6 +18,7 @@ import {
   User,
   Tag as TagIcon,
   Clapperboard,
+  ScanSearch,
 } from "lucide-react";
 
 interface PaletteItem {
@@ -137,6 +138,16 @@ export function CommandPalette() {
         action: () => {
           setOpen(false);
           void api.scanLibrary();
+        },
+      },
+      {
+        id: "action-find-tools",
+        label: "Find tools",
+        category: "Actions",
+        icon: <ScanSearch className="h-4 w-4" />,
+        action: () => {
+          setOpen(false);
+          setTimeout(() => navigate({ to: "/browse/find" }), 10);
         },
       },
     ],

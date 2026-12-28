@@ -235,6 +235,18 @@ function AllSitesSearchPage() {
           <Search className="h-4 w-4 sm:mr-2" />
           <span className="hidden sm:inline">Search</span>
         </Button>
+        <Button
+          variant="outline"
+          className="h-10 shrink-0"
+          onClick={() =>
+            void navigate({
+              to: "/browse/find",
+              search: { q: slug },
+            })
+          }
+        >
+          Find
+        </Button>
       </div>
 
       <BrowseFilterBar

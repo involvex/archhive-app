@@ -593,6 +593,13 @@ function BrowseDetailPage() {
               {isFollowKind ? (savedId ? "Following" : "Follow") : savedId ? "Saved" : "Save"}
             </span>
           </Button>
+          {(kind === "search" || kind === "tag") && browseSlug && (
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/browse/find" search={{ q: browseSlug }}>
+                Find
+              </Link>
+            </Button>
+          )}
           {!isPhone && (
             <>
               {hideWatchedButton}
