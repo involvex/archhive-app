@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "All-sites ranking: Auto-detect picks tube, live, or Reddit sources from the query, retries empty searches with local synonyms, and sorts hits by title match",
+      },
+      {
+        type: "added",
         text: "Find tools: Browse can hand a query or screenshot to Murmur, SauceMatch, or whos.tv in the system browser",
       },
       {

@@ -10,6 +10,9 @@ import { useMediaQuery } from "@/lib/hooks/useMediaQuery";
 import { usePullToRefresh } from "@/lib/hooks/usePullToRefresh";
 import { isOfflineQueuedError } from "@/lib/offlineOutbox";
 import type { AllSitesQueryKind, AllSitesStatus } from "@/lib/browse/allSites";
+import { bestAllSitesMatches } from "@/lib/browse/rank";
+import { classifyQuery } from "@/lib/browse/queryIntent";
+import { routeAllSitesSources, sourceRouteNote } from "@/lib/browse/sourceRoute";
 import type { MediaItem, SiteInfo } from "@/lib/types";
 import { SceneCard, type CardItem } from "@/components/SceneCard";
 import { BrowseItemDetailsDialog } from "@/components/BrowseItemDetailsDialog";
@@ -172,6 +175,8 @@ function AllSitesSearchPage() {
   }, [navigate, queryInput]);
 
   const sitesById = useMemo(() => new Map(sites.map((site) => [site.id, site])), [sites]);
+  const route = useMemo(() => routeAllSitesSources(sites, slug, kind), [sites, slug, kind]);
+  const routeNote = sourceRouteNote(classifyQuery(slug, kind), route.skipped.length);
   const settled = groups.filter((group) => group.status !== "pending");
   const filteredGroups = useMemo(
     () =>
@@ -180,6 +185,10 @@ function AllSitesSearchPage() {
         items: applyLocalFilters(group.items, localFilters),
       })),
     [groups, localFilters],
+  );
+  const bestMatches = useMemo(
+    () => applyLocalFilters(bestAllSitesMatches(filteredGroups, slug), localFilters),
+    [filteredGroups, localFilters, slug],
   );
   const hitCount = filteredGroups.reduce((sum, group) => sum + group.items.length, 0);
   const loadedCount = items.length;
@@ -261,6 +270,7 @@ function AllSitesSearchPage() {
           {filteredOut} loaded {filteredOut === 1 ? "result" : "results"} filtered out.
         </p>
       )}
+      {routeNote && <p className="text-xs text-[var(--color-muted-foreground)]">{routeNote}</p>}
 
       {groups.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -277,6 +287,25 @@ function AllSitesSearchPage() {
       )}
 
       {loading && items.length === 0 && <SkeletonGrid count={12} cols={isPhone ? 2 : 3} />}
+
+      {bestMatches.length > 0 && (
+        <section className="space-y-2">
+          <h3 className="text-sm font-semibold">Best matches</h3>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 md:gap-3 lg:grid-cols-5 xl:grid-cols-6">
+            {bestMatches.map((item) => (
+              <SceneCard
+                key={`best:${item.site_id}:${item.id}`}
+                item={item}
+                compactActions={isPhone}
+                onDownload={(i) => void handleDownload(i)}
+                onInfo={setInfoItem}
+                onWatch={setWatchItem}
+                onClick={handleCardClick}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {filteredGroups.map((group) => {
         const original = groups.find((g) => g.siteId === group.siteId);
