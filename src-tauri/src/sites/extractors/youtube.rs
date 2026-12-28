@@ -71,6 +71,7 @@ pub async fn extract_info(ctx: &SiteContext, url: &str) -> AppResult<MediaItem> 
         gender: None,
         stream_url: None,
         embed_url: None,
+        locked: None,
     })
 }
 

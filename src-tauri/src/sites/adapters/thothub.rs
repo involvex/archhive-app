@@ -406,6 +406,7 @@ fn parse_listing(html: &str, site_id: &str) -> Vec<MediaItem> {
                     gender: None,
                     stream_url: None,
                     embed_url: None,
+                    locked: private.then_some(true),
                 });
 
                 if items.len() >= 48 {
@@ -505,6 +506,26 @@ mod tests {
         let items = parse_listing(&html, "thothub");
         assert!(!items.is_empty(), "expected videos from fixture");
         assert!(items.iter().all(|i| i.url.contains("thothub")));
+        assert!(items.iter().all(|i| i.locked.is_none()));
+    }
+
+    #[test]
+    fn parse_private_listing_sets_locked() {
+        let html = r#"
+          <div class="list-videos">
+            <div class="item private">
+              <a href="/videos/1/private-clip/" title="Private Clip">Private Clip</a>
+            </div>
+            <div class="item">
+              <a href="/videos/2/public-clip/" title="Public Clip">Public Clip</a>
+            </div>
+          </div>"#;
+        let items = parse_listing(html, "thothub");
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].locked, Some(true));
+        assert!(items[0].tags.iter().any(|t| t == "private"));
+        assert!(items[0].title.contains("Private Clip"));
+        assert_eq!(items[1].locked, None);
     }
 
     #[test]

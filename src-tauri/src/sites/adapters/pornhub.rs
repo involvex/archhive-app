@@ -2567,6 +2567,7 @@ mod category_tests {
             gender: None,
             stream_url: None,
             embed_url: None,
+            locked: None,
         }];
         fill_from_xhamster_initials(html, &mut items);
         assert_eq!(

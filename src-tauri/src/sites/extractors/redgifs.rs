@@ -169,6 +169,7 @@ fn media_item_from_gif(gif: &Value) -> Option<MediaItem> {
         // Direct MP4 — playable in-app without another resolve round trip.
         stream_url: url_field("hd").or_else(|| url_field("sd")),
         embed_url: None,
+        locked: None,
     })
 }
 

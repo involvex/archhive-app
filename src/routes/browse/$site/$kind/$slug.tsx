@@ -377,6 +377,9 @@ function BrowseDetailPage() {
         ? (LOCAL_DURATIONS.find((d) => d.id === localFilters.duration)?.label ?? "")
         : "",
       localFilters.text.trim() ? `“${localFilters.text.trim()}”` : "",
+      localFilters.minMinutes != null ? `≥ ${localFilters.minMinutes} min` : "",
+      localFilters.maxMinutes != null ? `≤ ${localFilters.maxMinutes} min` : "",
+      localFilters.playableOnly ? "Playable only" : "",
       hideWatched ? "Hide watched" : "",
     ].filter(Boolean);
   }, [browseOptions, filters, localFilters, hideWatched]);

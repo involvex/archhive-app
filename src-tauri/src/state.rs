@@ -635,6 +635,7 @@ impl AppState {
                 gender: None,
                 stream_url: None,
                 embed_url: None,
+                locked: None,
             };
             let mut plan = site_adapter.resolve_download(&self.site_ctx, &item).await?;
 
@@ -2382,6 +2383,7 @@ impl AppState {
             gender: None,
             stream_url: None,
             embed_url: None,
+            locked: None,
         }
     }
 
@@ -2459,6 +2461,7 @@ impl AppState {
             gender: None,
             stream_url: None,
             embed_url: None,
+            locked: None,
         })
     }
 

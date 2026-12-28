@@ -630,6 +630,7 @@ fn hit_to_item(hit: &ModelSearchHit) -> MediaItem {
         gender: Some(gender_label(&hit.gender)),
         stream_url: None,
         embed_url: None,
+        locked: None,
     }
 }
 
@@ -663,6 +664,7 @@ fn profile_to_item(profile: &ModelProfile) -> MediaItem {
         gender: Some(gender_label(&profile.gender)),
         stream_url: None,
         embed_url: None,
+        locked: None,
     }
 }
 
@@ -704,6 +706,7 @@ fn prediction_to_item(pred: &Prediction) -> MediaItem {
         gender: Some(gender_label(&pred.gender)),
         stream_url: None,
         embed_url: None,
+        locked: None,
     }
 }
 

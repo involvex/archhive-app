@@ -14,6 +14,13 @@ import type { MediaItem, SiteInfo } from "@/lib/types";
 import { SceneCard, type CardItem } from "@/components/SceneCard";
 import { BrowseItemDetailsDialog } from "@/components/BrowseItemDetailsDialog";
 import { UrlPlayerDialog } from "@/components/UrlPlayerDialog";
+import {
+  applyLocalFilters,
+  BrowseFilterBar,
+  EMPTY_LOCAL_FILTERS,
+  localFiltersActive,
+  type LocalFilters,
+} from "@/components/BrowseFilterBar";
 import { SiteAvatar } from "@/components/SitePicker";
 import { SiteStatusBadges } from "@/components/SiteStatusBadges";
 import { SkeletonGrid } from "@/components/SkeletonGrid";
@@ -86,6 +93,7 @@ function AllSitesSearchPage() {
   const [querySeed, setQuerySeed] = useState(routeQuery);
   const [infoItem, setInfoItem] = useState<MediaItem | null>(null);
   const [watchItem, setWatchItem] = useState<MediaItem | null>(null);
+  const [localFilters, setLocalFilters] = useState<LocalFilters>(EMPTY_LOCAL_FILTERS);
 
   const { groups, items, loading, load } = useAllSitesSearch(sites, slug, kind);
 
@@ -165,7 +173,18 @@ function AllSitesSearchPage() {
 
   const sitesById = useMemo(() => new Map(sites.map((site) => [site.id, site])), [sites]);
   const settled = groups.filter((group) => group.status !== "pending");
-  const hitCount = items.length;
+  const filteredGroups = useMemo(
+    () =>
+      groups.map((group) => ({
+        ...group,
+        items: applyLocalFilters(group.items, localFilters),
+      })),
+    [groups, localFilters],
+  );
+  const hitCount = filteredGroups.reduce((sum, group) => sum + group.items.length, 0);
+  const loadedCount = items.length;
+  const filteredOut = loadedCount - hitCount;
+  const filtersActive = localFiltersActive(localFilters);
   const showEmpty = !loading && settled.length > 0 && hitCount === 0;
 
   return (
@@ -218,6 +237,19 @@ function AllSitesSearchPage() {
         </Button>
       </div>
 
+      <BrowseFilterBar
+        kind={kind === "tag" ? "tag" : "search"}
+        filters={{}}
+        onFiltersChange={() => undefined}
+        local={localFilters}
+        onLocalChange={setLocalFilters}
+      />
+      {filtersActive && filteredOut > 0 && (
+        <p className="text-xs text-[var(--color-muted-foreground)]">
+          {filteredOut} loaded {filteredOut === 1 ? "result" : "results"} filtered out.
+        </p>
+      )}
+
       {groups.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {groups.map((group) => (
@@ -234,9 +266,12 @@ function AllSitesSearchPage() {
 
       {loading && items.length === 0 && <SkeletonGrid count={12} cols={isPhone ? 2 : 3} />}
 
-      {groups.map((group) => {
+      {filteredGroups.map((group) => {
+        const original = groups.find((g) => g.siteId === group.siteId);
         const site = sitesById.get(group.siteId);
-        if (group.status === "pending" && group.items.length === 0) return null;
+        if (group.status === "pending" && (original?.items.length ?? 0) === 0) return null;
+        const hiddenByFilter =
+          filtersActive && (original?.items.length ?? 0) > 0 && group.items.length === 0;
         return (
           <section key={group.siteId} className="space-y-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -280,6 +315,11 @@ function AllSitesSearchPage() {
                 No results on this site.
               </p>
             )}
+            {hiddenByFilter && (
+              <p className="text-xs text-[var(--color-muted-foreground)]">
+                No matching results on this site.
+              </p>
+            )}
             {group.items.length > 0 && (
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 md:gap-3 lg:grid-cols-5 xl:grid-cols-6">
                 {group.items.map((item) => (
@@ -303,7 +343,11 @@ function AllSitesSearchPage() {
         <EmptyState
           icon={<Search className="h-8 w-8" />}
           title="No items found"
-          description="Try a different search term. Sites that failed or need login are listed above."
+          description={
+            filtersActive && loadedCount > 0
+              ? "No loaded results match the current filters. Reset filters or try a different search."
+              : "Try a different search term. Sites that failed or need login are listed above."
+          }
         />
       )}
 
@@ -315,7 +359,7 @@ function AllSitesSearchPage() {
 
       <UrlPlayerDialog
         item={watchItem}
-        playlist={items}
+        playlist={filteredGroups.flatMap((group) => group.items)}
         open={watchItem !== null}
         onClose={() => setWatchItem(null)}
         onSelectItem={setWatchItem}
