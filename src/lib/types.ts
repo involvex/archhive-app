@@ -127,6 +127,11 @@ export interface DownloadJob {
   /** Persisted queue rank (lower starts first). */
   sort_order?: number;
   /**
+   * RFC3339 UTC instant after which a pending job may start (R32).
+   * Absent when the job is eligible immediately.
+   */
+  start_after?: string | null;
+  /**
    * 1-based position in the active queue (pending + active jobs ahead of this
    * one, plus one). `null` when the backend hasn't computed it yet — e.g. the
    * job was just created and the queue snapshot hasn't arrived. Mobile shows

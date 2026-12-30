@@ -91,6 +91,10 @@ impl NetworkMonitor {
             }
         }
 
+        if let Some(dm) = self.downloads.read().upgrade() {
+            let _ = dm.wake_due_deferred_jobs();
+        }
+
         crate::downloads::manager::sync_android_download_lifecycle(&self.db, &self.runtime);
         Ok(())
     }

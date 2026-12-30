@@ -303,3 +303,10 @@ ALTER TABLE download_jobs ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_download_jobs_queue
     ON download_jobs(status, sort_order, created_at);
 "#;
+
+/// Deferred download start (R32). `start_after` is an RFC3339 UTC timestamp;
+/// NULL means the job may start as soon as it reaches the front of the
+/// eligible queue. The claim query skips rows whose instant is still ahead.
+pub const MIGRATION_023: &str = r#"
+ALTER TABLE download_jobs ADD COLUMN start_after TEXT;
+"#;

@@ -7,8 +7,12 @@ export interface ChangelogEntry {
 export const CHANGELOG: ChangelogEntry[] = [
   {
     version: "0.9.11",
-    date: "2026-12-27",
+    date: "2026-12-30",
     changes: [
+      {
+        type: "added",
+        text: "Deferred downloads: set a local start-after time on a queued job; later due jobs still start, and the deferred job begins once that time arrives",
+      },
       {
         type: "added",
         text: "All-sites ranking: Auto-detect picks tube, live, or Reddit sources from the query, retries empty searches with local synonyms, and sorts hits by title match",

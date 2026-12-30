@@ -144,6 +144,23 @@ impl DownloadManager {
         self.enqueue(job_id)
     }
 
+    /// Wake the worker for pending jobs whose deferred start time is now due.
+    /// The existing 30s network tick calls this so a job deferred while it was
+    /// the only remaining pending item still starts without a new poller.
+    pub fn wake_due_deferred_jobs(&self) -> AppResult<()> {
+        let now = chrono::Utc::now();
+        let jobs = self.db.list_download_jobs()?;
+        for job in jobs {
+            if job.status == DownloadStatus::Pending
+                && job.start_after.as_deref().is_some()
+                && crate::db::download_start_after_due(job.start_after.as_deref(), now)
+            {
+                let _ = self.enqueue_job_id(&job.id);
+            }
+        }
+        Ok(())
+    }
+
     pub fn queue(&self, url: &str, adapter: &str, title: Option<&str>) -> AppResult<DownloadJob> {
         let settings = self.db.get_settings()?;
         let tool = crate::downloads::image::resolve_download_tool(url, adapter);
@@ -1400,6 +1417,7 @@ mod tests {
             retry_count: 0,
             last_retry_at: None,
             sort_order: 0,
+            start_after: None,
             queue_position: None,
         }
     }
