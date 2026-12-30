@@ -8,8 +8,8 @@
 
 [advisories]
 ignore = [
-  # RUSTSEC-2026-0724 / GHSA-pw6x-mf6v-82h4: zbus < 6.9.0 D-Bus DoS.
-  # Transitive via tauri-plugin-notification 2.8.1 and tauri-plugin-opener 2.7.3.
-  # Fix is zbus >= 6.9.0; no 5.x patch. Track plugins-workspace #3716.
-  "RUSTSEC-2026-0724",
+  # zbus 5.19.2 / 6.11.1 and zvariant 5.15.2 clear:
+  #   RUSTSEC-2026-0724 (patched in ^5.19.1 / >=6.9.0)
+  #   RUSTSEC-2026-0740 (patched in ^5.19.2 / >=6.10.0)
+  #   RUSTSEC-2026-0741 (patched in >=5.15.2)
 ]
