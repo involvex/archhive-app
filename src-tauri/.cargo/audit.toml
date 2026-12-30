@@ -7,16 +7,8 @@
 
 [advisories]
 ignore = [
-  # RUSTSEC-2026-0724 / GHSA-pw6x-mf6v-82h4: zbus < 6.9.0 stops reading the
-  # D-Bus connection when a message header has an unknown field code.
-  # Patched only in zbus >= 6.9.0; there is no zbus 5.x backport.
-  #
-  # zbus 5.19.0 is pulled on Linux by:
-  #   tauri-plugin-notification 2.8.1 (zbus ^5)
-  #   tauri-plugin-opener 2.7.3 (zbus ^5.9)
-  # Those crates are the latest Tauri 2.x plugin releases. notify-rust 4.19.1
-  # already uses zbus 6.9.0. Forcing zbus 6 onto the plugins would not compile.
-  # Upstream: https://github.com/tauri-apps/plugins-workspace/issues/3716
-  # Revisit when notification/opener ship a zbus 6.9 dependency.
-  "RUSTSEC-2026-0724",
+  # zbus 5.19.2 / 6.11.1 and zvariant 5.15.2 clear:
+  #   RUSTSEC-2026-0724 (patched in ^5.19.1 / >=6.9.0)
+  #   RUSTSEC-2026-0740 (patched in ^5.19.2 / >=6.10.0)
+  #   RUSTSEC-2026-0741 (patched in >=5.15.2)
 ]
