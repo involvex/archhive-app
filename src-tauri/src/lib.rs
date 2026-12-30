@@ -220,6 +220,9 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder.plugin(mobile::media_scan::init());
 
+    #[cfg(mobile)]
+    let builder = builder.plugin(mobile::screenshot_guard::init());
+
     let builder = builder.plugin(cookie_login::init());
 
     #[cfg(mobile)]
@@ -343,6 +346,7 @@ pub fn run() {
             commands::get_network_info,
             commands::queue_bulk_import,
             commands::get_pending_share,
+            commands::set_screenshot_guard,
             commands::consume_download_notification,
             commands::share_text_file,
             commands::list_scenes,

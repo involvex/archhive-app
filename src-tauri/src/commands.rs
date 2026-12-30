@@ -272,7 +272,8 @@ pub fn consume_download_notification(
 }
 
 /// Android share-target intake: take + clear the pending shared text stashed by
-/// ShareIntentPlugin (ACTION_SEND / ACTION_SEND_MULTIPLE, text/plain).
+/// ShareIntentPlugin (ACTION_SEND / ACTION_SEND_MULTIPLE, text/plain, and
+/// ACTION_VIEW of an http(s) URL or video file).
 /// Returns `None` on desktop and when nothing was shared.
 #[tauri::command]
 pub fn get_pending_share(app: AppHandle) -> CmdResult<Option<String>> {
@@ -285,6 +286,13 @@ pub fn get_pending_share(app: AppHandle) -> CmdResult<Option<String>> {
         let _ = app;
         Ok(None)
     }
+}
+
+/// Android screenshot / recents block (R51). Sets FLAG_SECURE while App Lock
+/// or Private Mode is enabled. Desktop and iOS succeed without changing anything.
+#[tauri::command]
+pub fn set_screenshot_guard(app: AppHandle, enabled: bool) -> CmdResult<()> {
+    map_err(crate::mobile::screenshot_guard::set_enabled(&app, enabled))
 }
 
 /// Share a text file (settings backup JSON) via the Android system share

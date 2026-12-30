@@ -1,6 +1,7 @@
-# Patches generated Android project with the ArcHive share target.
-# ArcHive appears in the Android share sheet for text/plain (single + multiple),
-# MainActivity forwards ACTION_SEND intents to ShareIntentPlugin, and the
+﻿# Patches generated Android project with the ArcHive share target.
+# ArcHive appears in the Android share sheet for text/plain (single + multiple)
+# and as an ACTION_VIEW handler for http/https URLs and video files.
+# MainActivity forwards those intents to ShareIntentPlugin, and the
 # webview pulls the pending text via get_pending_share.
 # Run after `tauri android init` / android:regen (gen/android is gitignored).
 # Idempotent: safe to re-run via apply-android-patches.ps1.
@@ -63,7 +64,42 @@ if ($manifest -notmatch 'android\.intent\.action\.SEND') {
     Write-Host "Android share-target intent filters already present."
 }
 
+# 1b. Manifest: ACTION_VIEW for http/https links and video files (R35).
+# Separate from the SEND guard so trees that already have the share sheet still
+# pick up VIEW on the next patch run.
+$manifest = Get-Content $manifestPath -Raw
+if ($manifest -notmatch 'android\.intent\.action\.VIEW') {
+    $viewFilters = @'
+            <intent-filter android:label="Add to ArcHive">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+            <intent-filter android:label="Add to ArcHive">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+'@
+    $anchor = '</intent-filter>'
+    $idx = $manifest.LastIndexOf($anchor)
+    if ($idx -lt 0) {
+        throw "Could not find intent-filter anchor in $manifestPath"
+    }
+    $manifest = $manifest.Substring(0, $idx + $anchor.Length) + "`r`n" + $viewFilters + $manifest.Substring($idx + $anchor.Length)
+    Set-Content -Path $manifestPath -Value $manifest -NoNewline
+    Write-Host "Patched AndroidManifest with ACTION_VIEW intent filters."
+} else {
+    Write-Host "Android ACTION_VIEW intent filters already present."
+}
+
 # 2. MainActivity: forward intents to ShareIntentPlugin (cold start + warm share).
+# yt-dlp patch may already have added onNewIntent for the download notification.
+# Merge into that method — a second override does not compile.
 if (-not (Test-Path $mainActivityPath)) {
     throw "Missing MainActivity: $mainActivityPath"
 }
@@ -75,15 +111,17 @@ if ($activity -notmatch 'import android\.content\.Intent') {
     $activityChanged = $true
 }
 
-if ($activity -notmatch 'ShareIntentPlugin') {
+if ($activity -notmatch 'ShareIntentPlugin\.setPendingFromIntent') {
     $oldCreate = '    super.onCreate(savedInstanceState)'
-    $newCreate = '    super.onCreate(savedInstanceState)
-    ShareIntentPlugin.setPendingFromIntent(intent)
-    DownloadNotificationBridge.setPendingFromIntent(intent)'
+    $newCreate = "    super.onCreate(savedInstanceState)`r`n    ShareIntentPlugin.attach(this)`r`n    ShareIntentPlugin.setPendingFromIntent(intent)"
     if ($activity -match [regex]::Escape($oldCreate)) {
         $activity = $activity -replace [regex]::Escape($oldCreate), $newCreate
         $activityChanged = $true
     }
+}
+
+$onNewIntentCount = ([regex]::Matches($activity, 'fun onNewIntent')).Count
+if ($onNewIntentCount -eq 0) {
     $lastBrace = $activity.LastIndexOf('}')
     if ($lastBrace -gt 0) {
         $newIntentBlock = @'
@@ -91,6 +129,7 @@ if ($activity -notmatch 'ShareIntentPlugin') {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
+    ShareIntentPlugin.attach(this)
     ShareIntentPlugin.setPendingFromIntent(intent)
     DownloadNotificationBridge.setPendingFromIntent(intent)
   }
@@ -98,10 +137,45 @@ if ($activity -notmatch 'ShareIntentPlugin') {
         $activity = $activity.Substring(0, $lastBrace) + $newIntentBlock + "`r`n}`r`n"
         $activityChanged = $true
     }
+} elseif ($activity -notmatch 'override fun onNewIntent[\s\S]*ShareIntentPlugin\.setPendingFromIntent') {
+    $activity = $activity -replace '(override fun onNewIntent\(intent: Intent\) \{\s*super\.onNewIntent\(intent\)\s*setIntent\(intent\))', "`$1`r`n    ShareIntentPlugin.attach(this)`r`n    ShareIntentPlugin.setPendingFromIntent(intent)"
+    $activityChanged = $true
 }
 
 if ($activity -notmatch 'DownloadNotificationBridge') {
     $activity = $activity -replace 'ShareIntentPlugin\.setPendingFromIntent\(intent\)', "ShareIntentPlugin.setPendingFromIntent(intent)`r`n    DownloadNotificationBridge.setPendingFromIntent(intent)"
+    $activityChanged = $true
+}
+
+if ($activity -notmatch 'ShareIntentPlugin\.attach') {
+    $activity = $activity -replace 'ShareIntentPlugin\.setPendingFromIntent\(intent\)', "ShareIntentPlugin.attach(this)`r`n    ShareIntentPlugin.setPendingFromIntent(intent)"
+    $activityChanged = $true
+}
+
+# Repair trees that already grew a second onNewIntent or a duplicated bridge call.
+$dupBridge = [regex]::Replace(
+    $activity,
+    '(DownloadNotificationBridge\.setPendingFromIntent\(intent\)[ \t]*\r?\n[ \t]*)+DownloadNotificationBridge\.setPendingFromIntent\(intent\)',
+    "DownloadNotificationBridge.setPendingFromIntent(intent)"
+)
+if ($dupBridge -ne $activity) {
+    $activity = $dupBridge
+    $activityChanged = $true
+}
+if (([regex]::Matches($activity, 'fun onNewIntent')).Count -gt 1) {
+    $activity = [regex]::Replace($activity, '(?s)\r?\n[ \t]*override fun onNewIntent\(intent: Intent\) \{.*?\r?\n[ \t]*\}', '')
+    $lastBrace = $activity.LastIndexOf('}')
+    $merged = @'
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    ShareIntentPlugin.attach(this)
+    ShareIntentPlugin.setPendingFromIntent(intent)
+    DownloadNotificationBridge.setPendingFromIntent(intent)
+  }
+'@
+    $activity = $activity.Substring(0, $lastBrace) + $merged + "`r`n}`r`n"
     $activityChanged = $true
 }
 

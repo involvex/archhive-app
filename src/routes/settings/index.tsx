@@ -3290,7 +3290,8 @@ function SettingsPage() {
               <p className="text-xs text-[var(--color-muted-foreground)]">
                 App Lock gates the whole UI behind your Privacy PIN on cold start and after you
                 leave the app. Private mode only blurs thumbnails. Both use the same PIN as the
-                media vault.
+                media vault. On Android, either setting also blocks screenshots and the recents
+                thumbnail until you turn it off.
               </p>
 
               <div className="flex flex-wrap items-center gap-2 text-sm">

@@ -3,6 +3,7 @@ import { Lock } from "lucide-react";
 import { api } from "@/lib/api/client";
 import { authenticateForVault } from "@/lib/biometrics";
 import { hasLocalBackend } from "@/lib/runtime";
+import { shouldBlockScreenshots, syncScreenshotGuard } from "@/lib/screenshotGuard";
 import { useAppLockStore } from "@/lib/stores/appLock";
 import { useSettingsStore } from "@/lib/stores/settings";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { Input } from "@/components/ui/input";
 export function AppLockGate() {
   const hydrated = useSettingsStore((s) => s.hydrated);
   const enabled = useSettingsStore((s) => s.settings.app_lock_enabled === true);
+  const privateMode = useSettingsStore((s) => s.settings.private_mode === true);
   const locked = useAppLockStore((s) => s.locked);
   const checkColdStart = useAppLockStore((s) => s.checkColdStart);
   const markHidden = useAppLockStore((s) => s.markHidden);
@@ -29,6 +31,13 @@ export function AppLockGate() {
     if (!hydrated || !hasLocalBackend()) return;
     checkColdStart();
   }, [hydrated, checkColdStart]);
+
+  // R51: block screenshots / recents while App Lock or Private Mode is on.
+  // Independent of engine mode — the flag lives on this Android window.
+  useEffect(() => {
+    if (!hydrated) return;
+    void syncScreenshotGuard(shouldBlockScreenshots(enabled, privateMode));
+  }, [hydrated, enabled, privateMode]);
 
   useEffect(() => {
     if (!enabled && locked) unlock();

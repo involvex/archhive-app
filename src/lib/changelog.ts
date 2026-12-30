@@ -25,6 +25,14 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "Android download notification: Pause and Cancel actions, tap opens Downloads, and the ongoing notice stays up for Wi-Fi or battery waits with a grouped summary for batch queues",
       },
+      {
+        type: "added",
+        text: "Android screenshot block: App Lock or Private Mode sets FLAG_SECURE so screenshots and the recents thumbnail stay blank until both are off",
+      },
+      {
+        type: "added",
+        text: "Android ACTION_VIEW: opening an http(s) link or a video file offers Add to ArcHive and prefills Downloads bulk import",
+      },
     ],
   },
   {

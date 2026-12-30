@@ -42,6 +42,7 @@ $lanShareService = Join-Path $gen "app\src\main\java\com\archhive\app\LanShareFo
 $resumeWorker = Join-Path $gen "app\src\main\java\com\archhive\app\PendingResumeWorker.kt"
 $cookieBrowser = Join-Path $gen "app\src\main\java\com\archhive\app\CookieBrowserPlugin.kt"
 $mediaScanPlugin = Join-Path $gen "app\src\main\java\com\archhive\app\MediaScanPlugin.kt"
+$screenshotPlugin = Join-Path $gen "app\src\main\java\com\archhive\app\ScreenshotGuardPlugin.kt"
 $gradle = Join-Path $gen "app\build.gradle.kts"
 $proguard = Join-Path $gen "app\proguard-rules.pro"
 $manifest = Join-Path $gen "app\src\main\AndroidManifest.xml"
@@ -61,6 +62,18 @@ if (-not (Test-Path $termuxPlugin)) {
 }
 if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'ShareIntentPlugin')) {
     Add-Fail "MainActivity.kt missing share-intent forwarding (run scripts/apply-android-patches.ps1)"
+}
+if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'ShareIntentPlugin\.attach')) {
+    Add-Fail "MainActivity.kt missing ShareIntentPlugin.attach (run scripts/apply-android-patches.ps1)"
+}
+if (Test-Path $mainActivity) {
+    $onNewCount = ([regex]::Matches((Get-Content $mainActivity -Raw), 'fun onNewIntent')).Count
+    if ($onNewCount -ne 1) {
+        Add-Fail "MainActivity.kt must declare exactly one onNewIntent (found $onNewCount)"
+    }
+}
+if ((Test-Path $sharePlugin) -and ((Get-Content $sharePlugin -Raw) -notmatch 'ACTION_VIEW')) {
+    Add-Fail "ShareIntentPlugin.kt missing ACTION_VIEW handling (run scripts/apply-android-patches.ps1)"
 }
 if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'DownloadNotificationBridge')) {
     Add-Fail "MainActivity.kt missing download-notification forwarding (run scripts/apply-android-patches.ps1)"
@@ -93,6 +106,17 @@ if (-not (Test-Path $cookieBrowser)) {
 }
 if (-not (Test-Path $mediaScanPlugin)) {
     Add-Fail "Missing MediaScanPlugin.kt (run scripts/apply-android-patches.ps1)"
+}
+if (-not (Test-Path $screenshotPlugin)) {
+    Add-Fail "Missing ScreenshotGuardPlugin.kt (run scripts/apply-android-patches.ps1)"
+} else {
+    $sg = Get-Content $screenshotPlugin -Raw
+    if ($sg -notmatch 'FLAG_SECURE') {
+        Add-Fail "ScreenshotGuardPlugin.kt missing FLAG_SECURE"
+    }
+}
+if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'ScreenshotGuardPlugin')) {
+    Add-Fail "MainActivity.kt missing screenshot-guard restore (run scripts/apply-android-patches.ps1)"
 }
 if ((Test-Path $manifest) -and ((Get-Content $manifest -Raw) -notmatch 'USE_BIOMETRIC')) {
     Add-Fail "AndroidManifest.xml missing USE_BIOMETRIC (run scripts/apply-android-patches.ps1)"
@@ -155,6 +179,9 @@ if (-not (Test-Path $manifest)) {
     }
     if ($mf -notmatch 'android\.intent\.action\.SEND') {
         Add-Fail "AndroidManifest missing share-target SEND intent-filter"
+    }
+    if ($mf -notmatch 'android\.intent\.action\.VIEW') {
+        Add-Fail "AndroidManifest missing ACTION_VIEW intent-filter"
     }
     if ($mf -notmatch 'CookieLoginActivity') {
         Add-Fail "AndroidManifest missing CookieLoginActivity (cookie harvest)"
