@@ -464,7 +464,7 @@ bun run test
 
 ## Learned Workspace Facts
 
-- Download queue order is persisted as `download_jobs.sort_order`; the worker claims the next pending job by ascending `sort_order` (not channel FIFO / `created_at`). Reorder via `reorder_downloads` / `POST /api/downloads/reorder`. Global yt-dlp cap is `AppSettings.download_rate_limit` → `--limit-rate`
+- Download queue order is persisted as `download_jobs.sort_order`; the worker claims the next due pending job by ascending `sort_order` (not channel FIFO / `created_at`). Jobs with a future `start_after` (R32, `MIGRATION_023`) are skipped so they do not block later due jobs; set/clear via `set_download_start_after` / `POST /api/downloads/{id}/start-after`. The 30s network tick re-wakes due deferred jobs. Reorder via `reorder_downloads` / `POST /api/downloads/reorder`. Global yt-dlp cap is `AppSettings.download_rate_limit` → `--limit-rate`
 - Desktop watch-folder auto-import (`AppSettings.watch_folder_*`, default OFF): `notify` watches library root or a path under it; debounce + size-settle; `LibraryScanner::import_new_file` + `post_process_file`; status via `get_watch_folder_status` / `GET /api/library/watch-folder`
 - Scheduled library DB backup (`AppSettings.scheduled_backup_*`, default OFF): 60s tick reuses `export_library_backup` into `{data_dir}/backups`; `prune_library_backups` keeps newest N; status via `get_scheduled_backup_status` / `GET /api/library/scheduled-backup`
 - Post-download auto-organize (`AppSettings.auto_organize_*`, default OFF): after `import_download`, `library/organize.rs` move/copy video + `.jpg`/`.lq.jpg`/`.storyboard.jpg` via `render_naming_template`; Settings → Library card next to naming template

@@ -289,6 +289,10 @@ pub struct DownloadJob {
     /// by `reorder_downloads`. Independent of `created_at`.
     #[serde(default)]
     pub sort_order: i64,
+    /// RFC3339 UTC instant after which a pending job may start (R32).
+    /// `None` means the job is eligible immediately.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_after: Option<String>,
     /// 1-based position in the active queue (pending + active jobs ahead,
     /// plus one). `None` when the backend hasn't computed it yet. Mobile
     /// surfaces this as "#N in queue" so users know how long they'll wait.

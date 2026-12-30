@@ -11,11 +11,36 @@ use crate::models::{
     AppSettings, Collection, CollectionType, DownloadJob, DownloadStatus, DuplicateGroup,
     Performer, Scene, SceneFilter, Tag, VaultScene,
 };
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
+
+const DOWNLOAD_JOB_SELECT: &str =
+    "id, url, adapter, status, progress, output_path, error, title, created_at, retry_count, last_retry_at, sort_order, start_after";
+
+/// True when a pending job may be claimed: no deferral, or the stored
+/// RFC3339 instant is at or before `now`. Unparseable values are treated as
+/// due so a corrupt row cannot stall the queue.
+pub(crate) fn download_start_after_due(start_after: Option<&str>, now: DateTime<Utc>) -> bool {
+    match start_after.map(str::trim).filter(|s| !s.is_empty()) {
+        None => true,
+        Some(raw) => match DateTime::parse_from_rfc3339(raw) {
+            Ok(dt) => dt.with_timezone(&Utc) <= now,
+            Err(_) => true,
+        },
+    }
+}
+
+/// Parse and normalize a start-after timestamp to UTC RFC3339 seconds.
+pub(crate) fn normalize_start_after(raw: &str) -> AppResult<String> {
+    let parsed = DateTime::parse_from_rfc3339(raw.trim())
+        .map_err(|_| AppError::InvalidInput("start_after must be an RFC3339 timestamp".into()))?;
+    Ok(parsed
+        .with_timezone(&Utc)
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
 
 /// URL-safe studio id derived from the display name (stable across list/detail).
 fn studio_slug(name: &str) -> String {
@@ -336,6 +361,7 @@ impl Database {
             retry_count: 0,
             last_retry_at: None,
             sort_order,
+            start_after: None,
             queue_position: None,
         };
         conn.execute(
@@ -519,8 +545,8 @@ impl Database {
             .conn
             .lock()
             .map_err(|e| AppError::Other(e.to_string()))?;
-        let mut stmt = conn.prepare(
-            "SELECT id, url, adapter, status, progress, output_path, error, title, created_at, retry_count, last_retry_at, sort_order
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {DOWNLOAD_JOB_SELECT}
              FROM download_jobs
              ORDER BY
                CASE
@@ -534,8 +560,8 @@ impl Database {
                  ELSE 0
                END ASC,
                created_at DESC
-             LIMIT 100",
-        )?;
+             LIMIT 100"
+        ))?;
         let rows = stmt.query_map([], map_download_job_row)?;
         rows.collect::<Result<Vec<_>, _>>().map_err(AppError::from)
     }
@@ -555,8 +581,7 @@ impl Database {
             .lock()
             .map_err(|e| AppError::Other(e.to_string()))?;
         conn.query_row(
-            "SELECT id, url, adapter, status, progress, output_path, error, title, created_at, retry_count, last_retry_at, sort_order
-             FROM download_jobs WHERE id = ?1",
+            &format!("SELECT {DOWNLOAD_JOB_SELECT} FROM download_jobs WHERE id = ?1"),
             params![id],
             map_download_job_row,
         )
@@ -564,8 +589,43 @@ impl Database {
         .map_err(AppError::from)
     }
 
-    /// Atomically claim the next pending job (lowest `sort_order`) by marking
-    /// it active. Returns `None` when the queue is empty.
+    /// Set or clear the deferred start time on a queued job.
+    pub fn set_download_start_after(
+        &self,
+        id: &str,
+        start_after: Option<&str>,
+    ) -> AppResult<DownloadJob> {
+        let Some(mut job) = self.get_download_job(id)? else {
+            return Err(AppError::NotFound(id.to_string()));
+        };
+        if !matches!(
+            job.status,
+            DownloadStatus::Pending | DownloadStatus::WaitingForWifi
+        ) {
+            return Err(AppError::InvalidInput(
+                "start time can only be set on queued downloads".into(),
+            ));
+        }
+        let normalized = match start_after.map(str::trim).filter(|s| !s.is_empty()) {
+            None => None,
+            Some(raw) => Some(normalize_start_after(raw)?),
+        };
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        conn.execute(
+            "UPDATE download_jobs SET start_after = ?2 WHERE id = ?1",
+            params![id, normalized],
+        )?;
+        job.start_after = normalized;
+        Ok(job)
+    }
+
+    /// Atomically claim the next due pending job (lowest `sort_order`) by
+    /// marking it active. Jobs whose `start_after` is still in the future are
+    /// skipped so they do not block later due jobs. Returns `None` when no
+    /// due pending job exists.
     pub fn claim_next_pending_download(&self) -> AppResult<Option<DownloadJob>> {
         let conn = self
             .conn
@@ -574,16 +634,23 @@ impl Database {
         let tx = conn
             .unchecked_transaction()
             .map_err(|e| AppError::Other(e.to_string()))?;
-        let next_id: Option<String> = tx
-            .query_row(
-                "SELECT id FROM download_jobs
+        let now = Utc::now();
+        let candidates: Vec<(String, Option<String>)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, start_after FROM download_jobs
                  WHERE status = 'pending'
-                 ORDER BY sort_order ASC, created_at ASC, id ASC
-                 LIMIT 1",
-                [],
-                |row| row.get(0),
-            )
-            .optional()?;
+                 ORDER BY sort_order ASC, created_at ASC, id ASC",
+            )?;
+            let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+            rows.collect::<Result<Vec<_>, _>>()?
+        };
+        let next_id = candidates.into_iter().find_map(|(id, start_after)| {
+            if download_start_after_due(start_after.as_deref(), now) {
+                Some(id)
+            } else {
+                None
+            }
+        });
         let Some(id) = next_id else {
             tx.commit().map_err(|e| AppError::Other(e.to_string()))?;
             return Ok(None);
@@ -598,8 +665,7 @@ impl Database {
             return Ok(None);
         }
         let job = tx.query_row(
-            "SELECT id, url, adapter, status, progress, output_path, error, title, created_at, retry_count, last_retry_at, sort_order
-             FROM download_jobs WHERE id = ?1",
+            &format!("SELECT {DOWNLOAD_JOB_SELECT} FROM download_jobs WHERE id = ?1"),
             params![id],
             map_download_job_row,
         )?;
@@ -3818,6 +3884,7 @@ fn map_download_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<DownloadJob
         retry_count: row.get(9)?,
         last_retry_at: row.get(10)?,
         sort_order: row.get(11)?,
+        start_after: row.get(12)?,
         queue_position: None,
     })
 }
@@ -4665,5 +4732,76 @@ mod tests {
             paths.iter().any(|p| p.ends_with("stray.jpg")),
             "stray orphan missing: {paths:?}"
         );
+    }
+
+    #[test]
+    fn start_after_due_respects_future_and_past() {
+        let now = DateTime::parse_from_rfc3339("2026-06-01T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert!(download_start_after_due(None, now));
+        assert!(download_start_after_due(Some(""), now));
+        assert!(download_start_after_due(Some("not-a-timestamp"), now));
+        assert!(download_start_after_due(Some("2026-06-01T11:59:00Z"), now));
+        assert!(!download_start_after_due(Some("2026-06-01T12:00:01Z"), now));
+    }
+
+    #[test]
+    fn deferred_job_is_skipped_until_due() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let deferred = db
+            .insert_download_job(
+                "https://example.com/later",
+                "generic_ytdlp",
+                Some("later"),
+                None,
+                None,
+            )
+            .unwrap();
+        let ready = db
+            .insert_download_job(
+                "https://example.com/now",
+                "generic_ytdlp",
+                Some("now"),
+                None,
+                None,
+            )
+            .unwrap();
+        let future = (Utc::now() + chrono::Duration::hours(2))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        db.set_download_start_after(&deferred.id, Some(&future))
+            .unwrap();
+
+        let claimed = db.claim_next_pending_download().unwrap().unwrap();
+        assert_eq!(
+            claimed.id, ready.id,
+            "a deferred front-of-queue job must not block a later due job"
+        );
+
+        db.set_download_start_after(&deferred.id, None).unwrap();
+        let claimed2 = db.claim_next_pending_download().unwrap().unwrap();
+        assert_eq!(claimed2.id, deferred.id);
+        assert!(claimed2.start_after.is_none());
+    }
+
+    #[test]
+    fn past_start_after_is_claimable() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let job = db
+            .insert_download_job(
+                "https://example.com/due",
+                "generic_ytdlp",
+                Some("due"),
+                None,
+                None,
+            )
+            .unwrap();
+        let past = (Utc::now() - chrono::Duration::minutes(1))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        db.set_download_start_after(&job.id, Some(&past)).unwrap();
+        let claimed = db.claim_next_pending_download().unwrap().unwrap();
+        assert_eq!(claimed.id, job.id);
     }
 }

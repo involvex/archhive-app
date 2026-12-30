@@ -251,6 +251,10 @@ impl LanServer {
             .route("/api/downloads", get(list_downloads).post(queue_download))
             .route("/api/downloads/bulk", post(queue_bulk_import))
             .route("/api/downloads/reorder", post(reorder_downloads_lan))
+            .route(
+                "/api/downloads/{id}/start-after",
+                post(set_download_start_after_lan),
+            )
             .route("/api/downloads/{id}/cancel", post(cancel_download))
             .route("/api/downloads/{id}/pause", post(pause_download))
             .route("/api/downloads/{id}/resume", post(resume_download))
@@ -705,6 +709,27 @@ async fn reorder_downloads_lan(
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     })?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct StartAfterBody {
+    start_after: Option<String>,
+}
+
+async fn set_download_start_after_lan(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+    Json(body): Json<StartAfterBody>,
+) -> Result<Json<serde_json::Value>, StatusCode> {
+    let job = state
+        .app
+        .set_download_start_after(&id, body.start_after)
+        .map_err(|e| match e {
+            crate::error::AppError::InvalidInput(_) => StatusCode::BAD_REQUEST,
+            crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+            _ => StatusCode::INTERNAL_SERVER_ERROR,
+        })?;
+    Ok(Json(serde_json::json!(job)))
 }
 
 async fn queue_download(

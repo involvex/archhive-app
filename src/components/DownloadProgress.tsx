@@ -2,9 +2,11 @@ import { useCallback, useRef, useState } from "react";
 import type { DownloadJob } from "@/lib/types";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   ChevronDown,
   ChevronUp,
+  Clock,
   GripVertical,
   Pause,
   Play,
@@ -15,6 +17,11 @@ import {
 import { vibrateTick } from "@/lib/haptics";
 import { cn } from "@/lib/utils";
 import { SiteAvatar } from "@/components/SitePicker";
+import {
+  formatStartAfterLabel,
+  isStartAfterPending,
+  resolveStartAfterIso,
+} from "@/lib/downloads/startAfter";
 
 interface DownloadProgressRowProps {
   job: DownloadJob;
@@ -31,6 +38,7 @@ interface DownloadProgressRowProps {
   onDragEnd?: () => void;
   onMoveUp?: (id: string) => void;
   onMoveDown?: (id: string) => void;
+  onSetStartAfter?: (id: string, startAfter: string | null) => void;
 }
 
 const statusColors: Record<DownloadJob["status"], string> = {
@@ -79,6 +87,7 @@ export function DownloadProgressRow({
   onDragEnd,
   onMoveUp,
   onMoveDown,
+  onSetStartAfter,
 }: DownloadProgressRowProps) {
   const showProgress =
     job.status === "active" || job.status === "pending" || job.status === "waiting_for_wifi";
@@ -93,6 +102,9 @@ export function DownloadProgressRow({
     job.queue_position != null && (job.status === "pending" || job.status === "waiting_for_wifi")
       ? job.queue_position
       : null;
+  const canDefer = job.status === "pending" || job.status === "waiting_for_wifi";
+  const deferred = canDefer && isStartAfterPending(job.start_after);
+  const [startAfterDraft, setStartAfterDraft] = useState("");
 
   // Swipe on touch: right = pause (or resume when paused), left = cancel.
   // Mirrors the SceneCard gesture so the motion is already familiar.
@@ -251,6 +263,53 @@ export function DownloadProgressRow({
           </p>
           {retryInfo && (
             <p className="text-[10px] text-[var(--color-muted-foreground)]">{retryInfo}</p>
+          )}
+          {deferred && job.start_after && (
+            <p className="text-[10px] text-[var(--color-muted-foreground)]">
+              Starts after {formatStartAfterLabel(job.start_after)}
+            </p>
+          )}
+          {canDefer && onSetStartAfter && (
+            <div
+              className="mt-1 flex flex-wrap items-center gap-1.5"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <Clock className="h-3.5 w-3.5 text-[var(--color-muted-foreground)]" aria-hidden />
+              <Input
+                type="time"
+                value={startAfterDraft}
+                onChange={(e) => setStartAfterDraft(e.target.value)}
+                className="h-7 w-[7.5rem] px-2 text-xs"
+                aria-label="Start after time"
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 px-2 text-xs"
+                disabled={!resolveStartAfterIso(startAfterDraft)}
+                onClick={() => {
+                  const iso = resolveStartAfterIso(startAfterDraft);
+                  if (!iso) return;
+                  onSetStartAfter(job.id, iso);
+                }}
+              >
+                Set
+              </Button>
+              {job.start_after && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => {
+                    setStartAfterDraft("");
+                    onSetStartAfter(job.id, null);
+                  }}
+                >
+                  Clear
+                </Button>
+              )}
+            </div>
           )}
         </div>
         <div className="flex shrink-0 gap-1">

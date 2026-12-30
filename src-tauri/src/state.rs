@@ -685,6 +685,13 @@ impl AppState {
                         | crate::models::DownloadStatus::WaitingForWifi
                 )
             })
+            .filter(|j| {
+                j.status != crate::models::DownloadStatus::Pending
+                    || crate::db::download_start_after_due(
+                        j.start_after.as_deref(),
+                        chrono::Utc::now(),
+                    )
+            })
             .map(|j| (j.sort_order, j.created_at.clone(), j.id.clone()))
             .collect();
         queued.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
@@ -699,6 +706,29 @@ impl AppState {
             }
         }
         Ok(jobs)
+    }
+
+    pub fn set_download_start_after(
+        &self,
+        id: &str,
+        start_after: Option<String>,
+    ) -> AppResult<DownloadJob> {
+        let job = self
+            .db
+            .set_download_start_after(id, start_after.as_deref())?;
+        let due =
+            crate::db::download_start_after_due(job.start_after.as_deref(), chrono::Utc::now());
+        if job.status == crate::models::DownloadStatus::Pending && due {
+            let _ = self.downloads.enqueue_job_id(&job.id);
+        }
+        if let Ok(jobs) = self.list_downloads() {
+            if let Some(updated) = jobs.into_iter().find(|j| j.id == job.id) {
+                self.runtime.emit("download:progress", &updated);
+                return Ok(updated);
+            }
+        }
+        self.runtime.emit("download:progress", &job);
+        Ok(job)
     }
 
     pub fn reorder_downloads(&self, job_ids: &[String]) -> AppResult<()> {

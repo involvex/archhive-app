@@ -327,9 +327,11 @@ function DownloadsPage() {
       }).then((fn) => unsubs.push(fn));
     }
     const storageTimer = window.setInterval(refreshStorage, 30000);
+    const jobsTimer = window.setInterval(refreshJobs, 15000);
     return () => {
       for (const fn of unsubs) fn();
       window.clearInterval(storageTimer);
+      window.clearInterval(jobsTimer);
     };
   }, [refreshJobs, refreshStorage]);
 
@@ -528,6 +530,15 @@ function DownloadsPage() {
               onRetry={(id) => void api.retryDownload(id).then(refreshJobs)}
               onCancel={(id) => void api.cancelDownload(id).then(refreshJobs)}
               onDelete={(id) => void api.deleteDownload(id).then(refreshJobs)}
+              onSetStartAfter={(id, startAfter) =>
+                void api
+                  .setDownloadStartAfter(id, startAfter)
+                  .then(() => refreshJobs())
+                  .catch((e) => {
+                    console.error("set start-after failed", e);
+                    toast.error(e instanceof Error ? e.message : "Failed to set start time");
+                  })
+              }
             />
           );
         })}

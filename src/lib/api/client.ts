@@ -448,6 +448,18 @@ export const api = {
     });
   },
 
+  async setDownloadStartAfter(id: string, startAfter: string | null): Promise<DownloadJob> {
+    return localOrRemote(
+      "set_download_start_after",
+      { id, startAfter },
+      `/api/downloads/${id}/start-after`,
+      {
+        method: "POST",
+        body: JSON.stringify({ start_after: startAfter }),
+      },
+    );
+  },
+
   async cancelDownload(id: string): Promise<void> {
     return localOrRemote("cancel_download", { id }, `/api/downloads/${id}/cancel`, {
       method: "POST",

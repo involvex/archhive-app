@@ -154,6 +154,15 @@ pub fn reorder_downloads(state: State<'_, Arc<AppState>>, job_ids: Vec<String>) 
 }
 
 #[tauri::command]
+pub fn set_download_start_after(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    start_after: Option<String>,
+) -> CmdResult<DownloadJob> {
+    map_err(state.set_download_start_after(&id, start_after))
+}
+
+#[tauri::command]
 pub fn cancel_download(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<()> {
     map_err(state.cancel_download(&id))
 }
