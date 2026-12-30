@@ -41,7 +41,8 @@ bun run android:regen
 
 - [`scripts/patch-android-lan.ps1`](../scripts/patch-android-lan.ps1) — cleartext HTTP + media permissions + PiP + FG service
 - [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `DownloadNotificationBridge.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/). The download notification exposes Pause/Cancel and opens Downloads on tap.
-- [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding
+- [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` and `ACTION_VIEW` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding
+- [`scripts/patch-android-screenshot.ps1`](../scripts/patch-android-screenshot.ps1) — `ScreenshotGuardPlugin.kt` (`FLAG_SECURE` while App Lock or Private Mode is on)
 
 Then it runs [`scripts/validate-android-build.ps1`](../scripts/validate-android-build.ps1) (`-Strict`) so a broken overlay fails the regen.
 
@@ -203,29 +204,36 @@ Video playback uses `GET /api/scenes/{id}/media` and `GET /api/files/stream` wit
 
 ## Scripts
 
-| Command                                | Description                                            |
-| -------------------------------------- | ------------------------------------------------------ |
-| `bun run android:regen`                | Regenerate `gen/android` + apply patches + validate    |
-| `bun run android:patches`              | Re-apply LAN + yt-dlp overlays without full regen      |
-| `bun run android:validate`             | Preflight check for patched `gen/android`              |
-| `bun run android:dev`                  | AVD + Android dev (LAN IP host, separate cargo target) |
-| `bun run android:dev:lan`              | Same + auto-start desktop LAN on :8787                 |
-| `bun run tauri:android:dev`            | Alias of `android:dev`                                 |
-| `bun run tauri android build`          | Release APK/AAB                                        |
-| `bun run build:apk`                    | Debug APK, aarch64 only (patches + validate)           |
-| `bun run build:apk:fast`               | Skip lint/format; vite build + aarch64 APK             |
-| `.\scripts\apply-android-patches.ps1`  | Atomic LAN + yt-dlp patch apply                        |
-| `.\scripts\validate-android-build.ps1` | Fail if overlays / cleartext / YtDlpPlugin incomplete  |
-| `.\scripts\patch-android-lan.ps1`      | Allow HTTP + mDNS multicast on Android                 |
-| `.\scripts\patch-android-cookie.ps1`   | CookieLoginActivity + Termux RUN_COMMAND bridge        |
-| `.\scripts\patch-android-share.ps1`    | Share-sheet target (SEND text/plain to Bulk import)    |
-| `.\scripts\patch-android-vault.ps1`    | MediaScanPlugin + USE_BIOMETRIC for the media vault    |
+| Command                                  | Description                                            |
+| ---------------------------------------- | ------------------------------------------------------ |
+| `bun run android:regen`                  | Regenerate `gen/android` + apply patches + validate    |
+| `bun run android:patches`                | Re-apply LAN + yt-dlp overlays without full regen      |
+| `bun run android:validate`               | Preflight check for patched `gen/android`              |
+| `bun run android:dev`                    | AVD + Android dev (LAN IP host, separate cargo target) |
+| `bun run android:dev:lan`                | Same + auto-start desktop LAN on :8787                 |
+| `bun run tauri:android:dev`              | Alias of `android:dev`                                 |
+| `bun run tauri android build`            | Release APK/AAB                                        |
+| `bun run build:apk`                      | Debug APK, aarch64 only (patches + validate)           |
+| `bun run build:apk:fast`                 | Skip lint/format; vite build + aarch64 APK             |
+| `.\scripts\apply-android-patches.ps1`    | Atomic LAN + yt-dlp patch apply                        |
+| `.\scripts\validate-android-build.ps1`   | Fail if overlays / cleartext / YtDlpPlugin incomplete  |
+| `.\scripts\patch-android-lan.ps1`        | Allow HTTP + mDNS multicast on Android                 |
+| `.\scripts\patch-android-cookie.ps1`     | CookieLoginActivity + Termux RUN_COMMAND bridge        |
+| `.\scripts\patch-android-share.ps1`      | Share-sheet target (SEND / VIEW to Bulk import)        |
+| `.\scripts\patch-android-screenshot.ps1` | FLAG_SECURE while App Lock or Private Mode is on       |
+| `.\scripts\patch-android-vault.ps1`      | MediaScanPlugin + USE_BIOMETRIC for the media vault    |
 
 ## Share target (Android share sheet)
 
 ArcHive appears in the Android share sheet as **Add to ArcHive** for `text/plain`
 (single `SEND` + multiple `SEND_MULTIPLE`). Sharing a video URL from Chrome or
 any app opens ArcHive on the **Downloads** tab with **Bulk import URLs** prefilled.
+
+ArcHive also handles `ACTION_VIEW` for `http`/`https` links and `video/*` files
+(same **Add to ArcHive** label). Opening a link lands the URL in Bulk import.
+Opening a local video copies it into app cache while the intent grant is valid
+and prefills that file URL. Queueing still extracts `http`/`https` links; a local
+file URL stays visible in the import box for the next step.
 
 How it works: `MainActivity.onCreate` / `onNewIntent` forwards the intent to the
 `ShareIntentPlugin` static slot (`src-tauri/android-overlays/ShareIntentPlugin.kt`).
@@ -234,15 +242,20 @@ by `AppShell` on boot, on window focus, and every 2.5s on mobile, with a backup
 poll on the Downloads page for cold starts. Follow-up shares append with a newline
 instead of overwriting what is already queued.
 
+On Android, App Lock or Private Mode also sets `FLAG_SECURE` so screenshots and
+the recents thumbnail stay blank until both settings are off
+(`scripts/patch-android-screenshot.ps1`).
+
 Test without leaving the desk:
 
 ```powershell
 adb shell am start -a android.intent.action.SEND --es android.intent.extra.TEXT "https://www.pornhub.com/view_video.php?viewkey=xyz" -t text/plain -n com.archhive.app/.MainActivity
+adb shell am start -a android.intent.action.VIEW -d "https://www.pornhub.com/view_video.php?viewkey=xyz" -n com.archhive.app/.MainActivity
 ```
 
 Then confirm the Downloads tab opens with the URL in Bulk import. For multiple
 URLs, share text containing several links or use `SEND_MULTIPLE` — they land as
-newline-separated lines.
+newline-separated lines. Device install stays a manual step.
 
 ## Cookie capture + optional Termux handoff
 

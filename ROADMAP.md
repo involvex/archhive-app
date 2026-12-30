@@ -12,12 +12,12 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R31–R32, R34–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R31–R32, R34–R35, R37–R40 Wave 2 leftovers (see Wave 2 table)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
+- [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
 - [x] R50 Optional encrypted cookie bundle (Wave 2)
-- [ ] R51 Android screenshot block (Wave 2)
-- [ ] Share Docker self-host: free announcement draft in SHARE.md
+- [ ] R51 Android screenshot block (Wave 2) — code is in the Android batch; device check still open
 - [ ] Docker: headless feature-gate without GTK/WebKit link (smaller image). `ldd archhive-serve` still shows `libwebkit2gtk-4.1`, `libgtk-3`, and `libjavascriptcoregtk-4.1`; dropping them needs a Tauri crate split, not a Cargo flag.
 
 ## Done
@@ -25,6 +25,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] Chaturbate Direct HLS on headless/self-host — native edge AJAX (`wreq`) + media proxy; aggregator CamsFinder/CamGirlFinder rooms map to `chaturbate.com` and wrap mmcdn
 - [x] Docker self-host — `archhive-serve` + Dockerfile/Compose + DOCKER.md; Remote LAN clients; same-origin SPA bootstrap
 - [x] R33 Subtitle fetch + `<track>` display — yt-dlp `--write-subs` sidecar fetch; Scene/URL player language picker; LAN `/api/scenes/{id}/subtitles`
+- [x] R36 Pause/cancel actions on FG notification — Pause/Cancel actions, Downloads tap, grouped summary (PR #65)
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
 - [x] R45 Incognito session — session-only toggle + banner; skips watch progress / browse recents / Cup & Color recent; queue + saved searches still work
@@ -147,21 +148,21 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 
 These are deliberately **not** promised as quick wins. Each needs the named blocker resolved first.
 
-| ID  | Item                                            | Source      | Effort | Blocker                                                                     | Done when                                                             |
-| --- | ----------------------------------------------- | ----------- | ------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| R31 | SFW / NSFW / Explicit content rating            | #24         | L      | `MIGRATION_023` + model mirror (`models.rs`/`types.ts`) + filter + PIN gate | Content rating set/filtered; per-session default; PIN enforcement     |
-| R32 | "Start after HH:MM" on pending jobs             | #19         | M      | `DownloadJob` field + migration + scheduler tick (poller pattern exists)    | Scheduled job stays deferred until its time, then starts              |
-| R33 | ~~Subtitle fetch + `<track>` display~~ **done** | #38         | M      | —                                                                           | `.vtt` sidecar fetched; player language picker; LAN serves it         |
-| R34 | Save to Movies / Gallery                        | #51         | M      | New Kotlin MediaStore command in `android-overlays/YtDlpPlugin.kt`          | On-device scene exported to public Movies with share                  |
-| R35 | `ACTION_VIEW` share intent                      | #47         | S      | Extend `scripts/patch-android-share.ps1` manifest filters                   | Shared media URL/file opens ArcHive                                   |
-| R36 | Pause/cancel actions on FG notification         | #55 polish  | M      | Native `android-overlays/DownloadForegroundService.kt`                      | Ongoing notification has pause/cancel; grouped summary                |
-| R37 | LAN rate limiting + audit log                   | #37 tail    | M      | New dep or hand-rolled limiter; `LogBuffer` sink exists                     | Queue endpoints rate-limited; remote actions auditable                |
-| R38 | On-the-fly low-bandwidth LAN transcode          | #35 tail    | L      | New streaming pipeline + cache + cancellation                               | `?quality=low` serves a cached rendition                              |
-| R39 | Trash-with-restore + undo for bulk ops          | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity              | 30-day restore and undo toast for last bulk op                        |
-| R40 | Scheduled / auto-record favorited models        | #30 tail    | L      | New availability watcher + schedule subsystem                               | Favorited model recorded automatically when online in window          |
-| R49 | Read-only comments                              | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API        | Opt-in per adapter; browse detail shows comments when enabled         |
-| R50 | ~~Optional encrypted cookie bundle~~ **done**   | Hentai-Park | M      | —                                                                           | Default library zip unchanged; cookie export refuses without password |
-| R51 | Android screenshot block                        | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on                   | Screenshots blocked when lock/private mode active (user device check) |
+| ID  | Item                                                 | Source      | Effort | Blocker                                                                     | Done when                                                             |
+| --- | ---------------------------------------------------- | ----------- | ------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| R31 | SFW / NSFW / Explicit content rating                 | #24         | L      | `MIGRATION_023` + model mirror (`models.rs`/`types.ts`) + filter + PIN gate | Content rating set/filtered; per-session default; PIN enforcement     |
+| R32 | "Start after HH:MM" on pending jobs                  | #19         | M      | `DownloadJob` field + migration + scheduler tick (poller pattern exists)    | Scheduled job stays deferred until its time, then starts              |
+| R33 | ~~Subtitle fetch + `<track>` display~~ **done**      | #38         | M      | —                                                                           | `.vtt` sidecar fetched; player language picker; LAN serves it         |
+| R34 | Save to Movies / Gallery                             | #51         | M      | New Kotlin MediaStore command in `android-overlays/YtDlpPlugin.kt`          | On-device scene exported to public Movies with share                  |
+| R35 | `ACTION_VIEW` share intent                           | #47         | S      | Extend `scripts/patch-android-share.ps1` manifest filters                   | Shared media URL/file opens ArcHive (device check still open)         |
+| R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                           | Ongoing notification has pause/cancel; grouped summary                |
+| R37 | LAN rate limiting + audit log                        | #37 tail    | M      | New dep or hand-rolled limiter; `LogBuffer` sink exists                     | Queue endpoints rate-limited; remote actions auditable                |
+| R38 | On-the-fly low-bandwidth LAN transcode               | #35 tail    | L      | New streaming pipeline + cache + cancellation                               | `?quality=low` serves a cached rendition                              |
+| R39 | Trash-with-restore + undo for bulk ops               | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity              | 30-day restore and undo toast for last bulk op                        |
+| R40 | Scheduled / auto-record favorited models             | #30 tail    | L      | New availability watcher + schedule subsystem                               | Favorited model recorded automatically when online in window          |
+| R49 | Read-only comments                                   | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API        | Opt-in per adapter; browse detail shows comments when enabled         |
+| R50 | ~~Optional encrypted cookie bundle~~ **done**        | Hentai-Park | M      | —                                                                           | Default library zip unchanged; cookie export refuses without password |
+| R51 | Android screenshot block                             | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on                   | Screenshots blocked when lock/private mode active (user device check) |
 
 ---
 
@@ -233,4 +234,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R33, R41–R48, and R50 shipped; R49 and R51 not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R33, R36, R41–R48, and R50 shipped. R35 and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._

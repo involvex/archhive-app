@@ -1,9 +1,10 @@
-//! Share-target bridge for Android (ACTION_SEND / ACTION_SEND_MULTIPLE).
+//! Share-target bridge for Android (ACTION_SEND / ACTION_SEND_MULTIPLE / ACTION_VIEW).
 //!
 //! The Kotlin `ShareIntentPlugin` (installed by `scripts/patch-android-share.ps1`)
-//! stashes shared text/plain in a static slot. The frontend pulls it via the
+//! stashes shared text in a static slot. The frontend pulls it via the
 //! `get_pending_share` command (take + clear), so cold-start shares that arrive
-//! before the webview is ready are not lost.
+//! before the webview is ready are not lost. VIEW of an http(s) URL or a video
+//! file uses the same slot and the Downloads queue-prefill path.
 //!
 //! Pure pull model: no JS event emission from Kotlin. `AppShell` polls on boot,
 //! on window focus, and on an interval while on mobile.

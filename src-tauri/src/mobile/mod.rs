@@ -3,6 +3,7 @@ pub mod cookie_harvest;
 #[cfg(target_os = "android")]
 pub mod lan_share;
 pub mod media_scan;
+pub mod screenshot_guard;
 pub mod share;
 pub mod standalone;
 pub mod termux_bridge;

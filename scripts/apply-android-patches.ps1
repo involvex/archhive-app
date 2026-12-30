@@ -39,6 +39,11 @@ if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
     throw "patch-android-share.ps1 failed with exit code $LASTEXITCODE"
 }
 
+& (Join-Path $PSScriptRoot "patch-android-screenshot.ps1") -GenAndroid $gen
+if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+    throw "patch-android-screenshot.ps1 failed with exit code $LASTEXITCODE"
+}
+
 & (Join-Path $PSScriptRoot "patch-android-cookie.ps1") -GenAndroid $gen
 if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
     throw "patch-android-cookie.ps1 failed with exit code $LASTEXITCODE"
@@ -59,4 +64,4 @@ if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
     throw "patch-android-ndk.ps1 failed with exit code $LASTEXITCODE"
 }
 
-Write-Host "Android patches applied (LAN + yt-dlp + share + cookie/Termux + multiwindow + vault + NDK buildSrc)."
+Write-Host "Android patches applied (LAN + yt-dlp + share + screenshot guard + cookie/Termux + multiwindow + vault + NDK buildSrc)."
