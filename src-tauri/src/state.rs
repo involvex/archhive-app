@@ -2087,6 +2087,7 @@ impl AppState {
         notes: Option<&str>,
         rating: Option<u8>,
         studio_name: Option<&str>,
+        content_rating: Option<crate::models::ContentRating>,
     ) -> AppResult<Scene> {
         let rating = rating.map(|r| r.min(5));
         self.db.update_scene(
@@ -2098,7 +2099,11 @@ impl AppState {
             notes,
             rating,
             studio_name,
-        )
+        )?;
+        if let Some(content_rating) = content_rating {
+            return self.db.set_scene_content_rating(id, content_rating);
+        }
+        self.db.get_scene(id)
     }
 
     pub fn batch_update_scenes(

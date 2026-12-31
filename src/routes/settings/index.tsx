@@ -3425,6 +3425,33 @@ function SettingsPage() {
             </CardContent>
           </Card>
 
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Content rating ceiling</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <p className="text-xs text-[var(--color-muted-foreground)]">
+                Library lists hide scenes above this rating. Explicit also requires an unlocked App
+                Lock session.
+              </p>
+              <select
+                className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1.5 text-sm"
+                value={settings.default_max_content_rating ?? "nsfw"}
+                onChange={(e) =>
+                  persistBackendSettings({
+                    default_max_content_rating: e.target.value as "sfw" | "nsfw" | "explicit",
+                  }).catch((err: unknown) =>
+                    setTestStatus(err instanceof Error ? err.message : "Failed to save rating"),
+                  )
+                }
+              >
+                <option value="sfw">SFW</option>
+                <option value="nsfw">NSFW</option>
+                <option value="explicit">Explicit</option>
+              </select>
+            </CardContent>
+          </Card>
+
           <TagBlocklistSettings
             blockedTags={settings.blocked_tags ?? []}
             onChange={(tags) =>

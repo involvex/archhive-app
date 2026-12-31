@@ -22,6 +22,8 @@ import {
 import { isAmoled, setAmoled } from "@/lib/amoled";
 import { useSettingsStore } from "@/lib/stores/settings";
 import { useIncognitoStore } from "@/lib/stores/incognito";
+import { useContentRatingStore } from "@/lib/stores/contentRating";
+import type { ContentRating } from "@/lib/types";
 import { useVaultStore } from "@/lib/stores/vault";
 import { MobileSearchSheet } from "@/components/MobileSearchSheet";
 import { MobileQuickActionsSheet } from "@/components/MobileQuickActionsSheet";
@@ -105,6 +107,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const updateSettings = useSettingsStore((s) => s.updateSettings);
   const incognito = useIncognitoStore((s) => s.enabled);
   const setIncognito = useIncognitoStore((s) => s.setEnabled);
+  const sessionMax = useContentRatingStore((s) => s.effectiveMax());
+  const setSessionMax = useContentRatingStore((s) => s.setSessionMax);
   const vaultExpiresAt = useVaultStore((s) => s.status?.expires_at);
 
   // Vault: learn the vault path + lock state once per session, so media URLs
@@ -605,6 +609,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             <HatGlasses className="h-3.5 w-3.5" />
           </button>
+          <select
+            aria-label="Session content rating ceiling"
+            title="Session content rating ceiling"
+            className="max-w-[5.5rem] rounded-md bg-transparent px-1 py-1 text-[10px] text-[var(--color-muted-foreground)]"
+            value={sessionMax}
+            onChange={(e) => {
+              const next = e.target.value as ContentRating;
+              if (!setSessionMax(next)) {
+                e.target.value = sessionMax;
+              }
+            }}
+          >
+            <option value="sfw">SFW</option>
+            <option value="nsfw">NSFW</option>
+            <option value="explicit">Explicit</option>
+          </select>
         </div>
         {appVersion && (
           <p className="mt-auto px-2 pt-4 text-[10px] text-[var(--color-muted-foreground)]">

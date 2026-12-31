@@ -177,7 +177,11 @@ export interface Scene {
   stash_id?: string;
   /** Last StashDB enrichment timestamp (RFC3339). */
   stashdb_updated_at?: string;
+  /** SFW / NSFW / Explicit (R31). */
+  content_rating?: ContentRating;
 }
+
+export type ContentRating = "sfw" | "nsfw" | "explicit";
 
 export interface UpdateSceneRequest {
   title?: string;
@@ -186,6 +190,7 @@ export interface UpdateSceneRequest {
   rename_file?: boolean;
   notes?: string;
   rating?: number;
+  content_rating?: ContentRating;
   /** Omit to leave unchanged; empty string clears; otherwise sets the studio name. */
   studio_name?: string;
 }
@@ -389,6 +394,8 @@ export interface AppSettings {
   private_mode?: boolean;
   /** Tags that hide matching library / browse cards (R44). */
   blocked_tags?: string[];
+  /** Default library ceiling for SFW / NSFW / Explicit (R31). */
+  default_max_content_rating?: ContentRating;
   /** Auto-export library DB backups into `{data_dir}/backups` (R17). */
   scheduled_backup_enabled?: boolean;
   /** Hours between scheduled backups (default 24, clamped 1–168). */
@@ -603,6 +610,8 @@ export interface SceneFilter {
   performer_cup?: string;
   /** V2 BodyMatch: scenes with a performer of this hair color. */
   performer_hair?: string;
+  /** Maximum content rating to include (R31). */
+  max_content_rating?: ContentRating;
 }
 
 export type CollectionType = "collection" | "watchlist" | "smart";

@@ -1532,6 +1532,54 @@ impl Database {
         Ok(out)
     }
 
+    fn attach_content_ratings(&self, scenes: &mut [Scene]) -> AppResult<()> {
+        if scenes.is_empty() {
+            return Ok(());
+        }
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        for scene in scenes.iter_mut() {
+            let raw: Option<String> = conn
+                .query_row(
+                    "SELECT content_rating FROM scenes WHERE id = ?1",
+                    params![scene.id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            scene.content_rating =
+                crate::models::ContentRating::parse(raw.as_deref().unwrap_or("nsfw"));
+        }
+        Ok(())
+    }
+
+    fn settings_max_content_rating(&self) -> crate::models::ContentRating {
+        self.get_settings()
+            .map(|s| s.default_max_content_rating)
+            .unwrap_or_default()
+    }
+
+    pub fn set_scene_content_rating(
+        &self,
+        id: &str,
+        rating: crate::models::ContentRating,
+    ) -> AppResult<Scene> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let changed = conn.execute(
+            "UPDATE scenes SET content_rating = ?2 WHERE id = ?1",
+            params![id, rating.as_str()],
+        )?;
+        drop(conn);
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("scene {id}")));
+        }
+        self.get_scene(id)
+    }
+
     /// List scenes matching a filter (used by the library UI filter bar).
     pub fn list_scenes_with_filter(
         &self,
@@ -1539,6 +1587,11 @@ impl Database {
         limit: Option<i64>,
         offset: Option<i64>,
     ) -> AppResult<Vec<Scene>> {
+        // Resolve the rating ceiling before taking the connection lock —
+        // `get_settings` needs the same mutex.
+        let max_rating = filter
+            .max_content_rating
+            .unwrap_or_else(|| self.settings_max_content_rating());
         let conn = self
             .conn
             .lock()
@@ -1570,6 +1623,7 @@ impl Database {
         if let Some(min_rating) = filter.min_rating {
             conditions.push(format!("scenes.rating >= {min_rating}"));
         }
+        conditions.push(max_rating.sql_at_most("scenes.content_rating"));
         if let Some(min_file_size) = filter.min_file_size {
             conditions.push(format!("scenes.file_size >= {min_file_size}"));
         }
@@ -1725,6 +1779,7 @@ impl Database {
                 date: None,
                 stash_id: None,
                 stashdb_updated_at: None,
+                content_rating: crate::models::ContentRating::Nsfw,
                 rating,
                 performers,
                 tags,
@@ -1737,6 +1792,9 @@ impl Database {
                 height,
             });
         }
+        drop(stmt);
+        drop(conn);
+        self.attach_content_ratings(&mut result)?;
         Ok(result)
     }
 
@@ -2171,6 +2229,7 @@ impl Database {
                 date: None,
                 stash_id: None,
                 stashdb_updated_at: None,
+                content_rating: crate::models::ContentRating::Nsfw,
                 rating,
                 performers,
                 tags,
@@ -2183,6 +2242,10 @@ impl Database {
                 height,
             });
         }
+        drop(conn);
+        self.attach_content_ratings(&mut result)?;
+        let max = self.settings_max_content_rating();
+        result.retain(|scene| scene.content_rating.rank() <= max.rank());
         Ok(result)
     }
 
@@ -2240,6 +2303,7 @@ impl Database {
                     date: None,
                     stash_id: None,
                     stashdb_updated_at: None,
+                    content_rating: crate::models::ContentRating::Nsfw,
                     rating,
                     performers,
                     tags,
@@ -2721,6 +2785,7 @@ impl Database {
                 date: None,
                 stash_id: None,
                 stashdb_updated_at: None,
+                content_rating: crate::models::ContentRating::Nsfw,
                 rating,
                 performers,
                 tags,
@@ -2733,6 +2798,11 @@ impl Database {
                 height,
             });
         }
+        drop(stmt);
+        drop(conn);
+        self.attach_content_ratings(&mut result)?;
+        let max = self.settings_max_content_rating();
+        result.retain(|scene| scene.content_rating.rank() <= max.rank());
         Ok(result)
     }
 
@@ -2878,6 +2948,16 @@ impl Database {
             .as_deref()
             .and_then(|p| std::fs::metadata(p).ok())
             .map(|m| m.len());
+        let content_rating = {
+            let raw: Option<String> = conn
+                .query_row(
+                    "SELECT content_rating FROM scenes WHERE id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            crate::models::ContentRating::parse(raw.as_deref().unwrap_or("nsfw"))
+        };
         Ok(Scene {
             id,
             title,
@@ -2900,6 +2980,7 @@ impl Database {
             height,
             stash_id,
             stashdb_updated_at,
+            content_rating,
         })
     }
 
@@ -3019,6 +3100,7 @@ impl Database {
                 height,
                 stash_id: None,
                 stashdb_updated_at: None,
+                content_rating: crate::models::ContentRating::Nsfw,
             });
         }
         Ok(scenes)
@@ -3827,6 +3909,7 @@ impl Database {
                     date: None,
                     stash_id: None,
                     stashdb_updated_at: None,
+                content_rating: crate::models::ContentRating::Nsfw,
                     rating: None,
                     performers,
                     tags,
@@ -4803,5 +4886,34 @@ mod tests {
         db.set_download_start_after(&job.id, Some(&past)).unwrap();
         let claimed = db.claim_next_pending_download().unwrap().unwrap();
         assert_eq!(claimed.id, job.id);
+    }
+
+    #[test]
+    fn content_rating_filter_hides_higher_ratings() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let sfw = test_scene(&db, "safe", None);
+        let explicit = test_scene(&db, "hard", None);
+        db.set_scene_content_rating(&sfw, crate::models::ContentRating::Sfw)
+            .unwrap();
+        db.set_scene_content_rating(&explicit, crate::models::ContentRating::Explicit)
+            .unwrap();
+
+        let only_sfw = db
+            .list_scenes_with_filter(
+                &crate::models::SceneFilter {
+                    max_content_rating: Some(crate::models::ContentRating::Sfw),
+                    ..Default::default()
+                },
+                None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(only_sfw.len(), 1);
+        assert_eq!(only_sfw[0].id, sfw);
+        assert_eq!(
+            db.get_scene(&explicit).unwrap().content_rating,
+            crate::models::ContentRating::Explicit
+        );
     }
 }

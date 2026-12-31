@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api/client";
-import type { Scene } from "@/lib/types";
+import type { ContentRating, Scene } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Star, X } from "lucide-react";
@@ -32,6 +32,7 @@ function SceneEditForm({
   const [renameFile, setRenameFile] = useState(false);
   const [notes, setNotes] = useState(scene.notes ?? "");
   const [rating, setRating] = useState(scene.rating ?? 0);
+  const [contentRating, setContentRating] = useState<ContentRating>(scene.content_rating ?? "nsfw");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -106,6 +107,7 @@ function SceneEditForm({
         rename_file: renameFile,
         notes: notes.trim() || undefined,
         rating,
+        content_rating: contentRating,
         studio_name: studioName.trim(),
       });
       onSaved(updated);
@@ -202,6 +204,20 @@ function SceneEditForm({
               <option key={name} value={name} />
             ))}
           </datalist>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs text-[var(--color-muted-foreground)]">
+            Content rating
+          </label>
+          <select
+            className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1.5 text-sm"
+            value={contentRating}
+            onChange={(e) => setContentRating(e.target.value as ContentRating)}
+          >
+            <option value="sfw">SFW</option>
+            <option value="nsfw">NSFW</option>
+            <option value="explicit">Explicit</option>
+          </select>
         </div>
         <div>
           <label className="mb-1 block text-xs text-[var(--color-muted-foreground)]">Notes</label>

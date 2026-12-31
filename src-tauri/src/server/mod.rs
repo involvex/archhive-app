@@ -82,6 +82,7 @@ struct ScenesQuery {
     hide_watched: Option<bool>,
     cup_size: Option<String>,
     hair_color: Option<String>,
+    max_content_rating: Option<String>,
 }
 
 /// Resolve LIMIT/OFFSET from either classic `limit`/`offset` or `page`/`per_page` aliases.
@@ -118,6 +119,9 @@ fn scenes_query_wants_filter(q: &ScenesQuery) -> bool {
         || q.hair_color
             .as_deref()
             .is_some_and(|s| !s.trim().is_empty())
+        || q.max_content_rating
+            .as_deref()
+            .is_some_and(|s| !s.trim().is_empty())
 }
 
 fn scene_filter_from_query(q: &ScenesQuery) -> crate::models::SceneFilter {
@@ -138,6 +142,10 @@ fn scene_filter_from_query(q: &ScenesQuery) -> crate::models::SceneFilter {
             .as_ref()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty()),
+        max_content_rating: q
+            .max_content_rating
+            .as_deref()
+            .map(crate::models::ContentRating::parse),
         ..Default::default()
     }
 }
@@ -1030,6 +1038,7 @@ async fn update_scene(
             body.notes.as_deref(),
             body.rating,
             body.studio_name.as_deref(),
+            body.content_rating,
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(Json(serde_json::json!(scene)))

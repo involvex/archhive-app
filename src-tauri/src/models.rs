@@ -378,6 +378,54 @@ pub struct Scene {
     /// Last StashDB enrichment timestamp (RFC3339).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stashdb_updated_at: Option<String>,
+    /// SFW / NSFW / Explicit (R31). Missing values deserialize as NSFW.
+    #[serde(default)]
+    pub content_rating: ContentRating,
+}
+
+/// Library content rating used by R31 filters and the Explicit PIN gate.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentRating {
+    Sfw,
+    #[default]
+    Nsfw,
+    Explicit,
+}
+
+impl ContentRating {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "sfw" => Self::Sfw,
+            "explicit" => Self::Explicit,
+            _ => Self::Nsfw,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sfw => "sfw",
+            Self::Nsfw => "nsfw",
+            Self::Explicit => "explicit",
+        }
+    }
+
+    pub fn rank(self) -> u8 {
+        match self {
+            Self::Sfw => 0,
+            Self::Nsfw => 1,
+            Self::Explicit => 2,
+        }
+    }
+
+    /// SQL predicate limiting `scenes.content_rating` to this maximum.
+    pub fn sql_at_most(self, column: &str) -> String {
+        match self {
+            Self::Sfw => format!("COALESCE({column}, 'nsfw') = 'sfw'"),
+            Self::Nsfw => format!("COALESCE({column}, 'nsfw') IN ('sfw', 'nsfw')"),
+            Self::Explicit => "1=1".to_string(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -722,6 +770,9 @@ pub struct AppSettings {
     /// `rec_excluded_tags` (recommendation ranking only).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub blocked_tags: Vec<String>,
+    /// Default library ceiling for SFW / NSFW / Explicit (R31).
+    #[serde(default)]
+    pub default_max_content_rating: ContentRating,
 }
 
 fn default_phash_threshold() -> u8 {
@@ -995,6 +1046,7 @@ impl Default for AppSettings {
             app_lock_timeout_mins: default_app_lock_timeout_mins(),
             private_mode: false,
             blocked_tags: Vec::new(),
+            default_max_content_rating: ContentRating::Nsfw,
         }
     }
 }
@@ -1045,6 +1097,8 @@ pub struct UpdateSceneRequest {
     pub notes: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content_rating: Option<ContentRating>,
     /// `None` leaves `studio_name` unchanged; `Some("")` clears it; otherwise sets trimmed name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub studio_name: Option<String>,
@@ -1284,6 +1338,9 @@ pub struct SceneFilter {
     /// V2 BodyMatch: only scenes with a performer of this hair color.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub performer_hair: Option<String>,
+    /// Maximum content rating to include (R31). None means no extra cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_content_rating: Option<ContentRating>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

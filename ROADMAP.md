@@ -12,7 +12,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R31, R38–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R38–R40 Wave 2 leftovers (see Wave 2 table)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -30,6 +30,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R34 Save to Movies / Gallery — on-device scene copies into public Movies/Pictures via MediaStore, then the share sheet opens (PR #75; device check passed)
 - [x] R35 ACTION_VIEW share intent — manifest VIEW filters for http(s) and video files; shared videos copy into the library; on-device open still a user check
 - [x] R37 LAN rate limiting + audit log — queue mutations token-bucket limited (429 + Retry-After); mutating LAN calls logged to LogBuffer
+- [x] R31 SFW / NSFW / Explicit content rating — `MIGRATION_024` `scenes.content_rating`; filter + settings default; Explicit needs unlocked App Lock
 - [x] API 24-28 runtime storage permission request (R34 follow-up) — Save to Movies asks for `WRITE_EXTERNAL_STORAGE` on tap, resumes on grant, and reports denial; API 29+ unchanged
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
@@ -153,21 +154,21 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 
 These are deliberately **not** promised as quick wins. Each needs the named blocker resolved first.
 
-| ID  | Item                                                 | Source      | Effort | Blocker                                                                     | Done when                                                             |
-| --- | ---------------------------------------------------- | ----------- | ------ | --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| R31 | SFW / NSFW / Explicit content rating                 | #24         | L      | `MIGRATION_023` + model mirror (`models.rs`/`types.ts`) + filter + PIN gate | Content rating set/filtered; per-session default; PIN enforcement     |
-| R32 | ~~"Start after HH:MM" on pending jobs~~ **done**     | #19         | M      | —                                                                           | Scheduled job stays deferred until its time, then starts              |
-| R33 | ~~Subtitle fetch + `<track>` display~~ **done**      | #38         | M      | —                                                                           | `.vtt` sidecar fetched; player language picker; LAN serves it         |
-| R34 | ~~Save to Movies / Gallery~~ **done**                | #51         | M      | —                                                                           | On-device scene exported to public Movies with share                  |
-| R35 | ~~`ACTION_VIEW` share intent~~ **done**              | #47         | S      | —                                                                           | Shared media URL/file opens ArcHive                                   |
-| R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                           | Ongoing notification has pause/cancel; grouped summary                |
-| R37 | ~~LAN rate limiting + audit log~~ **done**           | #37 tail    | M      | —                                                                           | Queue endpoints rate-limited; remote actions auditable                |
-| R38 | On-the-fly low-bandwidth LAN transcode               | #35 tail    | L      | New streaming pipeline + cache + cancellation                               | `?quality=low` serves a cached rendition                              |
-| R39 | Trash-with-restore + undo for bulk ops               | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity              | 30-day restore and undo toast for last bulk op                        |
-| R40 | Scheduled / auto-record favorited models             | #30 tail    | L      | New availability watcher + schedule subsystem                               | Favorited model recorded automatically when online in window          |
-| R49 | Read-only comments                                   | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API        | Opt-in per adapter; browse detail shows comments when enabled         |
-| R50 | ~~Optional encrypted cookie bundle~~ **done**        | Hentai-Park | M      | —                                                                           | Default library zip unchanged; cookie export refuses without password |
-| R51 | Android screenshot block                             | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on                   | Screenshots blocked when lock/private mode active (user device check) |
+| ID  | Item                                                 | Source      | Effort | Blocker                                                              | Done when                                                             |
+| --- | ---------------------------------------------------- | ----------- | ------ | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| R31 | ~~SFW / NSFW / Explicit content rating~~ **done**    | #24         | L      | —                                                                    | Content rating set/filtered; per-session default; PIN enforcement     |
+| R32 | ~~"Start after HH:MM" on pending jobs~~ **done**     | #19         | M      | —                                                                    | Scheduled job stays deferred until its time, then starts              |
+| R33 | ~~Subtitle fetch + `<track>` display~~ **done**      | #38         | M      | —                                                                    | `.vtt` sidecar fetched; player language picker; LAN serves it         |
+| R34 | ~~Save to Movies / Gallery~~ **done**                | #51         | M      | —                                                                    | On-device scene exported to public Movies with share                  |
+| R35 | ~~`ACTION_VIEW` share intent~~ **done**              | #47         | S      | —                                                                    | Shared media URL/file opens ArcHive                                   |
+| R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                    | Ongoing notification has pause/cancel; grouped summary                |
+| R37 | ~~LAN rate limiting + audit log~~ **done**           | #37 tail    | M      | —                                                                    | Queue endpoints rate-limited; remote actions auditable                |
+| R38 | On-the-fly low-bandwidth LAN transcode               | #35 tail    | L      | New streaming pipeline + cache + cancellation                        | `?quality=low` serves a cached rendition                              |
+| R39 | Trash-with-restore + undo for bulk ops               | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity       | 30-day restore and undo toast for last bulk op                        |
+| R40 | Scheduled / auto-record favorited models             | #30 tail    | L      | New availability watcher + schedule subsystem                        | Favorited model recorded automatically when online in window          |
+| R49 | Read-only comments                                   | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API | Opt-in per adapter; browse detail shows comments when enabled         |
+| R50 | ~~Optional encrypted cookie bundle~~ **done**        | Hentai-Park | M      | —                                                                    | Default library zip unchanged; cookie export refuses without password |
+| R51 | Android screenshot block                             | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on            | Screenshots blocked when lock/private mode active (user device check) |
 
 ---
 
