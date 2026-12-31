@@ -6,8 +6,9 @@
 # system packages are required at build and runtime until a GUI-free feature
 # split lands.
 
-# Tauri 2.12+ / rusqlite 0.41 / zip 9 need rustc >= 1.90 (1.85 fails resolve).
-ARG RUST_VERSION=1.90
+# Tauri 2.13 needs rustc >= 1.92; tauri-plugin-dialog 2.9 needs >= 1.94;
+# cargo-platform 0.3.5 in the current lock needs >= 1.97. 1.92 is insufficient.
+ARG RUST_VERSION=1.97
 ARG BUN_VERSION=1.2.5
 
 # ---------- Frontend (lan-ui) ----------
