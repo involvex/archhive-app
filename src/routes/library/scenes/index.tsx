@@ -547,6 +547,42 @@ function ScenesPage() {
     }
   }
 
+  function showTrashUndo(ids: string[]) {
+    toast(
+      (t) => (
+        <span className="flex items-center gap-2">
+          Moved {ids.length === 1 ? "to trash" : `${ids.length} scenes to trash`}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => {
+              toast.dismiss(t.id);
+              void Promise.all(ids.map((id) => api.restoreScene(id))).then(() => refresh());
+            }}
+          >
+            Undo
+          </button>
+        </span>
+      ),
+      { duration: 8000 },
+    );
+  }
+
+  async function deleteSelection() {
+    const ids = [...selectedIds];
+    if (ids.length === 0) return;
+    try {
+      for (const id of ids) {
+        await api.deleteScene(id, true);
+        handleDeleted(id);
+      }
+      setSelectedIds(new Set());
+      showTrashUndo(ids);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   async function confirmDelete(deleteFiles: boolean) {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -555,24 +591,7 @@ function ScenesPage() {
       await api.deleteScene(deletedId, deleteFiles);
       handleDeleted(deletedId);
       setDeleteTarget(null);
-      toast(
-        (t) => (
-          <span className="flex items-center gap-2">
-            Moved to trash
-            <button
-              type="button"
-              className="font-medium underline"
-              onClick={() => {
-                toast.dismiss(t.id);
-                void api.restoreScene(deletedId).then(() => refresh());
-              }}
-            >
-              Undo
-            </button>
-          </span>
-        ),
-        { duration: 8000 },
-      );
+      showTrashUndo([deletedId]);
     } catch (e) {
       console.error(e);
     } finally {
@@ -797,6 +816,7 @@ function ScenesPage() {
             .finally(() => setBulkCollectionOpen(true));
         }}
         onOptimize={() => setOptimizeIds([...selectedIds])}
+        onDelete={() => void deleteSelection()}
       />
 
       <div className="flex items-center gap-2">

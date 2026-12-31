@@ -59,7 +59,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       },
       {
         type: "added",
-        text: "Trash: deleted scenes stay recoverable for 30 days, with Undo on the library delete toast and restore over LAN",
+        text: "Trash: deleted scenes stay recoverable for 30 days, with Undo on single and bulk library deletes and restore over LAN",
       },
     ],
   },

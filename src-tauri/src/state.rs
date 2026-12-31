@@ -48,6 +48,8 @@ pub struct AppState {
     scheduled_backup_running: Arc<Mutex<bool>>,
     /// Scene ids currently encoding a `{stem}.low.mp4` LAN rendition.
     low_rendition_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Prevent overlapping 30-day trash purges on the background tick.
+    trash_purge_running: Arc<Mutex<bool>>,
     runtime: AppRuntime,
 }
 
@@ -123,6 +125,7 @@ impl AppState {
             scheduled_backup_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_running: Arc::new(Mutex::new(false)),
             low_rendition_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            trash_purge_running: Arc::new(Mutex::new(false)),
             runtime,
         })
     }
@@ -915,17 +918,28 @@ impl AppState {
     }
 
     pub fn purge_expired_trash(&self) -> AppResult<u32> {
-        let cutoff = (chrono::Utc::now()
-            - chrono::Duration::days(crate::library::trash::RETENTION_DAYS))
-        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-        let ids = self.db.expired_trash_ids(&cutoff)?;
-        let mut purged = 0u32;
-        for id in ids {
-            crate::library::trash::purge_trash_dir(&self.data_dir, &id);
-            self.db.hard_delete_scene(&id)?;
-            purged += 1;
+        {
+            let mut running = self.trash_purge_running.lock();
+            if *running {
+                return Ok(0);
+            }
+            *running = true;
         }
-        Ok(purged)
+        let result = (|| {
+            let cutoff = (chrono::Utc::now()
+                - chrono::Duration::days(crate::library::trash::RETENTION_DAYS))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let ids = self.db.expired_trash_ids(&cutoff)?;
+            let mut purged = 0u32;
+            for id in ids {
+                crate::library::trash::purge_trash_dir(&self.data_dir, &id);
+                self.db.hard_delete_scene(&id)?;
+                purged += 1;
+            }
+            Ok(purged)
+        })();
+        *self.trash_purge_running.lock() = false;
+        result
     }
 
     pub fn ensure_performer(&self, name: &str) -> AppResult<Performer> {

@@ -38,6 +38,18 @@ fn sidecar_candidates(video: &Path) -> Vec<PathBuf> {
         ] {
             out.push(parent.join(name));
         }
+        if let Ok(entries) = std::fs::read_dir(parent) {
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else {
+                    continue;
+                };
+                let lower = name.to_ascii_lowercase();
+                if name.starts_with(stem) && (lower.ends_with(".vtt") || lower.ends_with(".srt")) {
+                    out.push(entry.path());
+                }
+            }
+        }
     }
     out
 }
@@ -126,15 +138,19 @@ mod tests {
         std::fs::create_dir_all(&lib).unwrap();
         let video = lib.join("clip.mp4");
         let thumb = lib.join("clip.jpg");
+        let subs = lib.join("clip.en.vtt");
         std::fs::write(&video, b"video").unwrap();
         std::fs::write(&thumb, b"thumb").unwrap();
+        std::fs::write(&subs, b"subs").unwrap();
 
         stash_scene_files(tmp.path(), "s1", Some(&video), "2026-01-01T00:00:00Z").unwrap();
         assert!(!video.exists());
         assert!(!thumb.exists());
+        assert!(!subs.exists());
 
         restore_scene_files(tmp.path(), "s1").unwrap();
         assert_eq!(std::fs::read(&video).unwrap(), b"video");
         assert_eq!(std::fs::read(&thumb).unwrap(), b"thumb");
+        assert_eq!(std::fs::read(&subs).unwrap(), b"subs");
     }
 }
