@@ -385,6 +385,7 @@ pub fn run() {
             commands::set_tag_parent,
             commands::resolve_standalone,
             commands::resolve_media_details,
+            commands::resolve_media_comments,
             commands::resolve_stream_url,
             commands::resolve_livestream,
             commands::record_livestream,

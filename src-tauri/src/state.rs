@@ -1507,6 +1507,8 @@ impl AppState {
             crate::downloads::rate_limit::normalize_rate_limit(next.download_rate_limit.as_deref())
                 .map_err(crate::error::AppError::InvalidInput)?;
         next.blocked_tags = crate::models::normalize_blocked_tags(&next.blocked_tags);
+        next.readonly_comment_sites =
+            crate::models::normalize_comment_sites(&next.readonly_comment_sites);
         next.watch_folder_extensions =
             crate::library::watch::normalize_extensions(&next.watch_folder_extensions);
         next.scheduled_backup_interval_hours = next.scheduled_backup_interval_hours.clamp(1, 168);
@@ -2551,6 +2553,58 @@ impl AppState {
             }
         }
         self.resolve_media_details_ytdlp(url, site_id).await
+    }
+
+    /// Read-only comments for a media URL (R49). Pure read: no DB writes, no
+    /// recents/history side effects, so it is safe in incognito sessions and
+    /// behind App Lock (the caller already passed those gates). When the
+    /// master switch is off or the detected site is not opted in, returns
+    /// `supported: false` without any network fetch.
+    pub async fn resolve_media_comments(
+        &self,
+        url: &str,
+    ) -> AppResult<crate::models::MediaCommentsResult> {
+        let url = url.trim();
+        if url.is_empty() {
+            return Err(crate::error::AppError::InvalidInput(
+                "url is required".into(),
+            ));
+        }
+        let site_id = self
+            .sites
+            .detect(url)
+            .unwrap_or_else(|| "generic_ytdlp".to_string());
+        let settings = self.get_settings().unwrap_or_default();
+        if !crate::models::readonly_comments_enabled(&settings, &site_id) {
+            return Ok(crate::models::MediaCommentsResult {
+                comments: Vec::new(),
+                supported: false,
+            });
+        }
+        if crate::sites::comments::SCRAPED_COMMENT_SITES.contains(&site_id.as_str()) {
+            let html = self.site_ctx.fetch_html(url, &site_id).await?;
+            let comments = crate::sites::comments::scrape_comments(&site_id, &html);
+            return Ok(crate::models::MediaCommentsResult {
+                comments,
+                supported: true,
+            });
+        }
+        if crate::sites::comments::YTDLP_COMMENT_SITES.contains(&site_id.as_str()) {
+            let runner = crate::sites::yt_dlp::SidecarRunner::new(self.site_ctx.app().clone());
+            let cookies = self.site_ctx.cookie_file_for_site(&site_id);
+            let json = runner
+                .resolve_media_json_with_comments(url, cookies.as_deref())
+                .await?;
+            let comments = crate::sites::comments::parse_ytdlp_comments(&json);
+            return Ok(crate::models::MediaCommentsResult {
+                comments,
+                supported: true,
+            });
+        }
+        Ok(crate::models::MediaCommentsResult {
+            comments: Vec::new(),
+            supported: false,
+        })
     }
 
     fn page_details_item(

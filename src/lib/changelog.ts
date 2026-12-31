@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Read-only comments: opt in per site under Settings → Privacy, then browse and scene details list comments fetched from the source site as plain text — no posting, voting, or replies",
+      },
+      {
+        type: "added",
         text: "Android Save to Movies / Gallery: on-device scenes copy into public Movies or Pictures via MediaStore, then the system share sheet opens",
       },
       {

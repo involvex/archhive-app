@@ -788,6 +788,81 @@ pub struct AppSettings {
     /// Room page URLs to watch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub auto_record_urls: Vec<String>,
+    /// Read-only comments master opt-in (R49). Off by default: enabling it
+    /// makes browse/scene detail views fetch site comments over the network.
+    #[serde(default)]
+    pub show_readonly_comments: bool,
+    /// Site ids (adapter ids) allowed to serve read-only comments (R49).
+    /// Empty = no site opted in, even when `show_readonly_comments` is on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub readonly_comment_sites: Vec<String>,
+}
+
+/// One read-only site comment (R49). Plain text only — never HTML — so the
+/// UI can render it as a text node without any sanitizer.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MediaComment {
+    pub author: String,
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub likes: Option<u32>,
+}
+
+/// Result of a read-only comments fetch (R49). `supported` is false when the
+/// feature is off, the site is not opted in, or the site has no comment
+/// source — the UI shows a muted note instead of an empty list. A supported
+/// site with no comments returns `supported: true` and an empty list.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MediaCommentsResult {
+    #[serde(default)]
+    pub comments: Vec<MediaComment>,
+    #[serde(default)]
+    pub supported: bool,
+}
+
+/// Trim, lowercase, drop blanks, dedupe, cap at 32 site ids (R49).
+/// Site ids are adapter ids (`pornhub`, `youtube`, …) — lowercase ASCII.
+pub fn normalize_comment_sites(sites: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for raw in sites {
+        let key = raw.trim().to_ascii_lowercase();
+        if key.is_empty()
+            || !key
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            continue;
+        }
+        if !seen.insert(key.clone()) {
+            continue;
+        }
+        out.push(key);
+        if out.len() >= 32 {
+            break;
+        }
+    }
+    out
+}
+
+/// True when read-only comments may be fetched for `site_id` (R49):
+/// the master switch is on AND the site id is in the per-site opt-in list.
+/// Callers must check this before any network fetch so a disabled feature
+/// (or a site that never opted in) costs zero requests.
+pub fn readonly_comments_enabled(settings: &AppSettings, site_id: &str) -> bool {
+    if !settings.show_readonly_comments {
+        return false;
+    }
+    let wanted = site_id.trim().to_ascii_lowercase();
+    if wanted.is_empty() {
+        return false;
+    }
+    settings
+        .readonly_comment_sites
+        .iter()
+        .any(|s| s.trim().eq_ignore_ascii_case(&wanted))
 }
 
 fn default_auto_record_max_secs() -> u32 {
@@ -1071,6 +1146,8 @@ impl Default for AppSettings {
             auto_record_window_end: "23:59".into(),
             auto_record_max_secs: default_auto_record_max_secs(),
             auto_record_urls: Vec::new(),
+            show_readonly_comments: false,
+            readonly_comment_sites: Vec::new(),
         }
     }
 }
@@ -2016,5 +2093,70 @@ mod tests {
 
         let many: Vec<String> = (0..120).map(|i| format!("tag{i}")).collect();
         assert_eq!(normalize_blocked_tags(&many).len(), 100);
+    }
+
+    #[test]
+    fn readonly_comments_default_off_and_old_settings_parse() {
+        let defaults = AppSettings::default();
+        assert!(!defaults.show_readonly_comments);
+        assert!(defaults.readonly_comment_sites.is_empty());
+
+        // Older settings JSON without the R49 keys still parses (no migration).
+        let mut v = serde_json::to_value(&defaults).expect("serialize");
+        if let serde_json::Value::Object(ref mut map) = v {
+            map.remove("show_readonly_comments");
+            map.remove("readonly_comment_sites");
+        }
+        let parsed: AppSettings = serde_json::from_value(v).expect("deserialize without keys");
+        assert!(!parsed.show_readonly_comments);
+        assert!(parsed.readonly_comment_sites.is_empty());
+
+        // Empty site list is omitted on serialize (keeps settings diffs small).
+        let v = serde_json::to_value(&defaults).expect("serialize");
+        assert!(v.get("readonly_comment_sites").is_none());
+    }
+
+    #[test]
+    fn normalize_comment_sites_trims_lowercases_dedupes_and_filters() {
+        let input = vec![
+            " Pornhub ".into(),
+            "PORNHUB".into(),
+            "".into(),
+            "you tube".into(),
+            "../evil".into(),
+            "youtube".into(),
+        ];
+        assert_eq!(
+            normalize_comment_sites(&input),
+            vec!["pornhub".to_string(), "youtube".to_string()]
+        );
+
+        let many: Vec<String> = (0..40).map(|i| format!("site{i}")).collect();
+        assert_eq!(normalize_comment_sites(&many).len(), 32);
+    }
+
+    #[test]
+    fn readonly_comments_gate_needs_both_switch_and_site() {
+        let mut settings = AppSettings::default();
+        // Master switch off → nothing, even for a listed site.
+        settings.readonly_comment_sites = vec!["pornhub".into()];
+        assert!(!readonly_comments_enabled(&settings, "pornhub"));
+
+        // Switch on but site not listed → nothing.
+        settings.show_readonly_comments = true;
+        assert!(!readonly_comments_enabled(&settings, "youtube"));
+        assert!(!readonly_comments_enabled(&settings, ""));
+
+        // Both on → allowed, case-insensitively.
+        assert!(readonly_comments_enabled(&settings, "Pornhub"));
+        assert!(readonly_comments_enabled(&settings, " PORNHUB "));
+    }
+
+    #[test]
+    fn media_comments_result_defaults_to_unsupported_empty() {
+        let result: MediaCommentsResult =
+            serde_json::from_value(serde_json::json!({})).expect("parses");
+        assert!(!result.supported);
+        assert!(result.comments.is_empty());
     }
 }

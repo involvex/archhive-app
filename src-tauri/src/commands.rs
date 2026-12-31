@@ -482,6 +482,15 @@ pub async fn resolve_media_details(
     map_err(state.resolve_media_details(&url).await)
 }
 
+/// Read-only site comments for a media URL (R49). No writes anywhere.
+#[tauri::command]
+pub async fn resolve_media_comments(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+) -> CmdResult<crate::models::MediaCommentsResult> {
+    map_err(state.resolve_media_comments(&url).await)
+}
+
 #[tauri::command]
 pub async fn resolve_stream_url(state: State<'_, Arc<AppState>>, url: String) -> CmdResult<String> {
     map_err(state.resolve_stream_url(&url).await)
