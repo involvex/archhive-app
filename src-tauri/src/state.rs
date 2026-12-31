@@ -46,6 +46,8 @@ pub struct AppState {
     scheduled_backup_last_message: Arc<Mutex<Option<String>>>,
     /// Prevent overlapping VACUUM INTO runs (manual + scheduled).
     scheduled_backup_running: Arc<Mutex<bool>>,
+    /// Scene ids currently encoding a `{stem}.low.mp4` LAN rendition.
+    low_rendition_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
     runtime: AppRuntime,
 }
 
@@ -120,6 +122,7 @@ impl AppState {
             watch_folder_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_running: Arc::new(Mutex::new(false)),
+            low_rendition_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
             runtime,
         })
     }
@@ -2788,6 +2791,52 @@ impl AppState {
             2,
         )
         .await
+    }
+
+    /// Ensure a cached `{stem}.low.mp4` exists. Returns the path when ready,
+    /// or `Ok(None)` when a single-flight encode was started / is already running.
+    pub fn ensure_low_rendition(&self, scene_id: &str, video: &Path) -> AppResult<Option<PathBuf>> {
+        let dest = crate::media::ffmpeg::low_rendition_path(video);
+        if dest.is_file() {
+            return Ok(Some(dest));
+        }
+        {
+            let mut inflight = self.low_rendition_inflight.lock();
+            if !inflight.insert(scene_id.to_string()) {
+                return Ok(None);
+            }
+        }
+        let runtime = self.runtime.clone();
+        let inflight = self.low_rendition_inflight.clone();
+        let scene_key = scene_id.to_string();
+        let input = video.to_path_buf();
+        let output = dest.clone();
+        let duration = self.db.get_scene(scene_id).ok().and_then(|s| s.duration);
+        tokio::spawn(async move {
+            let tmp = crate::media::ffmpeg::transcode_temp_path(&input);
+            let ffmpeg = crate::media::FfmpegProcessor::new(runtime.clone());
+            let result = ffmpeg
+                .transcode(&input, &tmp, 480, duration, None::<fn(Option<f32>)>)
+                .await;
+            if result.is_ok() {
+                let _ = std::fs::rename(&tmp, &output);
+            } else {
+                let _ = std::fs::remove_file(&tmp);
+            }
+            inflight.lock().remove(&scene_key);
+            runtime.emit(
+                "library:transcode-progress",
+                &crate::models::TranscodeProgress {
+                    scene_id: scene_key,
+                    index: 0,
+                    total: 1,
+                    fraction: Some(1.0),
+                    phase: "done".into(),
+                    message: None,
+                },
+            );
+        });
+        Ok(None)
     }
 
     /// Re-encode selected scenes to H.264+AAC MP4 (R25 Optimize / transcode).

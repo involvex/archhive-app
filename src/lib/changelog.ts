@@ -53,6 +53,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "Content ratings: scenes can be marked SFW, NSFW, or Explicit; library lists honor a settings ceiling, and Explicit stays hidden while App Lock is engaged",
       },
+      {
+        type: "added",
+        text: "LAN data-saver playback: `?quality=low` serves a cached 480p rendition and starts a single encode when the cache is missing",
+      },
     ],
   },
   {

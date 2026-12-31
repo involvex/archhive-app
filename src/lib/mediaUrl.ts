@@ -22,6 +22,13 @@ function tokenQuery(token: string | undefined): string {
   return token ? `?token=${encodeURIComponent(token)}` : "";
 }
 
+function mediaApiQuery(token: string | undefined): string {
+  const parts: string[] = [];
+  if (token) parts.push(`token=${encodeURIComponent(token)}`);
+  if (wantsDataSaverThumbs()) parts.push("quality=low");
+  return parts.length ? `?${parts.join("&")}` : "";
+}
+
 function tokenAmp(token: string | undefined): string {
   return token ? `&token=${encodeURIComponent(token)}` : "";
 }
@@ -202,7 +209,7 @@ export function sceneMediaUrl(scene: Scene): string | undefined {
   const { settings } = useSettingsStore.getState();
 
   if (shouldUseRemoteApi()) {
-    return remoteMediaUrl(`/api/scenes/${scene.id}/media`, tokenQuery(remoteAuthToken()));
+    return remoteMediaUrl(`/api/scenes/${scene.id}/media`, mediaApiQuery(remoteAuthToken()));
   }
 
   // Vault files sit outside the library: the LAN listener only serves them
@@ -211,20 +218,20 @@ export function sceneMediaUrl(scene: Scene): string | undefined {
   if (isVaultMediaPath(scene.path)) {
     if (!vaultUnlocked) return undefined;
     if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
-      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${tokenQuery(lanAuthToken())}`;
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${mediaApiQuery(lanAuthToken())}`;
     }
     return convertFileSrc(scene.path);
   }
 
   if (getAppRuntime() === "desktop-tauri") {
     if (settings.lan_enabled) {
-      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${tokenQuery(lanAuthToken())}`;
+      return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${mediaApiQuery(lanAuthToken())}`;
     }
     return convertFileSrc(scene.path);
   }
 
   if (getAppRuntime() === "mobile-tauri" && hasLocalBackend()) {
-    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${tokenQuery(lanAuthToken())}`;
+    return `http://127.0.0.1:${settings.lan_port}/api/scenes/${scene.id}/media${mediaApiQuery(lanAuthToken())}`;
   }
 
   return undefined;

@@ -12,7 +12,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R38–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R39–R40 Wave 2 leftovers (see Wave 2 table)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -31,6 +31,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R35 ACTION_VIEW share intent — manifest VIEW filters for http(s) and video files; shared videos copy into the library; on-device open still a user check
 - [x] R37 LAN rate limiting + audit log — queue mutations token-bucket limited (429 + Retry-After); mutating LAN calls logged to LogBuffer
 - [x] R31 SFW / NSFW / Explicit content rating — `MIGRATION_024` `scenes.content_rating`; filter + settings default; Explicit needs unlocked App Lock
+- [x] R38 On-the-fly low-bandwidth LAN transcode — `?quality=low` serves cached `{stem}.low.mp4`; first request returns 503 while encoding
 - [x] API 24-28 runtime storage permission request (R34 follow-up) — Save to Movies asks for `WRITE_EXTERNAL_STORAGE` on tap, resumes on grant, and reports denial; API 29+ unchanged
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses

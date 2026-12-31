@@ -412,6 +412,16 @@ pub fn scale_filter(max_height: u32) -> String {
     format!("scale=-2:'min({max_height},ih)'")
 }
 
+/// Cached low-bandwidth LAN rendition (`{stem}.low.mp4`). Distinct from
+/// `{stem}.lq.jpg` thumbnail sidecars.
+pub fn low_rendition_path(input: &Path) -> PathBuf {
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("video");
+    input.with_file_name(format!("{stem}.low.mp4"))
+}
+
 /// Temp encode target next to the source video.
 pub fn transcode_temp_path(input: &Path) -> PathBuf {
     let stem = input
@@ -439,8 +449,8 @@ pub fn optimized_output_path(input: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::{
-        build_hls_download_args, optimized_output_path, original_backup_path, parse_ffmpeg_time,
-        scale_filter, transcode_temp_path,
+        build_hls_download_args, low_rendition_path, optimized_output_path, original_backup_path,
+        parse_ffmpeg_time, scale_filter, transcode_temp_path,
     };
     use std::path::Path;
 
@@ -512,6 +522,13 @@ mod tests {
             .any(|w| w[0] == "-i" && w[1].contains("/a.m3u8")));
         assert!(args.windows(2).any(|w| w[0] == "-map" && w[1] == "0:v:0"));
         assert!(args.windows(2).any(|w| w[0] == "-map" && w[1] == "1:a:0?"));
+    }
+
+    #[test]
+    fn low_rendition_does_not_collide_with_lq_thumb() {
+        let path = low_rendition_path(Path::new("/lib/clip.mkv"));
+        assert!(path.ends_with("clip.low.mp4"));
+        assert!(!path.to_string_lossy().contains(".lq."));
     }
 
     #[test]

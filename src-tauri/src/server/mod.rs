@@ -1236,9 +1236,15 @@ async fn url_subtitle_vtt(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+#[derive(Deserialize)]
+struct SceneMediaQuery {
+    quality: Option<String>,
+}
+
 async fn scene_media(
     State(state): State<ApiState>,
     Path(id): Path<String>,
+    Query(query): Query<SceneMediaQuery>,
     headers: axum::http::HeaderMap,
 ) -> Result<Response, StatusCode> {
     let scene = state
@@ -1266,8 +1272,28 @@ async fn scene_media(
     } else if !canonical_file.starts_with(&library_root) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let mut response = serve_file_with_range(&canonical_file, &headers).await?;
-    if streaming::is_video_path(&canonical_file) {
+    let serve_path = if query
+        .quality
+        .as_deref()
+        .is_some_and(|q| q.eq_ignore_ascii_case("low"))
+    {
+        match state.app.ensure_low_rendition(&id, &canonical_file) {
+            Ok(Some(low)) => low.canonicalize().unwrap_or(low),
+            Ok(None) => {
+                let mut response =
+                    (StatusCode::SERVICE_UNAVAILABLE, "low rendition encoding").into_response();
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+                return Ok(response);
+            }
+            Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+        }
+    } else {
+        canonical_file.clone()
+    };
+    let mut response = serve_file_with_range(&serve_path, &headers).await?;
+    if streaming::is_video_path(&serve_path) {
         if let Ok(cd) = HeaderValue::from_str("inline") {
             response
                 .headers_mut()
