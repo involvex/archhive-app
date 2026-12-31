@@ -57,6 +57,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "LAN data-saver playback: `?quality=low` serves a cached 480p rendition and starts a single encode when the cache is missing",
       },
+      {
+        type: "added",
+        text: "Trash: deleted scenes stay recoverable for 30 days, with Undo on the library delete toast and restore over LAN",
+      },
     ],
   },
   {

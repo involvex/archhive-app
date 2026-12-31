@@ -899,7 +899,33 @@ impl AppState {
     }
 
     pub fn delete_scene(&self, id: &str, delete_files: bool) -> AppResult<()> {
-        self.db.delete_scene(id, delete_files)
+        let scene = self.db.get_scene(id)?;
+        self.db.delete_scene(id, delete_files)?;
+        if delete_files {
+            let deleted_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let video = scene.path.as_deref().map(std::path::Path::new);
+            crate::library::trash::stash_scene_files(&self.data_dir, id, video, &deleted_at)?;
+        }
+        Ok(())
+    }
+
+    pub fn restore_scene(&self, id: &str) -> AppResult<()> {
+        crate::library::trash::restore_scene_files(&self.data_dir, id)?;
+        self.db.restore_scene(id)
+    }
+
+    pub fn purge_expired_trash(&self) -> AppResult<u32> {
+        let cutoff = (chrono::Utc::now()
+            - chrono::Duration::days(crate::library::trash::RETENTION_DAYS))
+        .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let ids = self.db.expired_trash_ids(&cutoff)?;
+        let mut purged = 0u32;
+        for id in ids {
+            crate::library::trash::purge_trash_dir(&self.data_dir, &id);
+            self.db.hard_delete_scene(&id)?;
+            purged += 1;
+        }
+        Ok(purged)
     }
 
     pub fn ensure_performer(&self, name: &str) -> AppResult<Performer> {
@@ -1689,6 +1715,7 @@ impl AppState {
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tick.tick().await;
+                let _ = state.purge_expired_trash();
                 let settings = match state.db.get_settings() {
                     Ok(s) => s,
                     Err(_) => continue,

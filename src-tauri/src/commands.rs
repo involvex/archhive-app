@@ -347,6 +347,11 @@ pub fn delete_scene(
 }
 
 #[tauri::command]
+pub fn restore_scene(state: State<'_, Arc<AppState>>, id: String) -> CmdResult<()> {
+    map_err(state.restore_scene(&id))
+}
+
+#[tauri::command]
 pub fn ensure_performer(state: State<'_, Arc<AppState>>, name: String) -> CmdResult<Performer> {
     map_err(state.ensure_performer(&name))
 }

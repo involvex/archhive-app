@@ -17,6 +17,7 @@ pub mod organize;
 pub mod studio_from_url;
 pub mod subtitles;
 pub mod thumbnail;
+pub mod trash;
 pub mod watch;
 
 pub struct LibraryScanner;

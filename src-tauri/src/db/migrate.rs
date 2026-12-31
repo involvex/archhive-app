@@ -7,6 +7,7 @@ use super::migrations::{
     MIGRATION_007, MIGRATION_008, MIGRATION_009, MIGRATION_010, MIGRATION_011, MIGRATION_012,
     MIGRATION_013, MIGRATION_014, MIGRATION_015, MIGRATION_016, MIGRATION_017, MIGRATION_018,
     MIGRATION_019, MIGRATION_020, MIGRATION_021, MIGRATION_022, MIGRATION_023, MIGRATION_024,
+    MIGRATION_025,
 };
 use crate::error::{AppError, AppResult};
 use chrono::Utc;
@@ -15,7 +16,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 
 /// Latest schema migration id (backup manifests + CLI status).
-pub const CURRENT_MIGRATION_ID: &str = "024";
+pub const CURRENT_MIGRATION_ID: &str = "025";
 
 const LEDGER_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -268,6 +269,15 @@ pub fn migrations() -> &'static [Migration] {
             },
             post_apply: PostApply::None,
         },
+        Migration {
+            id: "025",
+            sql: MIGRATION_025,
+            applied_if: AppliedIf::ColumnExists {
+                table: "scenes",
+                column: "deleted_at",
+            },
+            post_apply: PostApply::None,
+        },
     ];
     MIGRATIONS
 }
@@ -495,6 +505,7 @@ mod tests {
         assert!(column_exists(&conn, "download_jobs", "sort_order"));
         assert!(column_exists(&conn, "download_jobs", "start_after"));
         assert!(column_exists(&conn, "scenes", "content_rating"));
+        assert!(column_exists(&conn, "scenes", "deleted_at"));
         assert!(table_exists(&conn, "schema_migrations"));
         let ledger = ledger_ids(&conn).unwrap();
         assert_eq!(ledger.len(), migrations().len());

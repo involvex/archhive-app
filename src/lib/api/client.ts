@@ -574,6 +574,14 @@ export const api = {
     );
   },
 
+  async restoreScene(id: string): Promise<void> {
+    if (shouldUseRemoteApi()) {
+      await remoteFetch(`/api/scenes/${id}/restore`, { method: "POST" });
+      return;
+    }
+    return localInvoke("restore_scene", { id });
+  },
+
   async deleteScene(id: string, deleteFiles = false): Promise<void> {
     if (shouldUseRemoteApi()) {
       const qs = deleteFiles ? "?delete_files=true" : "?delete_files=false";

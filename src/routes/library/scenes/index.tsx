@@ -551,9 +551,28 @@ function ScenesPage() {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      await api.deleteScene(deleteTarget.id, deleteFiles);
-      handleDeleted(deleteTarget.id);
+      const deletedId = deleteTarget.id;
+      await api.deleteScene(deletedId, deleteFiles);
+      handleDeleted(deletedId);
       setDeleteTarget(null);
+      toast(
+        (t) => (
+          <span className="flex items-center gap-2">
+            Moved to trash
+            <button
+              type="button"
+              className="font-medium underline"
+              onClick={() => {
+                toast.dismiss(t.id);
+                void api.restoreScene(deletedId).then(() => refresh());
+              }}
+            >
+              Undo
+            </button>
+          </span>
+        ),
+        { duration: 8000 },
+      );
     } catch (e) {
       console.error(e);
     } finally {
