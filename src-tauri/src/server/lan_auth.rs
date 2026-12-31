@@ -3,34 +3,43 @@
 use crate::models::{AppSettings, LanTokenScope};
 use axum::http::Method;
 
+/// One live LAN credential. The secret stays in-process; audit logs use `label`.
+#[derive(Debug, Clone)]
+pub struct LanAuthEntry {
+    pub token: String,
+    pub scope: LanTokenScope,
+    pub label: String,
+}
+
 /// Active bearer secrets and their scopes for one LAN server generation.
 #[derive(Debug, Clone, Default)]
 pub struct LanAuthSnapshot {
-    /// `(token, scope)` for non-revoked credentials. Primary `lan_token` is always Admin.
-    pub entries: Vec<(String, LanTokenScope)>,
+    /// Non-revoked credentials. Primary `lan_token` is always Admin.
+    pub entries: Vec<LanAuthEntry>,
 }
 
 impl LanAuthSnapshot {
     pub fn resolve(&self, secret: &str) -> Option<LanTokenScope> {
+        self.resolve_entry(secret).map(|entry| entry.scope.clone())
+    }
+
+    pub fn resolve_entry(&self, secret: &str) -> Option<&LanAuthEntry> {
         if secret.is_empty() {
             return None;
         }
-        self.entries
-            .iter()
-            .find(|(tok, _)| tok == secret)
-            .map(|(_, scope)| scope.clone())
+        self.entries.iter().find(|entry| entry.token == secret)
     }
 
     pub fn fingerprint(&self) -> String {
         let mut parts: Vec<String> = self
             .entries
             .iter()
-            .map(|(t, s)| {
-                let scope = match s {
+            .map(|entry| {
+                let scope = match entry.scope {
                     LanTokenScope::Read => "r",
                     LanTokenScope::Admin => "a",
                 };
-                format!("{scope}:{}", &t[..t.len().min(8)])
+                format!("{scope}:{}", &entry.token[..entry.token.len().min(8)])
             })
             .collect();
         parts.sort();
@@ -47,7 +56,11 @@ pub fn build_lan_auth_snapshot(settings: &AppSettings) -> LanAuthSnapshot {
         .map(|s| s.trim())
         .filter(|s| !s.is_empty())
     {
-        entries.push((t.to_string(), LanTokenScope::Admin));
+        entries.push(LanAuthEntry {
+            token: t.to_string(),
+            scope: LanTokenScope::Admin,
+            label: "host".into(),
+        });
     }
     for rec in &settings.lan_tokens {
         if rec.revoked_at.is_some() {
@@ -57,10 +70,19 @@ pub fn build_lan_auth_snapshot(settings: &AppSettings) -> LanAuthSnapshot {
         if tok.is_empty() {
             continue;
         }
-        if entries.iter().any(|(existing, _)| existing == tok) {
+        if entries.iter().any(|existing| existing.token == tok) {
             continue;
         }
-        entries.push((tok.to_string(), rec.scope.clone()));
+        let label = rec.label.trim();
+        entries.push(LanAuthEntry {
+            token: tok.to_string(),
+            scope: rec.scope.clone(),
+            label: if label.is_empty() {
+                "labeled".into()
+            } else {
+                label.to_string()
+            },
+        });
     }
     LanAuthSnapshot { entries }
 }

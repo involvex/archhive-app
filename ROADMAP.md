@@ -12,7 +12,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R31, R37–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R31, R38–R40 Wave 2 leftovers (see Wave 2 table)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -29,6 +29,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R36 Pause/cancel actions on FG notification — Pause/Cancel actions, Downloads tap, grouped summary (PR #65)
 - [x] R34 Save to Movies / Gallery — on-device scene copies into public Movies/Pictures via MediaStore, then the share sheet opens (PR #75; device check passed)
 - [x] R35 ACTION_VIEW share intent — manifest VIEW filters for http(s) and video files; shared videos copy into the library; on-device open still a user check
+- [x] R37 LAN rate limiting + audit log — queue mutations token-bucket limited (429 + Retry-After); mutating LAN calls logged to LogBuffer
 - [x] API 24-28 runtime storage permission request (R34 follow-up) — Save to Movies asks for `WRITE_EXTERNAL_STORAGE` on tap, resumes on grant, and reports denial; API 29+ unchanged
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
@@ -160,7 +161,7 @@ These are deliberately **not** promised as quick wins. Each needs the named bloc
 | R34 | ~~Save to Movies / Gallery~~ **done**                | #51         | M      | —                                                                           | On-device scene exported to public Movies with share                  |
 | R35 | ~~`ACTION_VIEW` share intent~~ **done**              | #47         | S      | —                                                                           | Shared media URL/file opens ArcHive                                   |
 | R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                           | Ongoing notification has pause/cancel; grouped summary                |
-| R37 | LAN rate limiting + audit log                        | #37 tail    | M      | New dep or hand-rolled limiter; `LogBuffer` sink exists                     | Queue endpoints rate-limited; remote actions auditable                |
+| R37 | ~~LAN rate limiting + audit log~~ **done**           | #37 tail    | M      | —                                                                           | Queue endpoints rate-limited; remote actions auditable                |
 | R38 | On-the-fly low-bandwidth LAN transcode               | #35 tail    | L      | New streaming pipeline + cache + cancellation                               | `?quality=low` serves a cached rendition                              |
 | R39 | Trash-with-restore + undo for bulk ops               | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity              | 30-day restore and undo toast for last bulk op                        |
 | R40 | Scheduled / auto-record favorited models             | #30 tail    | L      | New availability watcher + schedule subsystem                               | Favorited model recorded automatically when online in window          |
