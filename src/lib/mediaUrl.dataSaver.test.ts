@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   dataSaverLocalThumbPath,
+  sceneMediaUrl,
   sceneStoryboardUrl,
   sceneThumbUrl,
   storyboardPathBeside,
   wantsDataSaverThumbs,
+  withoutLowQuality,
 } from "@/lib/mediaUrl";
 import { useSettingsStore } from "@/lib/stores/settings";
 import type { Scene } from "@/lib/types";
@@ -81,6 +83,27 @@ describe("data-saver thumbs (R09)", () => {
     expect(url).toContain("/api/scenes/s1/thumb");
     expect(url).toContain("quality=low");
     expect(url).toContain("token=tok");
+  });
+
+  it("sceneMediaUrl appends quality=low on LAN media URL when data-saver is always", () => {
+    useSettingsStore.setState({
+      settings: {
+        ...useSettingsStore.getState().settings,
+        data_saver: "always",
+        lan_enabled: true,
+        lan_port: 8787,
+        lan_token: "tok",
+      },
+    });
+    const url = sceneMediaUrl(scene());
+    expect(url).toContain("/api/scenes/s1/media");
+    expect(url).toContain("quality=low");
+  });
+
+  it("withoutLowQuality drops quality=low so playback can use the original stream", () => {
+    expect(
+      withoutLowQuality("http://127.0.0.1:8787/api/scenes/s1/media?token=tok&quality=low"),
+    ).toBe("http://127.0.0.1:8787/api/scenes/s1/media?token=tok");
   });
 
   it("sceneThumbUrl uses convertFileSrc of .lq.jpg when LAN is off and data-saver is always", () => {

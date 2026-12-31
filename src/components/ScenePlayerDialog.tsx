@@ -3,6 +3,7 @@ import { toast } from "react-hot-toast";
 import {
   describePlaybackFailure,
   sceneMediaUrl,
+  withoutLowQuality,
   isWebPlayableScene,
   isHttpMediaSrc,
   isVideoScene,
@@ -304,10 +305,15 @@ function ScenePlayerBody({
   }, [scene.id, subtitleLang]);
 
   const data = detail ?? scene;
-  const mediaSrc = sceneMediaUrl(data);
+  const requestedSrc = sceneMediaUrl(data);
+  const [lowFallback, setLowFallback] = useState<{ from: string; to: string } | null>(null);
+  const mediaSrc =
+    lowFallback && requestedSrc && lowFallback.from === requestedSrc
+      ? lowFallback.to
+      : requestedSrc;
   const [playbackError, setPlaybackError] = useState<string | null>(null);
   // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => setPlaybackError(null), [mediaSrc]);
+  useEffect(() => setPlaybackError(null), [requestedSrc]);
   const webPlayable = isWebPlayableScene(data) && mediaSrc;
   // Avoid crossOrigin on Android WebView when possible — it can blank playback on CORS hiccups.
   const useCors = isHttpMediaSrc(mediaSrc) && caps.localIpc;
@@ -600,6 +606,10 @@ function ScenePlayerBody({
                 }
               }}
               onError={(mediaError: MediaError | null) => {
+                if (requestedSrc && requestedSrc.includes("quality=low") && !lowFallback) {
+                  setLowFallback({ from: requestedSrc, to: withoutLowQuality(requestedSrc) });
+                  return;
+                }
                 if (mediaError) {
                   console.error("Video playback failed", mediaSrc, mediaError);
                   void describePlaybackFailure(mediaSrc).then(setPlaybackError);
