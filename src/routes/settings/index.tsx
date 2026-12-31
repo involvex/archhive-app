@@ -3427,6 +3427,79 @@ function SettingsPage() {
 
           <Card>
             <CardHeader>
+              <CardTitle className="text-base">Auto-record live rooms</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={settings.auto_record_enabled === true}
+                  onChange={(e) =>
+                    persistBackendSettings({ auto_record_enabled: e.target.checked }).catch(
+                      (err: unknown) =>
+                        setTestStatus(err instanceof Error ? err.message : "Failed to save"),
+                    )
+                  }
+                />
+                Record watched rooms when they are online
+              </label>
+              <div className="flex gap-2">
+                <input
+                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1 text-sm"
+                  value={settings.auto_record_window_start ?? "00:00"}
+                  onChange={(e) =>
+                    persistBackendSettings({ auto_record_window_start: e.target.value }).catch(
+                      () => undefined,
+                    )
+                  }
+                  aria-label="Auto-record window start"
+                />
+                <input
+                  className="rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1 text-sm"
+                  value={settings.auto_record_window_end ?? "23:59"}
+                  onChange={(e) =>
+                    persistBackendSettings({ auto_record_window_end: e.target.value }).catch(
+                      () => undefined,
+                    )
+                  }
+                  aria-label="Auto-record window end"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                Cap (seconds)
+                <input
+                  type="number"
+                  min={60}
+                  max={7200}
+                  className="w-24 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1 text-sm"
+                  value={settings.auto_record_max_secs ?? 900}
+                  onChange={(e) =>
+                    persistBackendSettings({
+                      auto_record_max_secs: Number(e.target.value) || 900,
+                    }).catch(() => undefined)
+                  }
+                  aria-label="Auto-record duration cap in seconds"
+                />
+              </label>
+              <textarea
+                className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-input)] p-2 text-sm"
+                rows={3}
+                placeholder="One room URL per line"
+                defaultValue={(settings.auto_record_urls ?? []).join("\n")}
+                onBlur={(e) =>
+                  persistBackendSettings({
+                    auto_record_urls: e.target.value
+                      .split("\n")
+                      .map((line) => line.trim())
+                      .filter(Boolean),
+                  }).catch(() => undefined)
+                }
+              />
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
               <CardTitle className="text-base">Content rating ceiling</CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">

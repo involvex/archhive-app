@@ -1,3 +1,4 @@
+pub mod auto_record;
 pub mod bulk;
 pub mod gallery_dl;
 pub mod image;

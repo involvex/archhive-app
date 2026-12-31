@@ -396,6 +396,11 @@ export interface AppSettings {
   blocked_tags?: string[];
   /** Default library ceiling for SFW / NSFW / Explicit (R31). */
   default_max_content_rating?: ContentRating;
+  auto_record_enabled?: boolean;
+  auto_record_window_start?: string;
+  auto_record_window_end?: string;
+  auto_record_max_secs?: number;
+  auto_record_urls?: string[];
   /** Auto-export library DB backups into `{data_dir}/backups` (R17). */
   scheduled_backup_enabled?: boolean;
   /** Hours between scheduled backups (default 24, clamped 1–168). */

@@ -50,6 +50,11 @@ pub struct AppState {
     low_rendition_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
     /// Prevent overlapping 30-day trash purges on the background tick.
     trash_purge_running: Arc<Mutex<bool>>,
+    /// Room URLs already recorded during the current online session.
+    auto_record_active: Arc<Mutex<std::collections::HashSet<String>>>,
+    auto_record_last_check: Arc<Mutex<Option<std::time::Instant>>>,
+    /// Prevent overlapping auto-record polls.
+    auto_record_running: Arc<Mutex<bool>>,
     runtime: AppRuntime,
 }
 
@@ -126,6 +131,9 @@ impl AppState {
             scheduled_backup_running: Arc::new(Mutex::new(false)),
             low_rendition_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
             trash_purge_running: Arc::new(Mutex::new(false)),
+            auto_record_active: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            auto_record_last_check: Arc::new(Mutex::new(None)),
+            auto_record_running: Arc::new(Mutex::new(false)),
             runtime,
         })
     }
@@ -915,6 +923,72 @@ impl AppState {
     pub fn restore_scene(&self, id: &str) -> AppResult<()> {
         crate::library::trash::restore_scene_files(&self.data_dir, id)?;
         self.db.restore_scene(id)
+    }
+
+    pub async fn run_auto_record_tick(&self) {
+        {
+            let mut running = self.auto_record_running.lock();
+            if *running {
+                return;
+            }
+            *running = true;
+        }
+        self.run_auto_record_tick_inner().await;
+        *self.auto_record_running.lock() = false;
+    }
+
+    async fn run_auto_record_tick_inner(&self) {
+        let Ok(settings) = self.db.get_settings() else {
+            return;
+        };
+        if !settings.auto_record_enabled || settings.auto_record_urls.is_empty() {
+            return;
+        }
+        {
+            let mut last = self.auto_record_last_check.lock();
+            if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(5 * 60)) {
+                return;
+            }
+            *last = Some(std::time::Instant::now());
+        }
+        let now = chrono::Local::now();
+        let mins = now.format("%H:%M").to_string();
+        let now_mins = crate::downloads::auto_record::parse_hhmm(&mins).unwrap_or(0);
+        if !crate::downloads::auto_record::in_record_window(
+            now_mins,
+            &settings.auto_record_window_start,
+            &settings.auto_record_window_end,
+        ) {
+            return;
+        }
+        for raw in settings.auto_record_urls {
+            let url = raw.trim().to_string();
+            if url.is_empty() {
+                continue;
+            }
+            let online = matches!(
+                self.resolve_livestream_urls(&url).await,
+                Ok((stream, _)) if !stream.trim().is_empty()
+            );
+            let already = self.auto_record_active.lock().contains(&url);
+            if !crate::downloads::auto_record::should_start_recording(online, already) {
+                if !online {
+                    self.auto_record_active.lock().remove(&url);
+                }
+                continue;
+            }
+            match self
+                .record_livestream(&url, Some(settings.auto_record_max_secs))
+                .await
+            {
+                Ok(_) => {
+                    self.auto_record_active.lock().insert(url);
+                }
+                Err(_) => {
+                    self.auto_record_active.lock().remove(&url);
+                }
+            }
+        }
     }
 
     pub fn purge_expired_trash(&self) -> AppResult<u32> {
@@ -1730,6 +1804,7 @@ impl AppState {
             loop {
                 tick.tick().await;
                 let _ = state.purge_expired_trash();
+                state.run_auto_record_tick().await;
                 let settings = match state.db.get_settings() {
                     Ok(s) => s,
                     Err(_) => continue,
