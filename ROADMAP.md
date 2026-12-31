@@ -1,6 +1,6 @@
 # ArcHive Roadmap
 
-> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R33, R41–R48, and R50 are shipped, R49 and R51 are not yet.
+> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R33, R34, R41–R48, and R50 are shipped, R49 and R51 are not yet.
 > **Rule:** Code is the source of truth for status. `suggestions.md` is a historical idea list and is intentionally left unchanged; several of its status labels are stale (see [Stale claims](#stale-claims-in-suggestionsmd)).
 > **Scope:** "Realistically shippable" means no new dependency, no native/Kotlin work, and no DB migration unless the item says so explicitly in its blocker column.
 
@@ -13,7 +13,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 ## Later
 
 - [ ] R31, R35, R37–R40 Wave 2 leftovers (see Wave 2 table)
-- [ ] R34 Save to Movies / Gallery (Wave 2) — code is in the Android batch; device check still open
+- [ ] Android 8.1 / API 24–28 Save to Movies needs a runtime `WRITE_EXTERNAL_STORAGE` request (permission is declared with `maxSdkVersion` 28; MediaStore export on those APIs still needs the grant)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -28,6 +28,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R32 "Start after HH:MM" on pending jobs — `download_jobs.start_after` (MIGRATION_023); claim skips not-yet-due jobs; Downloads picker stores a resolved local timestamp
 - [x] R33 Subtitle fetch + `<track>` display — yt-dlp `--write-subs` sidecar fetch; Scene/URL player language picker; LAN `/api/scenes/{id}/subtitles`
 - [x] R36 Pause/cancel actions on FG notification — Pause/Cancel actions, Downloads tap, grouped summary (PR #65)
+- [x] R34 Save to Movies / Gallery — on-device scene copies into public Movies/Pictures via MediaStore, then the share sheet opens (PR #75; device check passed)
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
 - [x] R45 Incognito session — session-only toggle + banner; skips watch progress / browse recents / Cup & Color recent; queue + saved searches still work
@@ -155,7 +156,7 @@ These are deliberately **not** promised as quick wins. Each needs the named bloc
 | R31 | SFW / NSFW / Explicit content rating                 | #24         | L      | `MIGRATION_023` + model mirror (`models.rs`/`types.ts`) + filter + PIN gate | Content rating set/filtered; per-session default; PIN enforcement     |
 | R32 | ~~"Start after HH:MM" on pending jobs~~ **done**     | #19         | M      | —                                                                           | Scheduled job stays deferred until its time, then starts              |
 | R33 | ~~Subtitle fetch + `<track>` display~~ **done**      | #38         | M      | —                                                                           | `.vtt` sidecar fetched; player language picker; LAN serves it         |
-| R34 | Save to Movies / Gallery                             | #51         | M      | Code in (`YtDlpPlugin.saveToGallery`); user device check still open         | On-device scene exported to public Movies with share                  |
+| R34 | ~~Save to Movies / Gallery~~ **done**                | #51         | M      | —                                                                           | On-device scene exported to public Movies with share                  |
 | R35 | `ACTION_VIEW` share intent                           | #47         | S      | Extend `scripts/patch-android-share.ps1` manifest filters                   | Shared media URL/file opens ArcHive (device check still open)         |
 | R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                           | Ongoing notification has pause/cancel; grouped summary                |
 | R37 | LAN rate limiting + audit log                        | #37 tail    | M      | New dep or hand-rolled limiter; `LogBuffer` sink exists                     | Queue endpoints rate-limited; remote actions auditable                |
@@ -236,4 +237,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R36, R41–R48, and R50 shipped. R34, R35, and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R34, R36, R41–R48, and R50 shipped. R35 and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._

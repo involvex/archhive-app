@@ -63,12 +63,14 @@ if (-not $apiLevel) {
 }
 if (-not $apiLevel) { $apiLevel = "24" }
 
-# Detect NDK root path.
+# Detect SDK + NDK roots. SDK cmake (with bundled ninja) is preferred even when
+# ANDROID_NDK_HOME is already set — otherwise PATH cmake without ninja is used
+# and BoringSSL/btls-sys falls back to the Visual Studio generator.
+$sdkRoot = $env:ANDROID_SDK_ROOT
+if (-not $sdkRoot) { $sdkRoot = $env:ANDROID_HOME }
 $ndkPath = $env:ANDROID_NDK_HOME
 if (-not $ndkPath) { $ndkPath = $env:ANDROID_NDK_ROOT }
 if (-not $ndkPath) {
-    $sdkRoot = $env:ANDROID_SDK_ROOT
-    if (-not $sdkRoot) { $sdkRoot = $env:ANDROID_HOME }
     if ($sdkRoot) {
         $ndkDir = Join-Path $sdkRoot "ndk"
         if (Test-Path $ndkDir) {

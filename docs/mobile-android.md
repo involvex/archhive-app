@@ -256,8 +256,7 @@ Device check (user-run; do not install APKs from the agent):
 
 1. R35: share or `ACTION_VIEW` an http(s) URL and confirm Downloads bulk import prefills.
 2. R51: enable App Lock or Private Mode, take a screenshot, confirm it is blocked; disable both and confirm screenshots work.
-3. R34: open an on-device scene, Save to Movies, confirm the file appears in the gallery and the share sheet opens.
-4. Issue #1 / R36: start a download, confirm the foreground notification shows live percent, Pause/Cancel from the shade, tap opens Downloads, grouped summary for a batch, and Wi-Fi/battery-paused text.
+3. Issue #1 / R36: start a download, confirm the foreground notification shows live percent, Pause/Cancel from the shade, tap opens Downloads, grouped summary for a batch, and Wi-Fi/battery-paused text.
 
 Test without leaving the desk:
 
