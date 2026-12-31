@@ -53,6 +53,8 @@ pub struct AppState {
     /// Room URLs already recorded during the current online session.
     auto_record_active: Arc<Mutex<std::collections::HashSet<String>>>,
     auto_record_last_check: Arc<Mutex<Option<std::time::Instant>>>,
+    /// Prevent overlapping auto-record polls.
+    auto_record_running: Arc<Mutex<bool>>,
     runtime: AppRuntime,
 }
 
@@ -131,6 +133,7 @@ impl AppState {
             trash_purge_running: Arc::new(Mutex::new(false)),
             auto_record_active: Arc::new(Mutex::new(std::collections::HashSet::new())),
             auto_record_last_check: Arc::new(Mutex::new(None)),
+            auto_record_running: Arc::new(Mutex::new(false)),
             runtime,
         })
     }
@@ -923,6 +926,18 @@ impl AppState {
     }
 
     pub async fn run_auto_record_tick(&self) {
+        {
+            let mut running = self.auto_record_running.lock();
+            if *running {
+                return;
+            }
+            *running = true;
+        }
+        self.run_auto_record_tick_inner().await;
+        *self.auto_record_running.lock() = false;
+    }
+
+    async fn run_auto_record_tick_inner(&self) {
         let Ok(settings) = self.db.get_settings() else {
             return;
         };
@@ -951,7 +966,15 @@ impl AppState {
             if url.is_empty() {
                 continue;
             }
-            if self.auto_record_active.lock().contains(&url) {
+            let online = matches!(
+                self.resolve_livestream_urls(&url).await,
+                Ok((stream, _)) if !stream.trim().is_empty()
+            );
+            let already = self.auto_record_active.lock().contains(&url);
+            if !crate::downloads::auto_record::should_start_recording(online, already) {
+                if !online {
+                    self.auto_record_active.lock().remove(&url);
+                }
                 continue;
             }
             match self

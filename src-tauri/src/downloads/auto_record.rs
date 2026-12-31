@@ -29,6 +29,12 @@ pub fn in_record_window(now_mins: u32, start: &str, end: &str) -> bool {
     }
 }
 
+/// Start a recording only when the room is online and this online session
+/// has not already queued one.
+pub fn should_start_recording(online: bool, already_recorded: bool) -> bool {
+    online && !already_recorded
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,5 +55,13 @@ mod tests {
     #[test]
     fn invalid_window_is_closed() {
         assert!(!in_record_window(0, "nope", "02:00"));
+    }
+
+    #[test]
+    fn recording_starts_once_per_online_session() {
+        assert!(should_start_recording(true, false));
+        assert!(!should_start_recording(true, true));
+        assert!(!should_start_recording(false, false));
+        assert!(!should_start_recording(false, true));
     }
 }

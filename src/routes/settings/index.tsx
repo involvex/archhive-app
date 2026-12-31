@@ -3465,6 +3465,22 @@ function SettingsPage() {
                   aria-label="Auto-record window end"
                 />
               </div>
+              <label className="flex items-center gap-2 text-sm">
+                Cap (seconds)
+                <input
+                  type="number"
+                  min={60}
+                  max={7200}
+                  className="w-24 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-2 py-1 text-sm"
+                  value={settings.auto_record_max_secs ?? 900}
+                  onChange={(e) =>
+                    persistBackendSettings({
+                      auto_record_max_secs: Number(e.target.value) || 900,
+                    }).catch(() => undefined)
+                  }
+                  aria-label="Auto-record duration cap in seconds"
+                />
+              </label>
               <textarea
                 className="w-full rounded-md border border-[var(--color-border)] bg-[var(--color-input)] p-2 text-sm"
                 rows={3}
