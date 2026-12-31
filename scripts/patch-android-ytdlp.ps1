@@ -294,6 +294,32 @@ if (Test-Path $mainActivityPath) {
         Set-Content -Path $mainActivityPath -Value $activity -NoNewline
         Write-Host "Patched MainActivity.kt with download-notification forwarding."
     }
+
+    # API 24-28 Save to Movies waits on this result. Call super first so Tauri
+    # and other plugins still receive their own request codes.
+    $activity = Get-Content $mainActivityPath -Raw
+    if ($activity -notmatch 'handleStoragePermissionResult') {
+        $lastBrace = $activity.LastIndexOf('}')
+        if ($lastBrace -lt 0) {
+            throw "Could not find class closing brace in $mainActivityPath"
+        }
+        $permBlock = @'
+
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    YtDlpPlugin.handleStoragePermissionResult(requestCode, permissions, grantResults)
+  }
+'@
+        $activity = $activity.Substring(0, $lastBrace) + $permBlock + "`r`n}`r`n"
+        Set-Content -Path $mainActivityPath -Value $activity -NoNewline
+        Write-Host "Patched MainActivity.kt with storage-permission forwarding."
+    } else {
+        Write-Host "MainActivity.kt storage-permission forwarding already present."
+    }
 }
 
 Write-Host "Android YtDlp overlay patch complete (youtubedl-android $YoutubeDlAndroidVersion)."

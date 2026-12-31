@@ -13,7 +13,6 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 ## Later
 
 - [ ] R31, R35, R37–R40 Wave 2 leftovers (see Wave 2 table)
-- [ ] Android 8.1 / API 24–28 Save to Movies needs a runtime `WRITE_EXTERNAL_STORAGE` request (permission is declared with `maxSdkVersion` 28; MediaStore export on those APIs still needs the grant)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -29,6 +28,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R33 Subtitle fetch + `<track>` display — yt-dlp `--write-subs` sidecar fetch; Scene/URL player language picker; LAN `/api/scenes/{id}/subtitles`
 - [x] R36 Pause/cancel actions on FG notification — Pause/Cancel actions, Downloads tap, grouped summary (PR #65)
 - [x] R34 Save to Movies / Gallery — on-device scene copies into public Movies/Pictures via MediaStore, then the share sheet opens (PR #75; device check passed)
+- [x] API 24-28 runtime storage permission request (R34 follow-up) — Save to Movies asks for `WRITE_EXTERNAL_STORAGE` on tap, resumes on grant, and reports denial; API 29+ unchanged
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
 - [x] R45 Incognito session — session-only toggle + banner; skips watch progress / browse recents / Cup & Color recent; queue + saved searches still work
@@ -237,4 +237,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R34, R36, R41–R48, and R50 shipped. R35 and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R34, R36, R41–R48, and R50 shipped. API 24-28 Save to Movies now requests storage permission at tap time. R35 and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._

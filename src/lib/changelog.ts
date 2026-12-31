@@ -14,6 +14,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         text: "Android Save to Movies / Gallery: on-device scenes copy into public Movies or Pictures via MediaStore, then the system share sheet opens",
       },
       {
+        type: "fixed",
+        text: "Android 7-9 (API 24-28): Save to Movies asks for the storage permission first and reports a denial clearly",
+      },
+      {
         type: "added",
         text: "Deferred downloads: set a local start-after time on a queued job; later due jobs still start, and the deferred job begins once that time arrives",
       },

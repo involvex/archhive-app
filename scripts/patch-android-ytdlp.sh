@@ -264,6 +264,34 @@ print("Patched MainActivity.kt with download-notification forwarding.")
 PY
 fi
 
+# Independent of the notification patch: already-patched trees still need the
+# API 24-28 storage-permission result forwarded to YtDlpPlugin.
+if [[ -f "$MAIN_ACTIVITY" ]] && ! grep -q 'handleStoragePermissionResult' "$MAIN_ACTIVITY"; then
+  python3 - "$MAIN_ACTIVITY" <<'PY'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+idx = text.rfind("}")
+if idx < 0:
+    raise SystemExit(f"Could not find class closing brace in {path}")
+block = """
+  override fun onRequestPermissionsResult(
+    requestCode: Int,
+    permissions: Array<String>,
+    grantResults: IntArray,
+  ) {
+    super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    YtDlpPlugin.handleStoragePermissionResult(requestCode, permissions, grantResults)
+  }
+"""
+path.write_text(text[:idx] + block + "\n}\n")
+print("Patched MainActivity.kt with storage-permission forwarding.")
+PY
+elif [[ -f "$MAIN_ACTIVITY" ]]; then
+  echo "MainActivity.kt storage-permission forwarding already present."
+fi
+
 echo "Android YtDlp overlay patch complete (youtubedl-android $YOUTUBE_DL_ANDROID_VERSION)."
 
 STALE_BINARIES="$GEN_ANDROID/app/src/main/assets/binaries"
