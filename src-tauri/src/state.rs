@@ -817,6 +817,14 @@ impl AppState {
                 continue;
             }
 
+            if crate::downloads::bulk::is_local_media_url(url) {
+                match self.import_shared_local_media(url).await {
+                    Ok(true) => queued += 1,
+                    Ok(false) | Err(_) => skipped += 1,
+                }
+                continue;
+            }
+
             if is_likely_video_url(url) || import_all {
                 if self.queue_download(url, None, None).await.is_ok() {
                     queued += 1;
@@ -831,6 +839,50 @@ impl AppState {
             expanded,
             skipped,
         })
+    }
+
+    /// Copy a shared local video into the library and insert a scene row.
+    /// Returns `Ok(false)` when the URL is not an importable local video.
+    pub async fn import_shared_local_media(&self, url: &str) -> AppResult<bool> {
+        use crate::error::AppError;
+
+        let Some(src) = crate::downloads::bulk::local_media_path(url) else {
+            return Ok(false);
+        };
+        let canonical = src
+            .canonicalize()
+            .map_err(|_| AppError::NotFound(format!("Shared file not found: {}", src.display())))?;
+        if !canonical.is_file() {
+            return Ok(false);
+        }
+
+        let settings = self.get_settings()?;
+        let library = Self::validate_library_path(&settings.library_path, &self.data_dir)?;
+        std::fs::create_dir_all(&library)?;
+
+        let file_name = canonical
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("shared-video.mp4");
+        let dest = crate::downloads::image::unique_path(Path::new(&library).join(file_name));
+        std::fs::copy(&canonical, &dest)?;
+
+        let rules = settings.auto_tag_rules.clone();
+        match crate::library::LibraryScanner::import_new_file(&self.db, &dest, &rules)? {
+            Some(scene_id) => {
+                let db = self.db.clone();
+                let runtime = self.runtime.clone();
+                let video = dest.clone();
+                tokio::spawn(async move {
+                    let _ = crate::library::LibraryScanner::post_process_file(
+                        &db, runtime, &scene_id, &video,
+                    )
+                    .await;
+                });
+                Ok(true)
+            }
+            None => Ok(false),
+        }
     }
 
     pub fn list_scenes(
@@ -4333,5 +4385,43 @@ mod tests {
             let err = AppState::resolve_under_library(root_str, "escape.jpg").unwrap_err();
             assert!(matches!(err, crate::error::AppError::InvalidInput(_)));
         }
+    }
+
+    #[tokio::test]
+    async fn r35_shared_local_video_imports_into_library() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data_dir = tmp.path().to_path_buf();
+        let db = std::sync::Arc::new(crate::db::Database::new(data_dir.clone()).unwrap());
+        let state = AppState::with_runtime(
+            db,
+            data_dir.clone(),
+            crate::runtime::AppRuntime::headless(data_dir),
+            None,
+        )
+        .unwrap();
+
+        let library = tmp.path().join("library");
+        fs::create_dir_all(&library).unwrap();
+        let mut settings = state.get_settings().unwrap();
+        settings.library_path = library.to_string_lossy().into_owned();
+        state.save_settings(&settings).unwrap();
+
+        let shared_dir = tmp.path().join("view-share");
+        fs::create_dir_all(&shared_dir).unwrap();
+        let src = shared_dir.join("clip.mp4");
+        fs::write(&src, b"fake-video").unwrap();
+        let url = url::Url::from_file_path(&src).unwrap().to_string();
+
+        assert!(state.import_shared_local_media(&url).await.unwrap());
+        assert!(library.join("clip.mp4").is_file());
+        let scenes = state
+            .list_scenes(None, crate::models::SceneSort::Newest, None, None)
+            .unwrap();
+        assert_eq!(scenes.len(), 1);
+        assert!(scenes[0]
+            .path
+            .as_deref()
+            .unwrap_or("")
+            .ends_with("clip.mp4"));
     }
 }
