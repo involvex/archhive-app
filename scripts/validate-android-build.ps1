@@ -50,8 +50,14 @@ $binAssets = Join-Path $gen "app\src\main\assets\binaries"
 
 if (-not (Test-Path $plugin)) {
     Add-Fail "Missing YtDlpPlugin.kt (run scripts/apply-android-patches.ps1)"
-} elseif ((Get-Content $plugin -Raw) -notmatch 'saveToGallery') {
-    Add-Fail "YtDlpPlugin.kt missing saveToGallery (R34 MediaStore export)"
+} else {
+    $pluginText = Get-Content $plugin -Raw
+    if ($pluginText -notmatch 'saveToGallery') {
+        Add-Fail "YtDlpPlugin.kt missing saveToGallery (R34 MediaStore export)"
+    }
+    if ($pluginText -notmatch 'requestPermissions' -or $pluginText -notmatch 'handleStoragePermissionResult') {
+        Add-Fail "YtDlpPlugin.kt missing API 24-28 storage permission request (run scripts/apply-android-patches.ps1)"
+    }
 }
 if (-not (Test-Path $sharePlugin)) {
     Add-Fail "Missing ShareIntentPlugin.kt (run scripts/apply-android-patches.ps1)"
@@ -119,6 +125,9 @@ if (-not (Test-Path $screenshotPlugin)) {
 }
 if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'ScreenshotGuardPlugin')) {
     Add-Fail "MainActivity.kt missing screenshot-guard restore (run scripts/apply-android-patches.ps1)"
+}
+if ((Test-Path $mainActivity) -and ((Get-Content $mainActivity -Raw) -notmatch 'handleStoragePermissionResult')) {
+    Add-Fail "MainActivity.kt missing storage-permission forwarding (run scripts/apply-android-patches.ps1)"
 }
 if ((Test-Path $manifest) -and ((Get-Content $manifest -Raw) -notmatch 'USE_BIOMETRIC')) {
     Add-Fail "AndroidManifest.xml missing USE_BIOMETRIC (run scripts/apply-android-patches.ps1)"

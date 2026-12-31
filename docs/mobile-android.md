@@ -40,7 +40,7 @@ bun run android:regen
 `android:regen` also applies [`scripts/apply-android-patches.ps1`](../scripts/apply-android-patches.ps1), which runs:
 
 - [`scripts/patch-android-lan.ps1`](../scripts/patch-android-lan.ps1) — cleartext HTTP + media permissions + PiP + FG service
-- [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `DownloadNotificationBridge.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/). The download notification exposes Pause/Cancel and opens Downloads on tap. `YtDlpPlugin.saveToGallery` copies an on-device scene into public Movies (videos) or Pictures (images) and opens the share sheet (R34).
+- [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `DownloadNotificationBridge.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/). The download notification exposes Pause/Cancel and opens Downloads on tap. `YtDlpPlugin.saveToGallery` copies an on-device scene into public Movies (videos) or Pictures (images) and opens the share sheet (R34). On API 24-28 the same command asks for `WRITE_EXTERNAL_STORAGE` when the user taps Save, then resumes or reports a denial; `MainActivity.onRequestPermissionsResult` forwards that result.
 - [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` and `ACTION_VIEW` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding
 - [`scripts/patch-android-screenshot.ps1`](../scripts/patch-android-screenshot.ps1) — `ScreenshotGuardPlugin.kt` (`FLAG_SECURE` while App Lock or Private Mode is on)
 
@@ -252,11 +252,17 @@ On-device library scenes can be exported with **Save to Movies** (videos) or
 `Movies/ArcHive/` or `Pictures/ArcHive/` and then opens the system share sheet.
 Remote LAN, desktop, and iOS do not show the action.
 
+On Android 7-9 (API 24-28), Save asks for the storage permission at tap time.
+Granting it finishes the same export. Denying it, including Don't ask again,
+fails the save with a storage-permission message. Android 10 and later keep
+using scoped storage and do not show that prompt.
+
 Device check (user-run; do not install APKs from the agent):
 
 1. R35: share or `ACTION_VIEW` an http(s) URL and confirm Downloads bulk import prefills.
 2. R51: enable App Lock or Private Mode, take a screenshot, confirm it is blocked; disable both and confirm screenshots work.
-3. Issue #1 / R36: start a download, confirm the foreground notification shows live percent, Pause/Cancel from the shade, tap opens Downloads, grouped summary for a batch, and Wi-Fi/battery-paused text.
+3. API 24-28: revoke storage permission, Save to Movies, grant the prompt, and confirm the file lands in Movies/ArcHive and the share sheet opens. Repeat and deny: the save fails with a clear message and the app stays up. On API 29+, Save shows no storage prompt.
+4. Issue #1 / R36: start a download, confirm the foreground notification shows live percent, Pause/Cancel from the shade, tap opens Downloads, grouped summary for a batch, and Wi-Fi/battery-paused text.
 
 Test without leaving the desk:
 

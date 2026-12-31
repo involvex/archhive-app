@@ -1,12 +1,15 @@
 package com.archhive.app
 
+import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import android.webkit.MimeTypeMap
@@ -677,17 +680,87 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
         }
     }
 
+    init {
+        // MainActivity forwards the permission result to the live plugin instance.
+        activePlugin = this
+    }
+
     /**
      * Copy an on-device scene file into public Movies (videos) or Pictures
      * (images) via MediaStore, then open the system share sheet (R34).
      * Android 10+ uses scoped-storage RELATIVE_PATH + IS_PENDING; API 24-28
      * writes DATA under the public folder (WRITE_EXTERNAL_STORAGE, maxSdk 28).
+     * On API 24-28 the dangerous permission is requested when the user taps Save;
+     * the pending invoke resumes on grant and fails with a clear message on deny.
      * Args: { path, displayName, mime, share }
      * Returns: { ok, uri, displayName, message }
      */
     @Command
     fun saveToGallery(invoke: Invoke) {
         val args = invoke.parseArgs(SaveGalleryArgs::class.java)
+        if (needsLegacyStoragePermission()) {
+            requestLegacyStorageThenSave(invoke, args)
+            return
+        }
+        executeSaveToGallery(invoke, args)
+    }
+
+    private fun needsLegacyStoragePermission(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return false
+        }
+        return try {
+            activity.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) !=
+                PackageManager.PERMISSION_GRANTED
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    private fun requestLegacyStorageThenSave(invoke: Invoke, args: SaveGalleryArgs) {
+        synchronized(storageLock) {
+            if (pendingGallerySave != null) {
+                resolveSaveFailure(invoke, "Already waiting for storage permission")
+                return
+            }
+            pendingGallerySave = PendingGallerySave(invoke, args)
+        }
+        val request = Runnable {
+            try {
+                activity.requestPermissions(
+                    arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),
+                    STORAGE_PERMISSION_REQUEST,
+                )
+            } catch (e: Exception) {
+                Log.w("YtDlpPlugin", "storage permission request failed", e)
+                val pending = consumePendingGallerySave()
+                if (pending != null) {
+                    resolveSaveFailure(
+                        pending.invoke,
+                        e.message ?: "Could not request storage permission",
+                    )
+                }
+            }
+        }
+        try {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                request.run()
+            } else {
+                activity.runOnUiThread(request)
+            }
+        } catch (e: Exception) {
+            Log.w("YtDlpPlugin", "could not post storage permission request", e)
+            val pending = consumePendingGallerySave()
+            if (pending != null) {
+                resolveSaveFailure(
+                    pending.invoke,
+                    e.message ?: "Could not request storage permission",
+                )
+            }
+        }
+    }
+
+    private fun executeSaveToGallery(invoke: Invoke, args: SaveGalleryArgs) {
         scope.launch {
             val ret = JSObject()
             try {
@@ -719,6 +792,13 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
                 invoke.resolve(ret)
             }
         }
+    }
+
+    private fun resolveSaveFailure(invoke: Invoke, message: String) {
+        val ret = JSObject()
+        ret.put("ok", false)
+        ret.put("message", message)
+        invoke.resolve(ret)
     }
 
     private fun mimeForFile(file: File): String {
@@ -899,4 +979,80 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
         var mime: String = "",
         var share: Boolean = true,
     )
+
+    private class PendingGallerySave(
+        val invoke: Invoke,
+        val args: SaveGalleryArgs,
+    )
+
+    companion object {
+        /** Distinct from other runtime requests; scoped to the API 24-28 gallery write. */
+        const val STORAGE_PERMISSION_REQUEST: Int = 24028
+
+        private const val STORAGE_DENIED_MESSAGE =
+            "Storage permission denied. Save to Movies needs storage permission on Android 7-9; grant it and try again."
+
+        private val storageLock = Any()
+
+        @Volatile
+        private var activePlugin: YtDlpPlugin? = null
+
+        @Volatile
+        private var pendingGallerySave: PendingGallerySave? = null
+
+        private fun consumePendingGallerySave(): PendingGallerySave? {
+            synchronized(storageLock) {
+                val pending = pendingGallerySave
+                pendingGallerySave = null
+                return pending
+            }
+        }
+
+        /**
+         * Resume or fail the save that asked for WRITE_EXTERNAL_STORAGE.
+         * Returns false when [requestCode] belongs to another request.
+         * MainActivity must call super first, then this.
+         */
+        @JvmStatic
+        fun handleStoragePermissionResult(
+            requestCode: Int,
+            permissions: Array<String>,
+            grantResults: IntArray,
+        ): Boolean {
+            if (requestCode != STORAGE_PERMISSION_REQUEST) {
+                return false
+            }
+            val pending = consumePendingGallerySave() ?: return true
+            val plugin = activePlugin
+            val granted = storagePermissionGranted(permissions, grantResults)
+            if (granted && plugin != null) {
+                plugin.executeSaveToGallery(pending.invoke, pending.args)
+            } else if (granted) {
+                pluginResolveDenied(pending.invoke, "Storage permission granted, but the app was restarted. Try Save to Movies again.")
+            } else {
+                pluginResolveDenied(pending.invoke, STORAGE_DENIED_MESSAGE)
+            }
+            return true
+        }
+
+        private fun storagePermissionGranted(
+            permissions: Array<String>,
+            grantResults: IntArray,
+        ): Boolean {
+            if (grantResults.isEmpty()) {
+                return false
+            }
+            val index = permissions.indexOf(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            val resultIndex = if (index >= 0) index else 0
+            return resultIndex < grantResults.size &&
+                grantResults[resultIndex] == PackageManager.PERMISSION_GRANTED
+        }
+
+        private fun pluginResolveDenied(invoke: Invoke, message: String) {
+            val ret = JSObject()
+            ret.put("ok", false)
+            ret.put("message", message)
+            invoke.resolve(ret)
+        }
+    }
 }
