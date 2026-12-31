@@ -102,6 +102,7 @@ pub fn read_scope_allowed(method: &Method, path: &str) -> bool {
         || path == "/api/media/stream-url"
         || path == "/api/media/subtitles"
         || path == "/api/media/subtitles/vtt"
+        || path == "/api/media/comments"
     {
         return true;
     }
@@ -254,6 +255,7 @@ mod tests {
             "/api/scenes/abc/subtitles/en"
         ));
         assert!(read_scope_allowed(&Method::GET, "/api/media/subtitles"));
+        assert!(read_scope_allowed(&Method::GET, "/api/media/comments"));
         assert!(read_scope_allowed(&Method::GET, "/api/sites"));
         assert!(read_scope_allowed(
             &Method::GET,
@@ -274,5 +276,7 @@ mod tests {
             &Method::POST,
             "/api/media/record-livestream"
         ));
+        // Comments are read-only: POST stays admin-only.
+        assert!(!read_scope_allowed(&Method::POST, "/api/media/comments"));
     }
 }

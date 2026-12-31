@@ -52,6 +52,8 @@ const defaultSettings: AppSettings = {
   auto_organize_enabled: false,
   auto_organize_mode: "move",
   auto_organize_template: null,
+  show_readonly_comments: false,
+  readonly_comment_sites: [],
 };
 
 export const useSettingsStore = create<SettingsState>()(

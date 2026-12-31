@@ -140,6 +140,21 @@ export interface DownloadJob {
   queue_position?: number | null;
 }
 
+/** Mirrors `models::MediaComment` (R49). Plain text only — never HTML. */
+export interface MediaComment {
+  author: string;
+  text: string;
+  posted_at?: string;
+  likes?: number;
+}
+
+/** Mirrors `models::MediaCommentsResult` (R49). */
+export interface MediaCommentsResult {
+  comments: MediaComment[];
+  /** False when the feature/site is not opted in or unsupported. */
+  supported: boolean;
+}
+
 /** Mirrors `models::SubtitleTrack` (R33). */
 export interface SubtitleTrack {
   id: string;
@@ -401,6 +416,10 @@ export interface AppSettings {
   auto_record_window_end?: string;
   auto_record_max_secs?: number;
   auto_record_urls?: string[];
+  /** Read-only comments master opt-in (R49). Off by default. */
+  show_readonly_comments?: boolean;
+  /** Site ids opted in to read-only comments (R49). Empty = none. */
+  readonly_comment_sites?: string[];
   /** Auto-export library DB backups into `{data_dir}/backups` (R17). */
   scheduled_backup_enabled?: boolean;
   /** Hours between scheduled backups (default 24, clamped 1–168). */

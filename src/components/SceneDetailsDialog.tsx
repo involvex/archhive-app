@@ -12,6 +12,8 @@ import { getAppRuntime } from "@/lib/runtime";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
 import { ExtLink } from "@/components/ExtLink";
 import { EnrichDialog } from "@/components/EnrichDialog";
+import { ReadonlyComments } from "@/components/ReadonlyComments";
+import { useSettingsStore } from "@/lib/stores/settings";
 import { OptimizeScenesDialog } from "@/components/OptimizeScenesDialog";
 import type { Scene } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -53,6 +55,7 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
   const [thumbMsg, setThumbMsg] = useState<string | null>(null);
   const [optimizeOpen, setOptimizeOpen] = useState(false);
   const thumbFileRef = useRef<HTMLInputElement>(null);
+  const showComments = useSettingsStore((s) => s.settings.show_readonly_comments === true);
 
   useEffect(() => {
     let cancelled = false;
@@ -378,6 +381,8 @@ function SceneDetailsBody({ scene, onClose }: { scene: Scene; onClose: () => voi
           </div>
         )}
       </dl>
+
+      <ReadonlyComments url={data.source_url} enabled={showComments} />
 
       <div className="mt-4 flex flex-wrap items-center gap-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         {probeResult && (

@@ -1,6 +1,6 @@
 # ArcHive Roadmap
 
-> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R33, R34, R35, R41–R48, and R50 are shipped, R49 and R51 are not yet.
+> **Status:** Curated, verified backlog — Wave 0–2 items through R40 were checked against the code on **2026-11-28** (repo at `v0.9.4`). R41–R51 were added **2026-12-13** from a Hentai-Park inspiration pass (repo at `v0.9.6`); R33, R34, R35, and R41–R50 are shipped; R51 is not yet.
 > **Rule:** Code is the source of truth for status. `suggestions.md` is a historical idea list and is intentionally left unchanged; several of its status labels are stale (see [Stale claims](#stale-claims-in-suggestionsmd)).
 > **Scope:** "Realistically shippable" means no new dependency, no native/Kotlin work, and no DB migration unless the item says so explicitly in its blocker column.
 
@@ -14,7 +14,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
-- [ ] R49 Read-only comments (Wave 2)
+- [x] R49 Read-only comments (Wave 2)
 - [x] R50 Optional encrypted cookie bundle (Wave 2)
 - [ ] R51 Android screenshot block (Wave 2) — code is in the Android batch; device check still open
 - [ ] Docker: headless feature-gate without GTK/WebKit link (smaller image). `ldd archhive-serve` still shows `libwebkit2gtk-4.1`, `libgtk-3`, and `libjavascriptcoregtk-4.1`; dropping them needs a Tauri crate split, not a Cargo flag.
@@ -38,6 +38,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
 - [x] R45 Incognito session — session-only toggle + banner; skips watch progress / browse recents / Cup & Color recent; queue + saved searches still work
 - [x] R44 Tag blocklist — `blocked_tags` on settings; Settings → Privacy editor; SceneCard hides matches with session-only Show this item
+- [x] R49 Read-only comments — opt-in per site (Settings → Privacy); scrape for pornhub/xvideos/xnxx/thothub/thisvid, yt-dlp `--write-comments` elsewhere; browse + scene details show plain-text comments, no post API
 - [x] R48 Site status badges — SitePicker + site hub show cookie presence (ids only) and session last-error class (auth / network / other)
 - [x] R47 Follow from a browse page — model/channel Follow seeds saved-search baseline via `checkSavedSearch`; later hits show on Feed
 - [x] R43 Cover placeholder — missing or failed thumbs show a film icon (not an empty box) on SceneCard / browse cards
@@ -156,21 +157,21 @@ No DB migration, no native code, no new dependency. Each of these can ship indep
 
 These are deliberately **not** promised as quick wins. Each needs the named blocker resolved first.
 
-| ID  | Item                                                  | Source      | Effort | Blocker                                                              | Done when                                                             |
-| --- | ----------------------------------------------------- | ----------- | ------ | -------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| R31 | ~~SFW / NSFW / Explicit content rating~~ **done**     | #24         | L      | —                                                                    | Content rating set/filtered; per-session default; PIN enforcement     |
-| R32 | ~~"Start after HH:MM" on pending jobs~~ **done**      | #19         | M      | —                                                                    | Scheduled job stays deferred until its time, then starts              |
-| R33 | ~~Subtitle fetch + `<track>` display~~ **done**       | #38         | M      | —                                                                    | `.vtt` sidecar fetched; player language picker; LAN serves it         |
-| R34 | ~~Save to Movies / Gallery~~ **done**                 | #51         | M      | —                                                                    | On-device scene exported to public Movies with share                  |
-| R35 | ~~`ACTION_VIEW` share intent~~ **done**               | #47         | S      | —                                                                    | Shared media URL/file opens ArcHive                                   |
-| R36 | ~~Pause/cancel actions on FG notification~~ **done**  | #55 polish  | M      | —                                                                    | Ongoing notification has pause/cancel; grouped summary                |
-| R37 | ~~LAN rate limiting + audit log~~ **done**            | #37 tail    | M      | —                                                                    | Queue endpoints rate-limited; remote actions auditable                |
-| R38 | ~~On-the-fly low-bandwidth LAN transcode~~ **done**   | #35 tail    | L      | —                                                                    | `?quality=low` serves a cached rendition                              |
-| R39 | ~~Trash-with-restore + undo for bulk ops~~ **done**   | #39 tail    | L      | —                                                                    | 30-day restore and undo toast for last bulk op                        |
-| R40 | ~~Scheduled / auto-record favorited models~~ **done** | #30 tail    | L      | —                                                                    | Favorited model recorded automatically when online in window          |
-| R49 | Read-only comments                                    | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API | Opt-in per adapter; browse detail shows comments when enabled         |
-| R50 | ~~Optional encrypted cookie bundle~~ **done**         | Hentai-Park | M      | —                                                                    | Default library zip unchanged; cookie export refuses without password |
-| R51 | Android screenshot block                              | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on            | Screenshots blocked when lock/private mode active (user device check) |
+| ID  | Item                                                  | Source      | Effort | Blocker                                                   | Done when                                                             |
+| --- | ----------------------------------------------------- | ----------- | ------ | --------------------------------------------------------- | --------------------------------------------------------------------- |
+| R31 | ~~SFW / NSFW / Explicit content rating~~ **done**     | #24         | L      | —                                                         | Content rating set/filtered; per-session default; PIN enforcement     |
+| R32 | ~~"Start after HH:MM" on pending jobs~~ **done**      | #19         | M      | —                                                         | Scheduled job stays deferred until its time, then starts              |
+| R33 | ~~Subtitle fetch + `<track>` display~~ **done**       | #38         | M      | —                                                         | `.vtt` sidecar fetched; player language picker; LAN serves it         |
+| R34 | ~~Save to Movies / Gallery~~ **done**                 | #51         | M      | —                                                         | On-device scene exported to public Movies with share                  |
+| R35 | ~~`ACTION_VIEW` share intent~~ **done**               | #47         | S      | —                                                         | Shared media URL/file opens ArcHive                                   |
+| R36 | ~~Pause/cancel actions on FG notification~~ **done**  | #55 polish  | M      | —                                                         | Ongoing notification has pause/cancel; grouped summary                |
+| R37 | ~~LAN rate limiting + audit log~~ **done**            | #37 tail    | M      | —                                                         | Queue endpoints rate-limited; remote actions auditable                |
+| R38 | ~~On-the-fly low-bandwidth LAN transcode~~ **done**   | #35 tail    | L      | —                                                         | `?quality=low` serves a cached rendition                              |
+| R39 | ~~Trash-with-restore + undo for bulk ops~~ **done**   | #39 tail    | L      | —                                                         | 30-day restore and undo toast for last bulk op                        |
+| R40 | ~~Scheduled / auto-record favorited models~~ **done** | #30 tail    | L      | —                                                         | Favorited model recorded automatically when online in window          |
+| R49 | ~~Read-only comments~~ **done**                       | Hentai-Park | L      | —                                                         | Opt-in per adapter; browse detail shows comments when enabled         |
+| R50 | ~~Optional encrypted cookie bundle~~ **done**         | Hentai-Park | M      | —                                                         | Default library zip unchanged; cookie export refuses without password |
+| R51 | Android screenshot block                              | Hentai-Park | S      | Native `FLAG_SECURE` while app lock or private mode is on | Screenshots blocked when lock/private mode active (user device check) |
 
 ---
 
@@ -242,4 +243,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R34, R35, R36, R41–R48, and R50 shipped. API 24-28 Save to Movies now requests storage permission at tap time. R35 closed on code evidence (`android:validate`, `build:apk:fast`); on-device open remains a user check. R51 stays open until the user device check. R49 is not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R34, R35, R36, and R41–R50 shipped. API 24-28 Save to Movies now requests storage permission at tap time. R35 closed on code evidence (`android:validate`, `build:apk:fast`); on-device open remains a user check. R51 stays open until the user device check._

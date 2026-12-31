@@ -442,6 +442,26 @@ impl SidecarRunner {
         url: &str,
         cookies_file: Option<&Path>,
     ) -> AppResult<serde_json::Value> {
+        self.resolve_media_json_inner(url, cookies_file, false)
+            .await
+    }
+
+    /// Like [`Self::resolve_media_json`] plus `--write-comments`, so the dump
+    /// carries the top-level `comments` array read-only comment views use (R49).
+    pub async fn resolve_media_json_with_comments(
+        &self,
+        url: &str,
+        cookies_file: Option<&Path>,
+    ) -> AppResult<serde_json::Value> {
+        self.resolve_media_json_inner(url, cookies_file, true).await
+    }
+
+    async fn resolve_media_json_inner(
+        &self,
+        url: &str,
+        cookies_file: Option<&Path>,
+        with_comments: bool,
+    ) -> AppResult<serde_json::Value> {
         let mut args = vec![
             url.to_string(),
             "-J".to_string(),
@@ -452,6 +472,9 @@ impl SidecarRunner {
             "--add-header".to_string(),
             format!("Referer:{url}"),
         ];
+        if with_comments {
+            args.push("--write-comments".to_string());
+        }
         if let Some(cookies) = cookies_file {
             args.push("--cookies".to_string());
             args.push(cookies.to_string_lossy().to_string());

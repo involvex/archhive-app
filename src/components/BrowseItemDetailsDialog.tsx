@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { ExtLink } from "@/components/ExtLink";
 import { X, ChevronDown, ChevronUp } from "lucide-react";
 import { CoverPlaceholder } from "@/components/CoverPlaceholder";
+import { ReadonlyComments } from "@/components/ReadonlyComments";
+import { useSettingsStore } from "@/lib/stores/settings";
 
 interface BrowseItemDetailsDialogProps {
   item: MediaItem | null;
@@ -111,6 +113,7 @@ function BrowseItemDetailsBody({ item, onClose }: { item: MediaItem; onClose: ()
   const [adding, setAdding] = useState<string | null>(null);
   const [addedNote, setAddedNote] = useState<string | null>(null);
   const [thumbFailed, setThumbFailed] = useState(false);
+  const showComments = useSettingsStore((s) => s.settings.show_readonly_comments === true);
 
   useEffect(() => {
     if (!isThinMetadata(item)) {
@@ -249,6 +252,8 @@ function BrowseItemDetailsBody({ item, onClose }: { item: MediaItem; onClose: ()
           </dd>
         </div>
       </dl>
+
+      <ReadonlyComments url={data.url} enabled={showComments} />
 
       <div className="mt-4 flex justify-end">
         <Button variant="outline" onClick={onClose}>

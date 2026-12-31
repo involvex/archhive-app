@@ -297,6 +297,7 @@ impl LanServer {
             .route("/api/scenes/batch", post(batch_update_scenes))
             .route("/api/scenes/transcode", post(transcode_scenes))
             .route("/api/media/resolve", post(resolve_media_details))
+            .route("/api/media/comments", get(resolve_media_comments))
             .route("/api/media/stream-url", post(resolve_stream_url))
             .route("/api/media/subtitles", get(list_url_subtitles))
             .route("/api/media/subtitles/vtt", get(url_subtitle_vtt))
@@ -1570,6 +1571,25 @@ async fn resolve_media_details(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(serde_json::json!(item)))
+}
+
+#[derive(Deserialize)]
+struct MediaCommentsQuery {
+    url: String,
+}
+
+/// Read-only comments (R49). GET so read-scoped LAN tokens may call it;
+/// the handler performs no writes.
+async fn resolve_media_comments(
+    State(state): State<ApiState>,
+    Query(q): Query<MediaCommentsQuery>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let result = state
+        .app
+        .resolve_media_comments(&q.url)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(serde_json::json!(result)))
 }
 
 async fn resolve_stream_url(
@@ -3521,6 +3541,7 @@ mod loopback_scope_tests {
             "/api/scenes/watch",
             "/api/files",
             "/api/media/resolve",
+            "/api/media/comments",
             "/api/media/stream-url",
             "/api/media/livestream",
             "/api/library/scan",

@@ -26,6 +26,7 @@ import type {
   HealthResponse,
   LanHost,
   MediaItem,
+  MediaCommentsResult,
   MergeDuplicatesResult,
   OrphanSidecar,
   LibraryStats,
@@ -1150,6 +1151,20 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ url }),
     });
+  },
+
+  /**
+   * Read-only site comments for a media URL (R49). Pure read — no writes on
+   * either side, so it is safe during incognito sessions. The host returns
+   * `supported: false` (without fetching) when the feature or site is not
+   * opted in. Remote LAN uses GET so read-scoped tokens may call it.
+   */
+  async resolveMediaComments(url: string): Promise<MediaCommentsResult> {
+    return localOrRemote(
+      "resolve_media_comments",
+      { url },
+      `/api/media/comments?url=${encodeURIComponent(url)}`,
+    );
   },
 
   async resolveStreamUrl(url: string): Promise<string> {
