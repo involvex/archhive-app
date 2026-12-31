@@ -43,7 +43,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       },
       {
         type: "added",
-        text: "Android ACTION_VIEW: opening an http(s) link or a video file offers Add to ArcHive and prefills Downloads bulk import",
+        text: "Android ACTION_VIEW: opening an http(s) link or a video file offers Add to ArcHive; links prefill Downloads bulk import and local videos copy into the library",
       },
     ],
   },

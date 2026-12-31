@@ -755,10 +755,16 @@ async fn queue_bulk_import(
     State(state): State<ApiState>,
     Json(body): Json<BulkImportBody>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
+    // Remote LAN clients must not import host filesystem paths.
+    let urls: Vec<String> = body
+        .urls
+        .into_iter()
+        .filter(|url| !crate::downloads::bulk::is_local_media_url(url))
+        .collect();
     let result = state
         .app
         .queue_bulk_import(
-            &body.urls,
+            &urls,
             body.expand_browse.unwrap_or(true),
             body.import_all.unwrap_or(false),
         )

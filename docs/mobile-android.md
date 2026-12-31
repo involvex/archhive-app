@@ -41,7 +41,7 @@ bun run android:regen
 
 - [`scripts/patch-android-lan.ps1`](../scripts/patch-android-lan.ps1) — cleartext HTTP + media permissions + PiP + FG service
 - [`scripts/patch-android-ytdlp.ps1`](../scripts/patch-android-ytdlp.ps1) — restores `YtDlpPlugin.kt`, `DownloadForegroundService.kt`, `DownloadNotificationBridge.kt`, `PendingResumeWorker.kt`, youtubedl-android **0.18.1** Gradle deps, WorkManager, and ProGuard keep rules from [`src-tauri/android-overlays/`](../src-tauri/android-overlays/). The download notification exposes Pause/Cancel and opens Downloads on tap. `YtDlpPlugin.saveToGallery` copies an on-device scene into public Movies (videos) or Pictures (images) and opens the share sheet (R34). On API 24-28 the same command asks for `WRITE_EXTERNAL_STORAGE` when the user taps Save, then resumes or reports a denial; `MainActivity.onRequestPermissionsResult` forwards that result.
-- [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` and `ACTION_VIEW` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding
+- [`scripts/patch-android-share.ps1`](../scripts/patch-android-share.ps1) — share-target `SEND`/`SEND_MULTIPLE` and `ACTION_VIEW` intent filters, `ShareIntentPlugin.kt` overlay, and `MainActivity` intent forwarding. A viewed `file:`/`content:` video is copied into app cache, then bulk import copies it into the library.
 - [`scripts/patch-android-screenshot.ps1`](../scripts/patch-android-screenshot.ps1) — `ScreenshotGuardPlugin.kt` (`FLAG_SECURE` while App Lock or Private Mode is on)
 
 Then it runs [`scripts/validate-android-build.ps1`](../scripts/validate-android-build.ps1) (`-Strict`) so a broken overlay fails the regen.

@@ -4,19 +4,32 @@ export interface ParsedBulkUrls {
   other: string[];
 }
 
-const URL_RE = /https?:\/\/[^\s<>"')\]]+/gi;
+const URL_RE = /(?:https?:\/\/|file:(?:\/\/)?\/|content:\/\/)[^\s<>"')\]]+/gi;
 
-/** Extract unique HTTP(S) URLs from numbered lists, plain text, or newline-separated paste. */
+const VIDEO_EXTS = [".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v"];
+
+/** Extract unique HTTP(S), file, and content URLs from numbered lists, plain text, or newline-separated paste. */
 export function parseBulkUrls(text: string): string[] {
   const matches = text.match(URL_RE) ?? [];
   const cleaned = matches.map((u) => u.replace(/[.,;]+$/g, "").trim()).filter(Boolean);
   return [...new Set(cleaned)];
 }
 
+/** True when the share/paste target is a local video file (Android ACTION_VIEW). */
+export function isLocalMediaUrl(url: string): boolean {
+  const trimmed = url.trim();
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("content://")) return true;
+  if (!lower.startsWith("file:")) return false;
+  const path = lower.split("?")[0] ?? lower;
+  return VIDEO_EXTS.some((ext) => path.endsWith(ext));
+}
+
 /** Channel, search, or playlist listing pages (expand via yt-dlp flat-playlist). */
 export function isBrowseUrl(url: string): boolean {
   try {
     const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
     const path = u.pathname.toLowerCase();
     if (path.includes("/search") || path.includes("/channel/") || path.includes("/channels/")) {
       return true;
@@ -35,6 +48,7 @@ function hostMatches(host: string, domain: string): boolean {
 
 /** True when URL looks like a single video/watch page. */
 export function isLikelyVideoUrl(url: string): boolean {
+  if (isLocalMediaUrl(url)) return true;
   if (isBrowseUrl(url)) return false;
   try {
     const u = new URL(url);
