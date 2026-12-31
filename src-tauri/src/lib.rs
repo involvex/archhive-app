@@ -398,6 +398,7 @@ pub fn run() {
             commands::revoke_lan_token,
             commands::get_scene,
             commands::update_scene,
+            commands::restore_scene,
             commands::open_scene_in_explorer,
             commands::open_scene_with_default,
             commands::save_scene_to_gallery,

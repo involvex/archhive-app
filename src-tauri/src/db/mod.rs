@@ -1604,6 +1604,7 @@ impl Database {
         // Vaulted scenes never appear in normal listings; the vault UI uses
         // its own query (`list_vaulted_scenes`) while unlocked.
         conditions.push("COALESCE(scenes.is_vaulted, 0) = 0".to_string());
+        conditions.push("scenes.deleted_at IS NULL".to_string());
 
         if filter.missing_duration {
             conditions.push("(scenes.duration IS NULL OR scenes.duration = 0)".to_string());
@@ -2136,7 +2137,7 @@ impl Database {
                 "SELECT * FROM (
                       SELECT s.id, s.title, s.path, s.thumb, s.source_url, s.duration, s.channel, s.file_size, s.width, s.height, s.rating, s.created_at
                       FROM scenes s JOIN scenes_fts fts ON s.rowid = fts.rowid
-                      WHERE scenes_fts MATCH ?1 AND COALESCE(s.is_vaulted, 0) = 0
+                      WHERE scenes_fts MATCH ?1 AND COALESCE(s.is_vaulted, 0) = 0 AND s.deleted_at IS NULL
                       ORDER BY s.created_at DESC LIMIT 100
                   )
                   UNION
@@ -2145,7 +2146,7 @@ impl Database {
                       FROM scenes s
                       JOIN scene_performers sp ON s.id = sp.scene_id
                       JOIN performers p ON sp.performer_id = p.id
-                      WHERE p.name LIKE ?2 AND COALESCE(s.is_vaulted, 0) = 0
+                      WHERE p.name LIKE ?2 AND COALESCE(s.is_vaulted, 0) = 0 AND s.deleted_at IS NULL
                       ORDER BY s.created_at DESC LIMIT 100
                   )
                   UNION
@@ -2154,7 +2155,7 @@ impl Database {
                       FROM scenes s
                       JOIN scene_tags st ON s.id = st.scene_id
                       JOIN tags t ON st.tag_id = t.id
-                      WHERE t.name LIKE ?2 AND COALESCE(s.is_vaulted, 0) = 0
+                      WHERE t.name LIKE ?2 AND COALESCE(s.is_vaulted, 0) = 0 AND s.deleted_at IS NULL
                       ORDER BY s.created_at DESC LIMIT 100
                   )
                   ORDER BY created_at {order_direction}
@@ -2179,7 +2180,7 @@ impl Database {
             rows.collect::<Result<Vec<_>, _>>()?
         } else {
             let sql = format!(
-                "SELECT id, title, path, thumb, source_url, duration, channel, file_size, width, height, rating FROM scenes WHERE COALESCE(is_vaulted, 0) = 0 ORDER BY {order_by_plain} LIMIT ? OFFSET ?"
+                "SELECT id, title, path, thumb, source_url, duration, channel, file_size, width, height, rating FROM scenes WHERE COALESCE(is_vaulted, 0) = 0 AND deleted_at IS NULL ORDER BY {order_by_plain} LIMIT ? OFFSET ?"
             );
             let mut stmt = conn.prepare(&sql)?;
             let rows = stmt.query_map(params![limit_val, offset_val], |row| {
@@ -2540,7 +2541,7 @@ impl Database {
             "SELECT s.id, s.thumb FROM collection_scenes cs
              JOIN scenes s ON s.id = cs.scene_id
              WHERE cs.collection_id = ?1
-               AND COALESCE(s.is_vaulted, 0) = 0
+               AND COALESCE(s.is_vaulted, 0) = 0 AND s.deleted_at IS NULL
              ORDER BY cs.position
              LIMIT ?2",
         )?;
@@ -2733,7 +2734,7 @@ impl Database {
         let sql = "SELECT s.id, s.title, s.path, s.thumb, s.source_url, s.duration, s.channel, s.file_size, s.width, s.height, s.rating, s.created_at
              FROM scenes s
              JOIN collection_scenes cs ON s.id = cs.scene_id
-             WHERE cs.collection_id = ?1 AND COALESCE(s.is_vaulted, 0) = 0
+             WHERE cs.collection_id = ?1 AND COALESCE(s.is_vaulted, 0) = 0 AND s.deleted_at IS NULL
              ORDER BY cs.position";
         let mut stmt = conn.prepare(sql)?;
         let rows: Vec<SceneRow> = stmt
@@ -3801,34 +3802,75 @@ impl Database {
                 return Err(AppError::NotFound(format!("scene {id}")));
             };
 
+            let now = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             conn.execute(
-                "DELETE FROM scene_performers WHERE scene_id = ?1",
-                params![id],
+                "UPDATE scenes SET deleted_at = ?2 WHERE id = ?1 AND deleted_at IS NULL",
+                params![id, now],
             )?;
-            conn.execute("DELETE FROM scene_tags WHERE scene_id = ?1", params![id])?;
-            conn.execute("DELETE FROM watch_history WHERE scene_id = ?1", params![id])?;
-            conn.execute("DELETE FROM scenes WHERE id = ?1", params![id])?;
             row
         };
 
-        if delete_files {
-            if let Some(ref p) = path {
-                let video = std::path::Path::new(p);
-                crate::library::subtitles::delete_sidecars(video);
-                let _ = std::fs::remove_file(video);
-                let storyboard = crate::library::thumbnail::storyboard_path_for_video(video);
-                let _ = std::fs::remove_file(storyboard);
-            }
-            if let Some(ref t) = thumb {
-                let thumb_path = std::path::Path::new(t);
-                let _ = std::fs::remove_file(thumb_path);
-                // Also clear LQ + storyboard derived from the thumb sidecar.
-                let lq = crate::library::thumbnail::lq_path_for_thumb(thumb_path);
-                let _ = std::fs::remove_file(lq);
-                let storyboard = crate::library::thumbnail::storyboard_path_from_thumb(thumb_path);
-                let _ = std::fs::remove_file(storyboard);
-            }
+        let _ = (delete_files, thumb);
+        Ok(())
+    }
+
+    pub fn restore_scene(&self, id: &str) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let changed = conn.execute(
+            "UPDATE scenes SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL",
+            params![id],
+        )?;
+        if changed == 0 {
+            return Err(AppError::NotFound(format!("trashed scene {id}")));
         }
+        Ok(())
+    }
+
+    pub fn scene_deleted_at(&self, id: &str) -> AppResult<Option<String>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let raw: Option<Option<String>> = conn
+            .query_row(
+                "SELECT deleted_at FROM scenes WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(raw.flatten())
+    }
+
+    pub fn expired_trash_ids(&self, cutoff_rfc3339: &str) -> AppResult<Vec<String>> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        let mut stmt =
+            conn.prepare("SELECT id FROM scenes WHERE deleted_at IS NOT NULL AND deleted_at < ?1")?;
+        let rows = stmt.query_map(params![cutoff_rfc3339], |row| row.get::<_, String>(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
+    pub fn hard_delete_scene(&self, id: &str) -> AppResult<()> {
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| AppError::Other(e.to_string()))?;
+        conn.execute(
+            "DELETE FROM scene_performers WHERE scene_id = ?1",
+            params![id],
+        )?;
+        conn.execute("DELETE FROM scene_tags WHERE scene_id = ?1", params![id])?;
+        conn.execute("DELETE FROM watch_history WHERE scene_id = ?1", params![id])?;
+        conn.execute("DELETE FROM scenes WHERE id = ?1", params![id])?;
         Ok(())
     }
 
@@ -4915,5 +4957,18 @@ mod tests {
             db.get_scene(&explicit).unwrap().content_rating,
             crate::models::ContentRating::Explicit
         );
+    }
+
+    #[test]
+    fn soft_delete_hides_scene_until_restore() {
+        let dir = tempdir().unwrap();
+        let db = Database::new(dir.path().to_path_buf()).unwrap();
+        let id = test_scene(&db, "gone", None);
+        db.delete_scene(&id, false).unwrap();
+        let listed = db.list_scenes(None, SceneSort::Newest, None, None).unwrap();
+        assert!(listed.iter().all(|scene| scene.id != id));
+        db.restore_scene(&id).unwrap();
+        let listed = db.list_scenes(None, SceneSort::Newest, None, None).unwrap();
+        assert!(listed.iter().any(|scene| scene.id == id));
     }
 }

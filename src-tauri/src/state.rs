@@ -48,6 +48,8 @@ pub struct AppState {
     scheduled_backup_running: Arc<Mutex<bool>>,
     /// Scene ids currently encoding a `{stem}.low.mp4` LAN rendition.
     low_rendition_inflight: Arc<Mutex<std::collections::HashSet<String>>>,
+    /// Prevent overlapping 30-day trash purges on the background tick.
+    trash_purge_running: Arc<Mutex<bool>>,
     runtime: AppRuntime,
 }
 
@@ -123,6 +125,7 @@ impl AppState {
             scheduled_backup_last_message: Arc::new(Mutex::new(None)),
             scheduled_backup_running: Arc::new(Mutex::new(false)),
             low_rendition_inflight: Arc::new(Mutex::new(std::collections::HashSet::new())),
+            trash_purge_running: Arc::new(Mutex::new(false)),
             runtime,
         })
     }
@@ -899,7 +902,44 @@ impl AppState {
     }
 
     pub fn delete_scene(&self, id: &str, delete_files: bool) -> AppResult<()> {
-        self.db.delete_scene(id, delete_files)
+        let scene = self.db.get_scene(id)?;
+        self.db.delete_scene(id, delete_files)?;
+        if delete_files {
+            let deleted_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let video = scene.path.as_deref().map(std::path::Path::new);
+            crate::library::trash::stash_scene_files(&self.data_dir, id, video, &deleted_at)?;
+        }
+        Ok(())
+    }
+
+    pub fn restore_scene(&self, id: &str) -> AppResult<()> {
+        crate::library::trash::restore_scene_files(&self.data_dir, id)?;
+        self.db.restore_scene(id)
+    }
+
+    pub fn purge_expired_trash(&self) -> AppResult<u32> {
+        {
+            let mut running = self.trash_purge_running.lock();
+            if *running {
+                return Ok(0);
+            }
+            *running = true;
+        }
+        let result = (|| {
+            let cutoff = (chrono::Utc::now()
+                - chrono::Duration::days(crate::library::trash::RETENTION_DAYS))
+            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+            let ids = self.db.expired_trash_ids(&cutoff)?;
+            let mut purged = 0u32;
+            for id in ids {
+                crate::library::trash::purge_trash_dir(&self.data_dir, &id);
+                self.db.hard_delete_scene(&id)?;
+                purged += 1;
+            }
+            Ok(purged)
+        })();
+        *self.trash_purge_running.lock() = false;
+        result
     }
 
     pub fn ensure_performer(&self, name: &str) -> AppResult<Performer> {
@@ -1689,6 +1729,7 @@ impl AppState {
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tick.tick().await;
+                let _ = state.purge_expired_trash();
                 let settings = match state.db.get_settings() {
                     Ok(s) => s,
                     Err(_) => continue,

@@ -115,3 +115,19 @@ describe("SceneBulkEditBar — apply tags (R24)", () => {
     });
   });
 });
+
+describe("SceneBulkEditBar — trash (R39)", () => {
+  it("offers Move selected to trash when onDelete is provided", () => {
+    const onDelete = vi.fn();
+    render(
+      <SceneBulkEditBar
+        selectedIds={["s1", "s2"]}
+        onClear={vi.fn()}
+        onApplied={vi.fn()}
+        onDelete={onDelete}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /move selected to trash/i }));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+});

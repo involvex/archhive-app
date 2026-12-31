@@ -316,3 +316,9 @@ pub const MIGRATION_024: &str = r#"
 ALTER TABLE scenes ADD COLUMN content_rating TEXT NOT NULL DEFAULT 'nsfw';
 CREATE INDEX IF NOT EXISTS idx_scenes_content_rating ON scenes(content_rating);
 "#;
+
+/// Soft-delete timestamp for trash/restore (R39). NULL means the scene is live.
+pub const MIGRATION_025: &str = r#"
+ALTER TABLE scenes ADD COLUMN deleted_at TEXT;
+CREATE INDEX IF NOT EXISTS idx_scenes_deleted_at ON scenes(deleted_at);
+"#;

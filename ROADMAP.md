@@ -12,7 +12,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R39–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R40 Scheduled / auto-record favorited models (Wave 2)
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -32,6 +32,7 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 - [x] R37 LAN rate limiting + audit log — queue mutations token-bucket limited (429 + Retry-After); mutating LAN calls logged to LogBuffer
 - [x] R31 SFW / NSFW / Explicit content rating — `MIGRATION_024` `scenes.content_rating`; filter + settings default; Explicit needs unlocked App Lock
 - [x] R38 On-the-fly low-bandwidth LAN transcode — `?quality=low` serves cached `{stem}.low.mp4`; first request returns 503 while encoding
+- [x] R39 Trash-with-restore + undo for bulk ops — `MIGRATION_025` `deleted_at`; files stash under `{data_dir}/trash`; Undo restores; 30-day purge
 - [x] API 24-28 runtime storage permission request (R34 follow-up) — Save to Movies asks for `WRITE_EXTERNAL_STORAGE` on tap, resumes on grant, and reports denial; API 29+ unchanged
 - [x] R50 Optional encrypted cookie bundle — password-wrapped settings cookie export; refuses without password; library zip unchanged; legacy schema 1 plaintext still imports
 - [x] R46 Cross-site search — Auto-detect non-URL queries open `/browse/all/$slug`; results grouped by site with ok / empty / needs login / failed; one failure keeps others; newer search drops late responses
@@ -165,7 +166,7 @@ These are deliberately **not** promised as quick wins. Each needs the named bloc
 | R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                    | Ongoing notification has pause/cancel; grouped summary                |
 | R37 | ~~LAN rate limiting + audit log~~ **done**           | #37 tail    | M      | —                                                                    | Queue endpoints rate-limited; remote actions auditable                |
 | R38 | ~~On-the-fly low-bandwidth LAN transcode~~ **done**  | #35 tail    | L      | —                                                                    | `?quality=low` serves a cached rendition                              |
-| R39 | Trash-with-restore + undo for bulk ops               | #39 tail    | L      | New trash location/manifest + retention lifecycle + LAN parity       | 30-day restore and undo toast for last bulk op                        |
+| R39 | ~~Trash-with-restore + undo for bulk ops~~ **done**  | #39 tail    | L      | —                                                                    | 30-day restore and undo toast for last bulk op                        |
 | R40 | Scheduled / auto-record favorited models             | #30 tail    | L      | New availability watcher + schedule subsystem                        | Favorited model recorded automatically when online in window          |
 | R49 | Read-only comments                                   | Hentai-Park | L      | Per-adapter scrape + opt-in flag; browse detail UI; no post/send API | Opt-in per adapter; browse detail shows comments when enabled         |
 | R50 | ~~Optional encrypted cookie bundle~~ **done**        | Hentai-Park | M      | —                                                                    | Default library zip unchanged; cookie export refuses without password |

@@ -288,6 +288,7 @@ impl LanServer {
                 "/api/scenes/{id}",
                 get(get_scene).patch(update_scene).delete(delete_scene),
             )
+            .route("/api/scenes/{id}/restore", post(restore_scene_lan))
             .route("/api/scenes/{id}/thumb", get(scene_thumb))
             .route("/api/scenes/{id}/storyboard", get(scene_storyboard))
             .route("/api/scenes/{id}/subtitles", get(list_scene_subtitles))
@@ -974,6 +975,17 @@ async fn delete_scene(
             crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn restore_scene_lan(
+    State(state): State<ApiState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, StatusCode> {
+    state.app.restore_scene(&id).map_err(|e| match e {
+        crate::error::AppError::NotFound(_) => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
     Ok(StatusCode::NO_CONTENT)
 }
 
