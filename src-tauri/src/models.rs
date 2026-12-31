@@ -773,6 +773,25 @@ pub struct AppSettings {
     /// Default library ceiling for SFW / NSFW / Explicit (R31).
     #[serde(default)]
     pub default_max_content_rating: ContentRating,
+    /// Auto-record watched live rooms while they are online (R40).
+    #[serde(default)]
+    pub auto_record_enabled: bool,
+    /// Local `HH:MM` window start. Empty means always.
+    #[serde(default)]
+    pub auto_record_window_start: String,
+    /// Local `HH:MM` window end. Empty means always.
+    #[serde(default)]
+    pub auto_record_window_end: String,
+    /// Per-recording cap in seconds (reuses the R27 record clamp).
+    #[serde(default = "default_auto_record_max_secs")]
+    pub auto_record_max_secs: u32,
+    /// Room page URLs to watch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub auto_record_urls: Vec<String>,
+}
+
+fn default_auto_record_max_secs() -> u32 {
+    30 * 60
 }
 
 fn default_phash_threshold() -> u8 {
@@ -1047,6 +1066,11 @@ impl Default for AppSettings {
             private_mode: false,
             blocked_tags: Vec::new(),
             default_max_content_rating: ContentRating::Nsfw,
+            auto_record_enabled: false,
+            auto_record_window_start: "00:00".into(),
+            auto_record_window_end: "23:59".into(),
+            auto_record_max_secs: default_auto_record_max_secs(),
+            auto_record_urls: Vec::new(),
         }
     }
 }
