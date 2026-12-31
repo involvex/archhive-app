@@ -2,7 +2,7 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 use axum::{
     body::Body,
-    extract::{Extension, Path, Query, State},
+    extract::{ConnectInfo, Extension, Path, Query, State},
     http::{header, HeaderValue, Method, Request, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -28,6 +28,16 @@ struct ApiState {
     lan_auth_enabled: bool,
     /// Bound to 127.0.0.1 only (mobile on-device engine), not a LAN host.
     loopback: bool,
+    /// Per token-label + client IP limiter for download-queue mutations.
+    queue_limiter: Arc<rate_limit::QueueRateLimiter>,
+}
+
+/// Caller identity stored after LAN auth so the audit middleware can log it
+/// without writing the bearer secret.
+#[derive(Clone)]
+struct LanCaller {
+    label: String,
+    scope: String,
 }
 
 #[derive(Deserialize)]
@@ -173,6 +183,7 @@ struct MergeDuplicatesBody {
 
 mod files;
 mod lan_auth;
+mod rate_limit;
 mod streaming;
 
 pub use lan_auth::{build_lan_auth_snapshot, read_scope_allowed, LanAuthSnapshot};
@@ -240,6 +251,7 @@ impl LanServer {
             auth_snapshot,
             lan_auth_enabled,
             loopback,
+            queue_limiter: Arc::new(rate_limit::QueueRateLimiter::new()),
         };
         let api_router = Router::new()
             .route("/api/health", get(health))
@@ -421,6 +433,10 @@ impl LanServer {
             .route("/api/stashbox/apply", post(apply_stashdb_lan))
             .route("/api/stashbox/submit", post(submit_stashdb_lan))
             .route("/api/stashbox/link-performer", post(link_performer_lan))
+            .layer(middleware::from_fn_with_state(
+                api.clone(),
+                lan_guard_middleware,
+            ))
             .layer(middleware::from_fn_with_state(api.clone(), auth_middleware))
             .with_state(api);
 
@@ -444,12 +460,15 @@ impl LanServer {
         let (tx, rx) = oneshot::channel::<()>();
 
         tokio::spawn(async move {
-            axum::serve(listener, router)
-                .with_graceful_shutdown(async {
-                    let _ = rx.await;
-                })
-                .await
-                .ok();
+            axum::serve(
+                listener,
+                router.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async {
+                let _ = rx.await;
+            })
+            .await
+            .ok();
         });
 
         let mdns = if loopback {
@@ -528,6 +547,10 @@ async fn auth_middleware(
     }
     if !state.lan_auth_enabled || (state.token.is_empty() && state.auth_snapshot.entries.is_empty())
     {
+        req.extensions_mut().insert(LanCaller {
+            label: "anonymous".into(),
+            scope: "admin".into(),
+        });
         return next.run(req).await;
     }
     let header_token = req
@@ -549,15 +572,15 @@ async fn auth_middleware(
     }
 
     // Loopback: only the primary host token (on-device surface stays narrow).
-    let scope = if state.loopback {
+    let (scope, label) = if state.loopback {
         if provided == state.token {
-            crate::models::LanTokenScope::Admin
+            (crate::models::LanTokenScope::Admin, "host".to_string())
         } else {
             return (StatusCode::UNAUTHORIZED, "invalid token").into_response();
         }
     } else {
-        match state.auth_snapshot.resolve(&provided) {
-            Some(s) => s,
+        match state.auth_snapshot.resolve_entry(&provided) {
+            Some(entry) => (entry.scope.clone(), entry.label.clone()),
             None => return (StatusCode::UNAUTHORIZED, "invalid token").into_response(),
         }
     };
@@ -568,10 +591,83 @@ async fn auth_middleware(
         return (StatusCode::FORBIDDEN, "insufficient scope (read token)").into_response();
     }
 
+    let scope_name = match scope {
+        crate::models::LanTokenScope::Read => "read",
+        crate::models::LanTokenScope::Admin => "admin",
+    };
+    req.extensions_mut().insert(LanCaller {
+        label,
+        scope: scope_name.into(),
+    });
     // Store the authenticated token in request extensions so handlers can use it
     // (e.g. to embed the caller's token in proxy URLs instead of the primary token).
     req.extensions_mut().insert(provided);
     next.run(req).await
+}
+
+async fn lan_guard_middleware(
+    State(state): State<ApiState>,
+    req: Request<axum::body::Body>,
+    next: Next,
+) -> Response {
+    let method = req.method().clone();
+    let path = req.uri().path().to_string();
+    if !path.starts_with("/api/") || path == "/api/health" {
+        return next.run(req).await;
+    }
+
+    let caller = req
+        .extensions()
+        .get::<LanCaller>()
+        .cloned()
+        .unwrap_or(LanCaller {
+            label: "anonymous".into(),
+            scope: "unknown".into(),
+        });
+    let ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".into());
+
+    if rate_limit::is_queue_mutation(&method, &path) {
+        let key = rate_limit::limiter_key(&caller.label, &ip);
+        if let Err(wait) = state
+            .queue_limiter
+            .try_take(&key, std::time::Instant::now())
+        {
+            crate::log_buffer::LogBuffer::instance().push(
+                "WARN",
+                "lan-audit",
+                format!(
+                    "{method} {path} label={} scope={} ip={ip} status=429",
+                    caller.label, caller.scope
+                ),
+            );
+            let mut response =
+                (StatusCode::TOO_MANY_REQUESTS, "queue rate limit exceeded").into_response();
+            if let Ok(value) = HeaderValue::from_str(&wait.as_secs().max(1).to_string()) {
+                response.headers_mut().insert(header::RETRY_AFTER, value);
+            }
+            return response;
+        }
+    }
+
+    let mutating = rate_limit::is_mutating(&method);
+    let response = next.run(req).await;
+    if mutating {
+        crate::log_buffer::LogBuffer::instance().push(
+            "INFO",
+            "lan-audit",
+            format!(
+                "{method} {path} label={} scope={} ip={ip} status={}",
+                caller.label,
+                caller.scope,
+                response.status().as_u16()
+            ),
+        );
+    }
+    response
 }
 
 /// Routes the unauthenticated on-device server may serve: the media the WebView

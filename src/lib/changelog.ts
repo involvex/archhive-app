@@ -45,6 +45,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "Android ACTION_VIEW: opening an http(s) link or a video file offers Add to ArcHive; links prefill Downloads bulk import and local videos copy into the library",
       },
+      {
+        type: "added",
+        text: "LAN rate limit and audit: download-queue mutations are token-bucket limited per client, and remote writes appear in the in-app log",
+      },
     ],
   },
   {
