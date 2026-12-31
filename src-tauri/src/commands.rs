@@ -895,6 +895,29 @@ pub async fn open_scene_with_default(
     }
 }
 
+/// Copy an on-device scene into public Movies (videos) or Pictures (images)
+/// via MediaStore, then open the Android share sheet (R34). Desktop, iOS,
+/// Remote LAN, and headless builds return a clear Android-only error.
+#[tauri::command]
+pub async fn save_scene_to_gallery(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> CmdResult<crate::mobile::ytdlp_bridge::SaveToGalleryResult> {
+    let scene = map_err(state.get_scene(&id))?;
+    ensure_scene_visible(&state, &scene)?;
+    let path = scene
+        .path
+        .ok_or_else(|| "Scene has no file on disk".to_string())?;
+    let display_name = crate::mobile::ytdlp_bridge::gallery_display_name(&scene.title, &path);
+    map_err(crate::mobile::ytdlp_bridge::save_to_gallery(
+        &app,
+        &path,
+        &display_name,
+        "",
+    ))
+}
+
 #[tauri::command]
 pub fn batch_update_scenes(
     state: State<'_, Arc<AppState>>,

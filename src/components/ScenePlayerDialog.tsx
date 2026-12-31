@@ -19,6 +19,7 @@ import {
   type TouchPoint,
 } from "@/lib/playerGestures";
 import { getCapabilities, hasLocalBackend } from "@/lib/runtime";
+import { canSaveSceneToGallery, gallerySaveLabel } from "@/lib/saveGallery";
 import { incognitoBlocks } from "@/lib/incognito";
 import { api } from "@/lib/api/client";
 import { HlsVideoPlayer } from "@/components/HlsVideoPlayer";
@@ -616,6 +617,22 @@ function ScenePlayerBody({
                     Open with system player
                   </Button>
                 )}
+                {canSaveSceneToGallery() && data.path && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      void api
+                        .saveSceneToGallery(data.id)
+                        .then((result) => toast.success(`Saved ${result.display_name}`))
+                        .catch((e) =>
+                          toast.error(e instanceof Error ? e.message : "Could not save to Movies"),
+                        )
+                    }
+                  >
+                    {gallerySaveLabel(data)}
+                  </Button>
+                )}
               </div>
             )}
             {gestureHint && (
@@ -641,6 +658,21 @@ function ScenePlayerBody({
                 onClick={() => void api.openSceneWithDefault(data.id).catch(console.error)}
               >
                 Open with system player
+              </Button>
+            )}
+            {canSaveSceneToGallery() && data.path && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  void api
+                    .saveSceneToGallery(data.id)
+                    .then((result) => toast.success(`Saved ${result.display_name}`))
+                    .catch((e) =>
+                      toast.error(e instanceof Error ? e.message : "Could not save to Movies"),
+                    )
+                }
+              >
+                {gallerySaveLabel(data)}
               </Button>
             )}
           </div>
@@ -819,6 +851,22 @@ function ScenePlayerBody({
             >
               <Camera className="h-3.5 w-3.5" />
               {pickingFrame ? "Close frame picker" : "Select frame"}
+            </Button>
+          )}
+          {canSaveSceneToGallery() && data.path && (
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() =>
+                void api
+                  .saveSceneToGallery(data.id)
+                  .then((result) => toast.success(`Saved ${result.display_name}`))
+                  .catch((e) =>
+                    toast.error(e instanceof Error ? e.message : "Could not save to Movies"),
+                  )
+              }
+            >
+              {gallerySaveLabel(data)}
             </Button>
           )}
           {onEdit && (

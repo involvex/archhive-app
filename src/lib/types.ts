@@ -147,6 +147,12 @@ export interface SubtitleTrack {
   language: string;
 }
 
+/** R34: MediaStore export of an on-device scene. */
+export interface SaveToGalleryResult {
+  uri: string;
+  display_name: string;
+}
+
 export interface Scene {
   id: string;
   title: string;

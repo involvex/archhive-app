@@ -34,6 +34,7 @@ $1
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 '@
         Set-Content -Path $ManifestPath -Value $manifest -NoNewline
         Write-Host "Patched $ManifestPath with mDNS and media storage permissions."
@@ -46,6 +47,15 @@ $1
         Write-Host "Patched $ManifestPath with CHANGE_WIFI_MULTICAST_STATE for mDNS."
     } else {
         Write-Host "Android storage permissions already present."
+    }
+    $manifest = Get-Content $ManifestPath -Raw
+    if ($manifest -notmatch 'WRITE_EXTERNAL_STORAGE') {
+        $manifest = $manifest -replace '(<uses-permission android:name="android.permission.INTERNET" />)', @'
+$1
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+'@
+        Set-Content -Path $ManifestPath -Value $manifest -NoNewline
+        Write-Host "Patched $ManifestPath with WRITE_EXTERNAL_STORAGE for API 24-28 gallery export."
     }
 
     # Enable Activity PiP so HTML video.requestPictureInPicture can float.

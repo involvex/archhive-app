@@ -1217,6 +1217,12 @@ function ScenesPage() {
             .openSceneWithDefault(s.id)
             .catch((e) => toast.error(`Could not open: ${errorText(e)}`))
         }
+        onSaveToGallery={(s) =>
+          void api
+            .saveSceneToGallery(s.id)
+            .then((result) => toast.success(`Saved ${result.display_name}`))
+            .catch((e) => toast.error(`Could not save: ${errorText(e)}`))
+        }
         onRenameFile={(s) => void renameFileToTitle(s)}
         onRegenThumb={(s) => void regenerateThumb(s)}
         onOptimize={(s) => setOptimizeIds([s.id])}
