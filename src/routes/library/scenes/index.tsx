@@ -220,7 +220,8 @@ function ScenesPage() {
     filter.performer_cup != null ||
     filter.performer_hair != null ||
     (filter.performer_names?.length ?? 0) > 0 ||
-    (filter.tag_names?.length ?? 0) > 0;
+    (filter.tag_names?.length ?? 0) > 0 ||
+    filter.max_content_rating != null;
 
   const [genThumbsLoading, setGenThumbsLoading] = useState(false);
   const [genThumbsResult, setGenThumbsResult] = useState("");
@@ -585,15 +586,20 @@ function ScenesPage() {
         { key: "rating-3", label: "\u2605\u2605\u2605+" },
         { key: "rating-4", label: "\u2605\u2605\u2605\u2605+" },
         { key: "rating-5", label: "\u2605\u2605\u2605\u2605\u2605" },
+        { key: "rating-sfw", label: "SFW" },
+        { key: "rating-nsfw", label: "NSFW" },
+        { key: "rating-explicit", label: "Explicit" },
       ].map(({ key, label }) => {
         const active =
           key === "all"
             ? !hasFilter
             : key === "short"
               ? filter.max_duration === 15
-              : key.startsWith("rating-")
-                ? filter.min_rating === Number(key.slice(7))
-                : !!filter[key as keyof SceneFilter];
+              : key === "rating-sfw" || key === "rating-nsfw" || key === "rating-explicit"
+                ? filter.max_content_rating === key.slice(7)
+                : key.startsWith("rating-")
+                  ? filter.min_rating === Number(key.slice(7))
+                  : !!filter[key as keyof SceneFilter];
         return (
           <button
             key={key}
@@ -614,6 +620,16 @@ function ScenesPage() {
               } else if (key === "rating-5") {
                 if (filter.min_rating === 5) setFilter((f) => ({ ...f, min_rating: undefined }));
                 else setFilter((f) => ({ ...f, min_rating: 5 }));
+              } else if (
+                key === "rating-sfw" ||
+                key === "rating-nsfw" ||
+                key === "rating-explicit"
+              ) {
+                const rating = key.slice(7) as "sfw" | "nsfw" | "explicit";
+                setFilter((f) => ({
+                  ...f,
+                  max_content_rating: f.max_content_rating === rating ? undefined : rating,
+                }));
               } else {
                 setFilter((f) => ({ ...f, [key]: !f[key as keyof SceneFilter] }));
               }

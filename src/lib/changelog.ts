@@ -49,6 +49,10 @@ export const CHANGELOG: ChangelogEntry[] = [
         type: "added",
         text: "LAN rate limit and audit: download-queue mutations are token-bucket limited per client, and remote writes appear in the in-app log",
       },
+      {
+        type: "added",
+        text: "Content ratings: scenes can be marked SFW, NSFW, or Explicit; library lists honor a settings ceiling, and Explicit stays hidden while App Lock is engaged",
+      },
     ],
   },
   {

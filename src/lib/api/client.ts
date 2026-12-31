@@ -91,6 +91,7 @@ import type {
 import { getAppRuntime, shouldUseRemoteApi } from "../runtime";
 import { vibrateTick } from "../haptics";
 import { useSettingsStore } from "../stores/settings";
+import { contentRatingRank, useContentRatingStore } from "../stores/contentRating";
 import { isDesktopTauri, isTauri } from "../tauri";
 import {
   appendOfflineOutbox,
@@ -556,12 +557,21 @@ export const api = {
     if (aliases?.performer) params.set("performer", aliases.performer);
     if (aliases?.minRating != null) params.set("min_rating", String(aliases.minRating));
     if (aliases?.hideWatched) params.set("hide_watched", "true");
+    const maxRating = useContentRatingStore.getState().effectiveMax();
+    params.set("max_content_rating", maxRating);
     const qs = params.toString() ? `?${params}` : "";
     // Filter aliases only apply on the HTTP path; local IPC keeps the classic signature.
-    if (shouldUseRemoteApi() && aliases && Object.keys(aliases).length > 0) {
+    if (shouldUseRemoteApi()) {
       return remoteFetch<Scene[]>(`/api/scenes${qs}`);
     }
-    return localOrRemote("list_scenes", { query, sort, limit, offset }, `/api/scenes${qs}`);
+    const scenes = await localOrRemote<Scene[]>(
+      "list_scenes",
+      { query, sort, limit, offset },
+      `/api/scenes${qs}`,
+    );
+    return scenes.filter(
+      (scene) => contentRatingRank(scene.content_rating) <= contentRatingRank(maxRating),
+    );
   },
 
   async deleteScene(id: string, deleteFiles = false): Promise<void> {
@@ -878,13 +888,19 @@ export const api = {
     limit?: number,
     offset?: number,
   ): Promise<Scene[]> {
+    const maxRating = useContentRatingStore.getState().effectiveMax();
+    const capped = { ...filter, max_content_rating: filter.max_content_rating ?? maxRating };
     if (shouldUseRemoteApi()) {
       return remoteFetch<Scene[]>("/api/library/filter", {
         method: "POST",
-        body: JSON.stringify({ ...filter, limit, offset }),
+        body: JSON.stringify({ ...capped, limit, offset }),
       });
     }
-    return localInvoke<Scene[]>("list_scenes_with_filter", { filter, limit, offset });
+    return localInvoke<Scene[]>("list_scenes_with_filter", {
+      filter: capped,
+      limit,
+      offset,
+    });
   },
 
   async listCollections(): Promise<Collection[]> {

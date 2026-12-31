@@ -310,3 +310,9 @@ CREATE INDEX IF NOT EXISTS idx_download_jobs_queue
 pub const MIGRATION_023: &str = r#"
 ALTER TABLE download_jobs ADD COLUMN start_after TEXT;
 "#;
+
+/// SFW / NSFW / Explicit content rating (R31). Existing rows default to NSFW.
+pub const MIGRATION_024: &str = r#"
+ALTER TABLE scenes ADD COLUMN content_rating TEXT NOT NULL DEFAULT 'nsfw';
+CREATE INDEX IF NOT EXISTS idx_scenes_content_rating ON scenes(content_rating);
+"#;

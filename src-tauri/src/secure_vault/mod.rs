@@ -744,6 +744,7 @@ mod tests {
             height: None,
             stash_id: None,
             stashdb_updated_at: None,
+            content_rating: crate::models::ContentRating::Nsfw,
         }
     }
 
