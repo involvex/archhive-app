@@ -2,7 +2,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { SceneContextMenu } from "./SceneContextMenu";
+import { canSaveSceneToGallery } from "@/lib/saveGallery";
 import type { Scene } from "@/lib/types";
+
+vi.mock("@/lib/saveGallery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/saveGallery")>();
+  return {
+    ...actual,
+    canSaveSceneToGallery: vi.fn(() => false),
+  };
+});
 
 const scene = {
   id: "s1",
@@ -26,6 +35,7 @@ function renderMenu() {
       onPlay={vi.fn()}
       onOpenExplorer={vi.fn()}
       onOpenDefault={vi.fn()}
+      onSaveToGallery={vi.fn()}
     />,
   );
 }
@@ -77,6 +87,20 @@ describe("SceneContextMenu", () => {
     expect(menu.style.top).toBe("");
     expect(screen.queryByText("Open in Explorer")).toBeNull();
     expect(screen.getByText("Play")).toBeTruthy();
+  });
+
+  it("shows Save to Movies when the Android on-device gate is on", () => {
+    setUserAgent("Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile");
+    vi.mocked(canSaveSceneToGallery).mockReturnValue(true);
+    renderMenu();
+    expect(screen.getByText("Save to Movies")).toBeTruthy();
+  });
+
+  it("hides Save to Movies on desktop", () => {
+    setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+    vi.mocked(canSaveSceneToGallery).mockReturnValue(false);
+    renderMenu();
+    expect(screen.queryByText("Save to Movies")).toBeNull();
   });
 
   it("keeps the desktop popup inside the window near the bottom-right edge", () => {

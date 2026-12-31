@@ -77,6 +77,7 @@ import type {
   UnenrichedScenesResult,
   RehashResult,
   CamgirlfinderProfile,
+  SaveToGalleryResult,
   VaultActionResult,
   VaultScene,
   VaultStatus,
@@ -1422,6 +1423,13 @@ export const api = {
 
   async openSceneWithDefault(id: string): Promise<void> {
     return localInvoke("open_scene_with_default", { id });
+  },
+
+  async saveSceneToGallery(id: string): Promise<SaveToGalleryResult> {
+    if (shouldUseRemoteApi()) {
+      throw new Error("Save to Movies is available for on-device scenes only.");
+    }
+    return localInvoke("save_scene_to_gallery", { id });
   },
 
   async batchUpdateScenes(body: BatchUpdateScenesRequest): Promise<BatchUpdateScenesResult> {

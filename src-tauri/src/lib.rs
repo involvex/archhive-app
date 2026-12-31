@@ -400,6 +400,7 @@ pub fn run() {
             commands::update_scene,
             commands::open_scene_in_explorer,
             commands::open_scene_with_default,
+            commands::save_scene_to_gallery,
             commands::batch_update_scenes,
             commands::list_pornhub_categories,
             commands::set_player_fullscreen,

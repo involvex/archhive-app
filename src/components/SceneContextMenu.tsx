@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getCapabilities } from "@/lib/runtime";
 import { isMobileDevice } from "@/lib/tauri";
 import { isVideoScene } from "@/lib/mediaUrl";
+import { canSaveSceneToGallery, gallerySaveLabel } from "@/lib/saveGallery";
 import type { Scene } from "@/lib/types";
 import { ShortcutBadge } from "@/components/ui/shortcut-badge";
 
@@ -19,6 +20,8 @@ interface SceneContextMenuProps {
   onPlay?: (scene: Scene) => void;
   onOpenExplorer?: (scene: Scene) => void;
   onOpenDefault?: (scene: Scene) => void;
+  /** R34: copy the on-device file into public Movies/Pictures. */
+  onSaveToGallery?: (scene: Scene) => void;
   onRenameFile?: (scene: Scene) => void;
   onRegenThumb?: (scene: Scene) => void;
   /** R25: open Optimize / transcode dialog for this scene. */
@@ -43,6 +46,7 @@ export function SceneContextMenu({
   onPlay,
   onOpenExplorer,
   onOpenDefault,
+  onSaveToGallery,
   onRenameFile,
   onRegenThumb,
   onOptimize,
@@ -195,6 +199,14 @@ export function SceneContextMenu({
         onClose();
       },
       show: caps.localIpc && Boolean(menu.scene.path) && Boolean(onOpenDefault),
+    },
+    {
+      label: gallerySaveLabel(menu.scene),
+      action: () => {
+        onSaveToGallery?.(menu.scene);
+        onClose();
+      },
+      show: canSaveSceneToGallery() && Boolean(menu.scene.path) && Boolean(onSaveToGallery),
     },
     {
       label: "Delete…",

@@ -34,6 +34,8 @@ struct PluginResponse {
     ffprobe_path: Option<String>,
     ffmpeg_version: Option<String>,
     ffprobe_version: Option<String>,
+    uri: Option<String>,
+    display_name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -305,6 +307,96 @@ pub fn ensure_media_tools(app: &AppHandle) -> AppResult<MediaToolsStatus> {
     }
 }
 
+/// Result of exporting an on-device scene into public Movies/Pictures (R34).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveToGalleryResult {
+    pub uri: String,
+    pub display_name: String,
+}
+
+/// Build a MediaStore display name from the scene title and source path.
+pub fn gallery_display_name(title: &str, path: &str) -> String {
+    let ext = std::path::Path::new(path)
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .filter(|e| !e.is_empty())
+        .unwrap_or_else(|| "bin".to_string());
+    let mut stem: String = title
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => '_',
+            c => c,
+        })
+        .collect();
+    stem = stem.trim().trim_matches('.').to_string();
+    if stem.is_empty() {
+        stem = std::path::Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("scene")
+            .to_string();
+    }
+    if stem.chars().count() > 80 {
+        stem = stem.chars().take(80).collect();
+        stem = stem.trim_end_matches('.').to_string();
+        if stem.is_empty() {
+            stem = "scene".to_string();
+        }
+    }
+    format!("{stem}.{ext}")
+}
+
+/// Copy an on-device file into public Movies/Pictures and open the share sheet.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn save_to_gallery(
+    app: &AppHandle,
+    path: &str,
+    display_name: &str,
+    mime: &str,
+) -> AppResult<SaveToGalleryResult> {
+    #[cfg(target_os = "android")]
+    {
+        use serde_json::json;
+        with_plugin_state(app, |state| {
+            let response: PluginResponse = state
+                .handle()?
+                .run_mobile_plugin(
+                    "saveToGallery",
+                    json!({
+                        "path": path,
+                        "displayName": display_name,
+                        "mime": mime,
+                        "share": true,
+                    }),
+                )
+                .map_err(|e| AppError::Other(format!("saveToGallery failed: {e}")))?;
+            if response.ok.unwrap_or(false) {
+                Ok(SaveToGalleryResult {
+                    uri: response.uri.unwrap_or_default(),
+                    display_name: response
+                        .display_name
+                        .unwrap_or_else(|| display_name.to_string()),
+                })
+            } else {
+                Err(AppError::Other(
+                    response
+                        .message
+                        .unwrap_or_else(|| "saveToGallery failed".into()),
+                ))
+            }
+        })
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, path, display_name, mime);
+        Err(AppError::Other(
+            "Save to Movies / Gallery is only available on Android".into(),
+        ))
+    }
+}
+
 /// Open a local file in another Android app (system chooser) through the
 /// FileProvider; `file://` URIs are rejected across apps on Android 7+.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -555,5 +647,23 @@ pub fn set_immersive(app: &AppHandle, enabled: bool, landscape: bool) -> AppResu
     {
         let _ = (app, enabled, landscape);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gallery_display_name_sanitizes_title_and_keeps_extension() {
+        assert_eq!(
+            gallery_display_name("Clip: one/two", r"C:\lib\clip.mp4"),
+            "Clip_ one_two.mp4"
+        );
+    }
+
+    #[test]
+    fn gallery_display_name_falls_back_to_file_stem() {
+        assert_eq!(gallery_display_name("   ", "/lib/scene.webm"), "scene.webm");
     }
 }

@@ -23,6 +23,12 @@ if [[ ! -f "$MANIFEST" ]]; then
   exit 0
 fi
 
+if ! grep -q 'WRITE_EXTERNAL_STORAGE' "$MANIFEST"; then
+  sed -i '/<uses-permission android:name="android.permission.INTERNET" \/>/a\
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />' "$MANIFEST"
+  echo "Patched $MANIFEST with WRITE_EXTERNAL_STORAGE for API 24-28 gallery export."
+fi
+
 if grep -q 'READ_MEDIA_VIDEO' "$MANIFEST"; then
   if grep -q 'CHANGE_WIFI_MULTICAST_STATE' "$MANIFEST"; then
     echo "Android storage permissions already present."
@@ -36,7 +42,8 @@ else
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />\
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />\
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\
-    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />' "$MANIFEST"
   echo "Patched $MANIFEST with mDNS and media storage permissions."
 fi
 

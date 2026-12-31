@@ -50,6 +50,8 @@ $binAssets = Join-Path $gen "app\src\main\assets\binaries"
 
 if (-not (Test-Path $plugin)) {
     Add-Fail "Missing YtDlpPlugin.kt (run scripts/apply-android-patches.ps1)"
+} elseif ((Get-Content $plugin -Raw) -notmatch 'saveToGallery') {
+    Add-Fail "YtDlpPlugin.kt missing saveToGallery (R34 MediaStore export)"
 }
 if (-not (Test-Path $sharePlugin)) {
     Add-Fail "Missing ShareIntentPlugin.kt (run scripts/apply-android-patches.ps1)"
@@ -176,6 +178,9 @@ if (-not (Test-Path $manifest)) {
     $mf = Get-Content $manifest -Raw
     if ($mf -notmatch 'android\.permission\.INTERNET') {
         Add-Fail "AndroidManifest missing INTERNET permission"
+    }
+    if ($mf -notmatch 'WRITE_EXTERNAL_STORAGE') {
+        Add-Warn "AndroidManifest may be missing WRITE_EXTERNAL_STORAGE (API 24-28 Save to Movies)"
     }
     if ($mf -notmatch 'android\.intent\.action\.SEND') {
         Add-Fail "AndroidManifest missing share-target SEND intent-filter"

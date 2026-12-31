@@ -12,7 +12,8 @@ _No unchecked Wave 1 items. Next shippable work is under Later._
 
 ## Later
 
-- [ ] R31, R34–R35, R37–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R31, R35, R37–R40 Wave 2 leftovers (see Wave 2 table)
+- [ ] R34 Save to Movies / Gallery (Wave 2) — code is in the Android batch; device check still open
 - [x] R33 Subtitle fetch + `<track>` display (Wave 2)
 - [x] R36 Pause/cancel actions on FG notification (Wave 2)
 - [ ] R49 Read-only comments (Wave 2)
@@ -154,7 +155,7 @@ These are deliberately **not** promised as quick wins. Each needs the named bloc
 | R31 | SFW / NSFW / Explicit content rating                 | #24         | L      | `MIGRATION_023` + model mirror (`models.rs`/`types.ts`) + filter + PIN gate | Content rating set/filtered; per-session default; PIN enforcement     |
 | R32 | ~~"Start after HH:MM" on pending jobs~~ **done**     | #19         | M      | —                                                                           | Scheduled job stays deferred until its time, then starts              |
 | R33 | ~~Subtitle fetch + `<track>` display~~ **done**      | #38         | M      | —                                                                           | `.vtt` sidecar fetched; player language picker; LAN serves it         |
-| R34 | Save to Movies / Gallery                             | #51         | M      | New Kotlin MediaStore command in `android-overlays/YtDlpPlugin.kt`          | On-device scene exported to public Movies with share                  |
+| R34 | Save to Movies / Gallery                             | #51         | M      | Code in (`YtDlpPlugin.saveToGallery`); user device check still open         | On-device scene exported to public Movies with share                  |
 | R35 | `ACTION_VIEW` share intent                           | #47         | S      | Extend `scripts/patch-android-share.ps1` manifest filters                   | Shared media URL/file opens ArcHive (device check still open)         |
 | R36 | ~~Pause/cancel actions on FG notification~~ **done** | #55 polish  | M      | —                                                                           | Ongoing notification has pause/cancel; grouped summary                |
 | R37 | LAN rate limiting + audit log                        | #37 tail    | M      | New dep or hand-rolled limiter; `LogBuffer` sink exists                     | Queue endpoints rate-limited; remote actions auditable                |
@@ -235,4 +236,4 @@ Physical-device testing is done by the user; do not install APKs or launch activ
 - Keep `models.rs` and `src/lib/types.ts` in sync for every new field; add settings with `#[serde(default)]` to avoid migrations where possible.
 - Never edit `src/routeTree.gen.ts`.
 
-_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R36, R41–R48, and R50 shipped. R35 and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._
+_Last verified: 2026-11-28 (v0.9.4). Hentai-Park items R41–R51 added 2026-12-13 (v0.9.6). R32, R33, R36, R41–R48, and R50 shipped. R34, R35, and R51 are implemented in the Android batch and stay open until the user device check. R49 is not yet implemented._

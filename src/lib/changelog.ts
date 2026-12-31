@@ -11,6 +11,10 @@ export const CHANGELOG: ChangelogEntry[] = [
     changes: [
       {
         type: "added",
+        text: "Android Save to Movies / Gallery: on-device scenes copy into public Movies or Pictures via MediaStore, then the system share sheet opens",
+      },
+      {
+        type: "added",
         text: "Deferred downloads: set a local start-after time on a queued job; later due jobs still start, and the deferred job begins once that time arrives",
       },
       {

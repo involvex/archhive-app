@@ -1,8 +1,15 @@
 package com.archhive.app
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import app.tauri.annotation.Command
 import app.tauri.annotation.TauriPlugin
@@ -671,6 +678,178 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
     }
 
     /**
+     * Copy an on-device scene file into public Movies (videos) or Pictures
+     * (images) via MediaStore, then open the system share sheet (R34).
+     * Android 10+ uses scoped-storage RELATIVE_PATH + IS_PENDING; API 24-28
+     * writes DATA under the public folder (WRITE_EXTERNAL_STORAGE, maxSdk 28).
+     * Args: { path, displayName, mime, share }
+     * Returns: { ok, uri, displayName, message }
+     */
+    @Command
+    fun saveToGallery(invoke: Invoke) {
+        val args = invoke.parseArgs(SaveGalleryArgs::class.java)
+        scope.launch {
+            val ret = JSObject()
+            try {
+                val file = File(args.path)
+                if (!file.isFile) {
+                    ret.put("ok", false)
+                    ret.put("message", "File not found: ${args.path}")
+                    invoke.resolve(ret)
+                    return@launch
+                }
+                val mime = args.mime.ifBlank { mimeForFile(file) }
+                val displayName = sanitizeDisplayName(args.displayName, file)
+                val uri = withContext(Dispatchers.IO) {
+                    insertMediaStore(file, displayName, mime)
+                }
+                if (args.share) {
+                    withContext(Dispatchers.Main) {
+                        shareMediaUri(uri, mime, displayName)
+                    }
+                }
+                ret.put("ok", true)
+                ret.put("uri", uri.toString())
+                ret.put("displayName", displayName)
+                invoke.resolve(ret)
+            } catch (e: Throwable) {
+                Log.w("YtDlpPlugin", "saveToGallery failed for ${args.path}", e)
+                ret.put("ok", false)
+                ret.put("message", e.message ?: e.javaClass.simpleName)
+                invoke.resolve(ret)
+            }
+        }
+    }
+
+    private fun mimeForFile(file: File): String {
+        val ext = file.extension.lowercase()
+        val fromMap = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        if (!fromMap.isNullOrBlank()) {
+            return fromMap
+        }
+        return when (ext) {
+            "jpg", "jpeg", "png", "webp", "gif", "bmp" -> "image/*"
+            else -> "video/*"
+        }
+    }
+
+    private fun sanitizeDisplayName(requested: String, file: File): String {
+        val fallback = file.name.ifBlank { "scene" }
+        val raw = requested.trim().ifBlank { fallback }
+        val cleaned = raw.replace(Regex("[/\\\\:*?\"<>|\\u0000-\\u001F]"), "_")
+            .trim()
+            .trim('.')
+            .ifBlank { fallback }
+        val withExt = if (cleaned.contains('.')) {
+            cleaned
+        } else if (file.extension.isNotBlank()) {
+            "$cleaned.${file.extension}"
+        } else {
+            cleaned
+        }
+        return withExt.take(128)
+    }
+
+    private fun insertMediaStore(file: File, displayName: String, mime: String): Uri {
+        val resolver = activity.applicationContext.contentResolver
+        val isImage = mime.startsWith("image/")
+        val collection = mediaCollection(isImage)
+        val values = ContentValues()
+        values.put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+        values.put(MediaStore.MediaColumns.MIME_TYPE, mime)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val folder = if (isImage) {
+                Environment.DIRECTORY_PICTURES
+            } else {
+                Environment.DIRECTORY_MOVIES
+            }
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/ArcHive")
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1)
+        } else {
+            val publicRoot = Environment.getExternalStoragePublicDirectory(
+                if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_MOVIES,
+            )
+            val dir = File(publicRoot, "ArcHive")
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw IllegalStateException("Could not create ${dir.absolutePath}")
+            }
+            values.put(MediaStore.MediaColumns.DATA, uniqueFile(dir, displayName).absolutePath)
+        }
+        val uri = resolver.insert(collection, values)
+            ?: throw IllegalStateException("MediaStore insert failed")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { input -> input.copyTo(out) }
+            } ?: throw IllegalStateException("Could not open MediaStore output")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues()
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, done, null, null)
+            } else {
+                val dataPath = values.getAsString(MediaStore.MediaColumns.DATA)
+                if (!dataPath.isNullOrBlank()) {
+                    MediaScannerConnection.scanFile(
+                        activity.applicationContext,
+                        arrayOf(dataPath),
+                        arrayOf(mime),
+                        null,
+                    )
+                }
+            }
+            return uri
+        } catch (e: Exception) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            throw e
+        }
+    }
+
+    private fun mediaCollection(isImage: Boolean): Uri {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (isImage) {
+                MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            } else {
+                MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            }
+        } else if (isImage) {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        }
+    }
+
+    private fun uniqueFile(dir: File, displayName: String): File {
+        val direct = File(dir, displayName)
+        if (!direct.exists()) {
+            return direct
+        }
+        val dot = displayName.lastIndexOf('.')
+        val stem = if (dot > 0) displayName.substring(0, dot) else displayName
+        val ext = if (dot > 0) displayName.substring(dot) else ""
+        var n = 1
+        while (n < 1000) {
+            val candidate = File(dir, "$stem ($n)$ext")
+            if (!candidate.exists()) {
+                return candidate
+            }
+            n += 1
+        }
+        return File(dir, "$stem (${System.currentTimeMillis()})$ext")
+    }
+
+    private fun shareMediaUri(uri: Uri, mime: String, title: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        activity.startActivity(Intent.createChooser(send, "Share"))
+    }
+
+    /**
      * Command payload. Plain class with a JVM no-arg constructor + setter so
      * Jackson (no Kotlin module on the Tauri side) can bind {"args": [...]}.
      */
@@ -712,5 +891,12 @@ class YtDlpPlugin(private val activity: Activity) : Plugin(activity) {
         var text: String = "",
         var mime: String = "application/json",
         var title: String = "Share backup",
+    )
+
+    class SaveGalleryArgs @JvmOverloads constructor(
+        var path: String = "",
+        var displayName: String = "",
+        var mime: String = "",
+        var share: Boolean = true,
     )
 }
