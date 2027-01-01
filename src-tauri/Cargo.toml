@@ -1,6 +1,6 @@
 [package]
 name = "archhive-app"
-version = "0.9.11"
+version = "0.9.12"
 description = "Cross-platform media browser, downloader, and library manager"
 authors = ["you"]
 edition = "2021"
