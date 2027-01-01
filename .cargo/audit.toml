@@ -8,8 +8,9 @@
 
 [advisories]
 ignore = [
-  # zbus 5.19.2 / 6.11.1 and zvariant 5.15.2 clear:
+  # zbus 5.19.3 / 6.12.0 and zvariant 5.15.2 clear:
   #   RUSTSEC-2026-0724 (patched in ^5.19.1 / >=6.9.0)
   #   RUSTSEC-2026-0740 (patched in ^5.19.2 / >=6.10.0)
   #   RUSTSEC-2026-0741 (patched in >=5.15.2)
+  #   RUSTSEC-2026-0752 (patched in ^5.19.3 / >=6.12.0)
 ]
