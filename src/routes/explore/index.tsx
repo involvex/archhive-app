@@ -526,7 +526,14 @@ function ExploreIndexPage() {
                 key={item.id}
                 to="/live/$site/$slug"
                 params={{ site: liveSite, slug }}
-                search={{ fromSearch: "0", searchQuery: "", roomUrl: item.url }}
+                search={{
+                  fromSearch: "0",
+                  searchQuery: "",
+                  roomUrl: item.url,
+                  streamUrl: item.stream_url ?? "",
+                  country: "",
+                  category: "",
+                }}
               >
                 <SceneCard item={item} onInfo={(i) => setInfoItem(i)} compactActions={isPhone} />
               </Link>

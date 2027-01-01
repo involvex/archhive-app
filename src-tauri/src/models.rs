@@ -101,8 +101,14 @@ pub struct BrowseFilters {
     pub exclude: Option<String>,
     /// One tag narrowing a category listing (sites with
     /// `BrowseOptions::category_tag_filter`, e.g. ThisVid `?tag=`).
+    /// Stripchat livestream listings also use this for the septaent
+    /// category (`girls` / `men`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// ISO 3166-1 alpha-2 country filter for Stripchat livestream listings
+    /// (septaent `modelsCountry`). Other sites ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub country: Option<String>,
 }
 
 impl BrowseFilters {
@@ -114,6 +120,7 @@ impl BrowseFilters {
             && self.include.is_none()
             && self.exclude.is_none()
             && self.tag.is_none()
+            && self.country.is_none()
     }
 
     /// Stable cache-key suffix (empty when no filter is set).
@@ -138,6 +145,9 @@ impl BrowseFilters {
         if let Some(tag) = &self.tag {
             key.push_str(&format!("|t={tag}"));
         }
+        if let Some(country) = &self.country {
+            key.push_str(&format!("|c={country}"));
+        }
         key
     }
 
@@ -152,6 +162,7 @@ impl BrowseFilters {
             include: f(self.include),
             exclude: f(self.exclude),
             tag: f(self.tag),
+            country: f(self.country),
         }
     }
 }

@@ -24,6 +24,26 @@ const LIVE_SITES = [
   { id: "camsfinder", label: "CamsFinder" },
 ] as const;
 
+const STRIPCHAT_CATEGORIES = [
+  { id: "girls", label: "Girls" },
+  { id: "men", label: "Men" },
+] as const;
+
+const STRIPCHAT_COUNTRIES = [
+  { id: "", label: "All countries" },
+  { id: "de", label: "Germany" },
+  { id: "us", label: "United States" },
+  { id: "gb", label: "United Kingdom" },
+  { id: "fr", label: "France" },
+  { id: "es", label: "Spain" },
+  { id: "it", label: "Italy" },
+  { id: "nl", label: "Netherlands" },
+  { id: "pl", label: "Poland" },
+  { id: "br", label: "Brazil" },
+  { id: "jp", label: "Japan" },
+  { id: "au", label: "Australia" },
+] as const;
+
 function LiveIndexPage() {
   const [items, setItems] = useState<MediaItem[]>([]);
   const [query, setQuery] = useState("");
@@ -31,23 +51,32 @@ function LiveIndexPage() {
   const [error, setError] = useState("");
   const [infoItem, setInfoItem] = useState<MediaItem | null>(null);
   const [selectedSite, setSelectedSite] = useState<string>("chaturbate");
+  const [stripchatCountry, setStripchatCountry] = useState("");
+  const [stripchatCategory, setStripchatCategory] = useState<"girls" | "men">("girls");
   const isPhone = useMediaQuery("(max-width: 767px)");
   const siteLabel = LIVE_SITES.find((s) => s.id === selectedSite)?.label ?? "streams";
 
-  const loadPopular = useCallback(async (site: string) => {
-    setLoading(true);
-    setError("");
-    try {
-      const result = await api.browse(site, "livestream", "", 1);
-      setItems(result.items);
-    } catch (e) {
-      const raw = e instanceof Error ? e.message : "Failed to load streams";
-      console.error("[live] loadPopular failed:", e);
-      setError(raw.replace(/^site error:\s*/i, ""));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const loadPopular = useCallback(
+    async (site: string) => {
+      setLoading(true);
+      setError("");
+      try {
+        const filters =
+          site === "stripchat"
+            ? { tag: stripchatCategory, country: stripchatCountry || undefined }
+            : undefined;
+        const result = await api.browse(site, "livestream", "", 1, undefined, filters);
+        setItems(result.items);
+      } catch (e) {
+        const raw = e instanceof Error ? e.message : "Failed to load streams";
+        console.error("[live] loadPopular failed:", e);
+        setError(raw.replace(/^site error:\s*/i, ""));
+      } finally {
+        setLoading(false);
+      }
+    },
+    [stripchatCategory, stripchatCountry],
+  );
 
   const loadSearch = useCallback(
     async (site: string) => {
@@ -74,14 +103,19 @@ function LiveIndexPage() {
   );
 
   useEffect(() => {
+    // Country/category changes rebuild `loadPopular`. Keep an active search
+    // on screen instead of replacing it with the popular listing.
+    if (query.trim()) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadPopular(selectedSite);
-  }, [loadPopular, selectedSite]);
+  }, [loadPopular, selectedSite, query]);
 
   const handleSiteChange = useCallback((site: string) => {
     setSelectedSite(site);
     setQuery("");
     setError("");
+    setStripchatCountry("");
+    setStripchatCategory("girls");
   }, []);
 
   return (
@@ -154,6 +188,39 @@ function LiveIndexPage() {
         </Button>
       </form>
 
+      {selectedSite === "stripchat" && (
+        <div className="flex flex-wrap gap-2">
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-[var(--color-muted-foreground)] sm:flex-none">
+            Category
+            <select
+              className="h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 text-sm text-[var(--color-foreground)] md:h-9"
+              value={stripchatCategory}
+              onChange={(e) => setStripchatCategory(e.target.value === "men" ? "men" : "girls")}
+            >
+              {STRIPCHAT_CATEGORIES.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="flex min-w-40 flex-1 flex-col gap-1 text-xs text-[var(--color-muted-foreground)] sm:flex-none">
+            Country
+            <select
+              className="h-11 rounded-md border border-[var(--color-border)] bg-[var(--color-background)] px-3 text-sm text-[var(--color-foreground)] md:h-9"
+              value={stripchatCountry}
+              onChange={(e) => setStripchatCountry(e.target.value)}
+            >
+              {STRIPCHAT_COUNTRIES.map((country) => (
+                <option key={country.id || "all"} value={country.id}>
+                  {country.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+
       {error && (
         <>
           <ErrorState message={error} onRetry={() => loadPopular(selectedSite)} />
@@ -184,6 +251,9 @@ function LiveIndexPage() {
               // /model/{site}/{name}, which the site+slug construction
               // in the player can't rebuild.
               roomUrl: item.url,
+              streamUrl: item.stream_url ?? "",
+              country: selectedSite === "stripchat" ? stripchatCountry : "",
+              category: selectedSite === "stripchat" ? stripchatCategory : "",
             }}
           >
             <SceneCard item={item} onInfo={(i) => setInfoItem(i)} compactActions={isPhone} />

@@ -2369,6 +2369,7 @@ mod category_tests {
                 include: get("include"),
                 exclude: get("exclude"),
                 tag: get("tag"),
+                country: get("country"),
             },
         }
     }

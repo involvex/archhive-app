@@ -227,7 +227,14 @@ function RecommendationsPage() {
                     void navigate({
                       to: "/live/$site/$slug",
                       params: { site: item.site_id, slug },
-                      search: { fromSearch: "0", searchQuery: "", roomUrl: item.url },
+                      search: {
+                        fromSearch: "0",
+                        searchQuery: "",
+                        roomUrl: item.url,
+                        streamUrl: item.stream_url ?? "",
+                        country: "",
+                        category: "",
+                      },
                     });
                   }}
                 />

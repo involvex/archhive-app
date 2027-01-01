@@ -92,6 +92,9 @@ function ExploreModelPage() {
                         fromSearch: "0",
                         searchQuery: "",
                         roomUrl: playable,
+                        streamUrl: "",
+                        country: "",
+                        category: "",
                       }}
                     >
                       <Radio className="mr-1.5 h-4 w-4" />
@@ -151,6 +154,9 @@ function ExploreModelPage() {
                           fromSearch: "0",
                           searchQuery: "",
                           roomUrl: item.url,
+                          streamUrl: item.stream_url ?? "",
+                          country: "",
+                          category: "",
                         }}
                       >
                         <SceneCard item={item} />

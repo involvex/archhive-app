@@ -7,6 +7,7 @@ use tracing::info;
 use uuid::Uuid;
 
 const BASE: &str = "https://stripchat.com";
+const SEPTAENT_BASE: &str = "https://go.septaent.com";
 
 const MAX_ROOMS: usize = 48;
 
@@ -127,73 +128,144 @@ fn parse_preloaded_state_html(html: &str, username: &str) -> AppResult<Preloaded
         })
         .map_err(|_| AppError::Other("Unable to extract data".to_string()))?;
 
-    // Check for private show
-    if let Some(show) = data.get("viewCam").and_then(|v| v.get("show")) {
-        if show.is_object() && !show.is_null() {
-            return Err(AppError::Other("Model is in a private show".to_string()));
-        }
-    }
-    // Check if live
-    let is_live = data
+    let view = data
         .get("viewCam")
-        .and_then(|v| v.get("model"))
-        .and_then(|v| v.get("isLive"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if !is_live {
+        .or_else(|| data.get("viewCamBase"))
+        .ok_or_else(|| AppError::Other("Unable to extract data".to_string()))?;
+    let model = view
+        .get("model")
+        .or_else(|| data.pointer("/viewCamBase/model"))
+        .ok_or_else(|| AppError::Other("Unable to extract data".to_string()))?;
+
+    // Public and ticket group shows also populate `viewCam.show`. Only an
+    // in-progress private / spy / exclusive show is unwatchable.
+    if active_private_show(view.get("show")) || status_is_private(model.get("status")) {
+        return Err(AppError::Other("Model is in a private show".to_string()));
+    }
+
+    let is_live = model.get("isLive").and_then(|v| v.as_bool());
+    let status = model.get("status").and_then(|v| v.as_str()).unwrap_or("");
+    let status_live = matches!(status, "public" | "groupShow");
+    let status_offline = matches!(status, "off" | "offline" | "idle");
+    let live = match is_live {
+        Some(true) => true,
+        Some(false) => false,
+        None => status_live && !status_offline,
+    };
+    if !live || status_offline {
         return Err(AppError::Other(format!("{} is offline", username)));
     }
 
-    let model_id = data
-        .get("viewCam")
-        .and_then(|v| v.get("model"))
-        .and_then(|v| v.get("id"))
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| AppError::Other("Unable to extract model id".to_string()))?
-        .to_string();
+    let model_id = json_id(model.get("id"))
+        .ok_or_else(|| AppError::Other("Unable to extract model id".to_string()))?;
 
-    // Look for hls hosts
-    let mut hosts: Vec<String> = Vec::new();
-    if let Some(h) = data
-        .pointer("/config/data/features/featuresV2/hlsFallback/fallbackDomains")
-        .and_then(|v| v.as_array())
-    {
-        for item in h {
-            if let Some(s) = item.as_str() {
-                hosts.push(s.to_string());
-            }
-        }
-    }
-    if let Some(h) = data
-        .pointer("/configV3/static/features/hlsFallback/fallbackDomains")
-        .and_then(|v| v.as_array())
-    {
-        for item in h {
-            if let Some(s) = item.as_str() {
-                if !hosts.contains(&s.to_string()) {
-                    hosts.push(s.to_string());
-                }
-            }
-        }
-    }
-    if let Some(h) = data
-        .pointer("/config/data/hlsStreamHost")
-        .and_then(|v| v.as_str())
-    {
-        hosts.push(h.to_string());
-    }
-    if let Some(h) = data
-        .pointer("/configV3/static/hlsStreamHost")
-        .and_then(|v| v.as_str())
-    {
-        hosts.push(h.to_string());
-    }
-
+    let hosts = collect_hls_hosts(&data);
     if hosts.is_empty() {
         return Err(AppError::Other("Unable to extract stream host".to_string()));
     }
 
     Ok(PreloadedState { model_id, hosts })
+}
+
+fn json_id(value: Option<&serde_json::Value>) -> Option<String> {
+    let value = value?;
+    if let Some(s) = value.as_str() {
+        let s = s.trim();
+        if !s.is_empty() {
+            return Some(s.to_string());
+        }
+    }
+    value
+        .as_u64()
+        .or_else(|| value.as_i64().map(|n| n as u64))
+        .map(|n| n.to_string())
+}
+
+fn status_is_private(status: Option<&serde_json::Value>) -> bool {
+    matches!(
+        status
+            .and_then(|v| v.as_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("private" | "p2p" | "spy")
+    )
+}
+
+/// True when `viewCam.show` describes a show that is still running and not
+/// publicly watchable. Ended private shows and public/group/ticket shows are
+/// not treated as private.
+fn active_private_show(show: Option<&serde_json::Value>) -> bool {
+    let Some(show) = show.filter(|v| v.is_object()) else {
+        return false;
+    };
+    if show.get("isDeleted").and_then(|v| v.as_bool()) == Some(true) {
+        return false;
+    }
+    if show
+        .get("endedAt")
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.is_empty())
+    {
+        return false;
+    }
+    let mode = show
+        .get("mode")
+        .or_else(|| show.get("type"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    matches!(mode.as_str(), "private" | "p2p" | "spy" | "exclusive")
+}
+
+fn push_host(hosts: &mut Vec<String>, host: &str) {
+    let host = host.trim();
+    if host.is_empty() || hosts.iter().any(|h| h == host) {
+        return;
+    }
+    hosts.push(host.to_string());
+}
+
+fn push_host_array(hosts: &mut Vec<String>, value: Option<&serde_json::Value>) {
+    let Some(items) = value.and_then(|v| v.as_array()) else {
+        return;
+    };
+    for item in items {
+        if let Some(s) = item.as_str() {
+            push_host(hosts, s);
+        }
+    }
+}
+
+fn collect_hls_hosts(data: &serde_json::Value) -> Vec<String> {
+    let mut hosts = Vec::new();
+    for pointer in [
+        "/config/data/features/featuresV2/hlsFallback/fallbackDomains",
+        "/configV3/static/features/hlsFallback/fallbackDomains",
+        "/configV3/static/featureSettings/hlsFallback/fallbackDomains",
+    ] {
+        push_host_array(&mut hosts, data.pointer(pointer));
+    }
+    for pointer in [
+        "/config/data/hlsStreamHost",
+        "/configV3/static/hlsStreamHost",
+        "/configV3/initialCommon/hlsStreamHost",
+        "/configV3/initialCommon/defaultHlsStreamHost",
+    ] {
+        if let Some(host) = data.pointer(pointer).and_then(|v| v.as_str()) {
+            push_host(&mut hosts, host);
+        }
+    }
+    if let Some(map) = data
+        .pointer("/configV3/initialCommon/hlsStreamHosts")
+        .and_then(|v| v.as_object())
+    {
+        for value in map.values() {
+            if let Some(host) = value.as_str() {
+                push_host(&mut hosts, host);
+            }
+        }
+    }
+    hosts
 }
 
 /// True when the native resolver's error means the room cannot be watched
@@ -226,27 +298,25 @@ pub(crate) async fn resolve_stream_url_native(ctx: &SiteContext, url: &str) -> A
     // URL cannot redirect this request to an arbitrary origin (SSRF).
     let room_url = format!("{BASE}/{username}");
 
-    let resp = ctx
-        .client
-        .get(&room_url)
-        .header(
-            "Accept",
-            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    // Vault cookies travel with the room page (age gate / logged-in variants).
+    // `fetch_html` also re-validates the outbound URL before the request.
+    let html = ctx
+        .fetch_with_headers(
+            &room_url,
+            "stripchat",
+            Some(&[
+                (
+                    "Accept",
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                ),
+                ("Accept-Language", "en-US,en;q=0.9"),
+            ]),
         )
-        .header("Accept-Language", "en-US,en;q=0.9")
-        .send()
         .await
-        .map_err(|e| AppError::Other(format!("stripchat fetch failed: {e}")))?;
-    if !resp.status().is_success() {
-        return Err(AppError::Other(format!(
-            "stripchat fetch failed: {}",
-            resp.status()
-        )));
-    }
-    let html = resp
-        .text()
-        .await
-        .map_err(|e| AppError::Other(format!("stripchat read failed: {e}")))?;
+        .map_err(|e| {
+            info!("[stripchat] native fetch failed for {username}: {e}");
+            AppError::Other(format!("stripchat fetch failed: {e}"))
+        })?;
 
     let state = parse_preloaded_state_html(&html, username).map_err(|e| {
         info!("[stripchat] native resolve failed for {username}: {e}");
@@ -291,6 +361,21 @@ impl StripchatAdapter {
             "[stripchat] browse_listing: kind={:?}, slug={}, api_url={}",
             query.kind, query.slug, api_url
         );
+
+        // Livestream listings come from the septaent models feed first: it
+        // returns live public rooms with a direct 480p HLS URL and honors
+        // `modelsCountry`. Search, tags, and a failed/empty feed fall through
+        // to the official Stripchat API. No vault cookie is sent to septaent.
+        if matches!(query.kind, BrowseKind::Livestream) {
+            let septaent_url = build_septaent_url(&query);
+            info!("[stripchat] septaent listing: {septaent_url}");
+            if let Ok(body) = fetch_septaent_json(ctx, &septaent_url).await {
+                if let Some(rooms) = parse_septaent_json(&body, query.filters.country.as_deref()) {
+                    info!("[stripchat] septaent returned {} rooms", rooms.len());
+                    return Ok(build_browse_page(rooms, query.page));
+                }
+            }
+        }
 
         if let Ok(body) = ctx
             .fetch_json_api(&api_url, self.id(), &format!("{BASE}/"))
@@ -494,6 +579,167 @@ fn build_listing_url(query: &BrowseQuery) -> String {
     }
 }
 
+fn septaent_tag(filters_tag: Option<&str>) -> &'static str {
+    match filters_tag
+        .map(str::trim)
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
+        Some("men") => "men",
+        _ => "girls",
+    }
+}
+
+/// Two ASCII letters only. Anything else is ignored so a crafted filter
+/// cannot inject extra query parameters.
+fn septaent_country(country: Option<&str>) -> Option<String> {
+    let country = country?.trim().to_ascii_lowercase();
+    if country.len() == 2 && country.bytes().all(|b| b.is_ascii_lowercase()) {
+        Some(country)
+    } else {
+        None
+    }
+}
+
+fn build_septaent_url(query: &BrowseQuery) -> String {
+    let offset = query.page.saturating_sub(1) * MAX_ROOMS as u32;
+    let tag = septaent_tag(query.filters.tag.as_deref());
+    let mut url = format!("{SEPTAENT_BASE}/api/models?tag={tag}&limit={MAX_ROOMS}&offset={offset}");
+    if let Some(country) = septaent_country(query.filters.country.as_deref()) {
+        url.push_str("&modelsCountry=");
+        url.push_str(&country);
+    }
+    url
+}
+
+async fn fetch_septaent_json(ctx: &SiteContext, url: &str) -> AppResult<String> {
+    let url = crate::sites::urls::validate_outbound_fetch_url(url)?;
+    let resp = ctx
+        .client
+        .get(&url)
+        .header("Accept", "application/json")
+        .header("User-Agent", crate::sites::BROWSER_UA)
+        .send()
+        .await
+        .map_err(|e| AppError::Other(format!("septaent fetch failed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(AppError::Other(format!(
+            "septaent fetch failed: {}",
+            resp.status()
+        )));
+    }
+    resp.text()
+        .await
+        .map_err(|e| AppError::Other(format!("septaent read failed: {e}")))
+}
+
+fn allowed_stream_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "saawsedge.com"
+        || host.ends_with(".saawsedge.com")
+        || host == "doppiocdn.media"
+        || host.ends_with(".doppiocdn.media")
+        || host == "doppiocdn.com"
+        || host.ends_with(".doppiocdn.com")
+}
+
+fn trusted_hls_url(raw: &str) -> Option<String> {
+    let raw = raw.trim();
+    let parsed = url::Url::parse(raw).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    if !allowed_stream_host(host) {
+        return None;
+    }
+    if !parsed.path().contains(".m3u8") {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+fn septaent_stream_url(model: &serde_json::Value) -> Option<String> {
+    let stream = model.get("stream")?;
+    let urls = stream.get("urls");
+    let candidates = [
+        urls.and_then(|u| u.get("480p")).and_then(|v| v.as_str()),
+        stream.get("url").and_then(|v| v.as_str()),
+        urls.and_then(|u| u.get("original"))
+            .and_then(|v| v.as_str()),
+    ];
+    candidates.into_iter().flatten().find_map(trusted_hls_url)
+}
+
+/// Parse the septaent `/api/models` payload. Unknown fields are ignored.
+/// Models whose status is present and not `public` are dropped, as are
+/// models whose `modelsCountry` does not match an active country filter.
+fn parse_septaent_json(body: &str, country: Option<&str>) -> Option<Vec<HttpRoom>> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let arr = v.get("models")?.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+    let want_country = septaent_country(country);
+    let rooms: Vec<HttpRoom> = arr
+        .iter()
+        .filter_map(|r| {
+            let username = r.get("username")?.as_str()?.trim();
+            if username.is_empty() || !is_valid_username(username) {
+                return None;
+            }
+            if let Some(status) = r.get("status").and_then(|s| s.as_str()) {
+                if !status.eq_ignore_ascii_case("public") {
+                    return None;
+                }
+            }
+            if let Some(want) = want_country.as_deref() {
+                let got = r
+                    .get("modelsCountry")
+                    .and_then(|c| c.as_str())
+                    .unwrap_or("")
+                    .trim()
+                    .to_ascii_lowercase();
+                if got != want {
+                    return None;
+                }
+            }
+            let thumbnail = r
+                .get("previewUrlThumbSmall")
+                .or_else(|| r.get("previewUrlThumbBig"))
+                .or_else(|| r.get("previewUrl"))
+                .or_else(|| r.get("avatarUrl"))
+                .and_then(|t| t.as_str())
+                .map(|s| s.to_string());
+            let viewers = r
+                .get("viewersCount")
+                .and_then(|v| v.as_u64())
+                .map(|n| n as u32);
+            let gender = r
+                .get("gender")
+                .or_else(|| r.get("broadcastGender"))
+                .and_then(|g| g.as_str())
+                .map(|s| s.to_string());
+            Some(HttpRoom {
+                username: username.to_string(),
+                title: username.to_string(),
+                thumbnail,
+                viewers,
+                age: None,
+                gender,
+                stream_url: septaent_stream_url(r),
+                tags: vec![],
+            })
+        })
+        .take(MAX_ROOMS)
+        .collect();
+    if rooms.is_empty() {
+        None
+    } else {
+        Some(rooms)
+    }
+}
+
 /// Try to parse a JSON API response for room data.
 fn parse_api_json(body: &str) -> Option<Vec<HttpRoom>> {
     let v: serde_json::Value = serde_json::from_str(body).ok()?;
@@ -623,24 +869,23 @@ mod tests {
 
     #[test]
     fn parse_preloaded_state_html_extracts_model_and_hosts() {
-        // Try to load fixture if present
         let fixture_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
             .join("tests")
             .join("fixtures")
             .join("stripchat_preloaded.html");
-        if fixture_path.exists() {
-            let html = std::fs::read_to_string(&fixture_path).expect("fixture");
-            let state = parse_preloaded_state_html(&html, "madelinexx").expect("state");
-            assert!(!state.model_id.is_empty());
-            assert!(!state.hosts.is_empty());
-            return;
-        }
-        // Fallback to synthetic minimal fixture
-        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":"123456","isLive":true},"show":null},"config":{"data":{"features":{"featuresV2":{"hlsFallback":{"fallbackDomains":["doppiocdn.net","doppiocdn.com"]}}},"hlsStreamHost":"doppiocdn.net"}}};</script></body></html>"#;
+        let html = std::fs::read_to_string(&fixture_path).expect("stripchat fixture");
+        let state = parse_preloaded_state_html(&html, "madelinexx").expect("state");
+        assert_eq!(state.model_id, "168472333");
+        assert!(!state.hosts.is_empty());
+        assert!(state.hosts.iter().any(|h| h.contains("doppiocdn")));
+    }
+
+    #[test]
+    fn parse_preloaded_state_html_accepts_numeric_id_and_group_show() {
+        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":168472333,"isLive":true,"status":"groupShow"},"show":{"mode":"groupShow","endedAt":null}},"configV3":{"static":{"featureSettings":{"hlsFallback":{"fallbackDomains":["doppiocdn.media"]}}},"initialCommon":{"hlsStreamHost":"doppiocdn.media"}}};</script></body></html>"#;
         let state = parse_preloaded_state_html(html, "demo").expect("state");
-        assert_eq!(state.model_id, "123456");
-        assert!(state.hosts.contains(&"doppiocdn.net".to_string()));
+        assert_eq!(state.model_id, "168472333");
+        assert!(state.hosts.contains(&"doppiocdn.media".to_string()));
     }
 
     #[test]
@@ -653,10 +898,109 @@ mod tests {
 
     #[test]
     fn parse_preloaded_state_html_rejects_private_show() {
-        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":"123456","isLive":true},"show":{"type":"private"}},"config":{"data":{"features":{"featuresV2":{"hlsFallback":{"fallbackDomains":["doppiocdn.net"]}}}}}};</script></body></html>"#;
+        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":"123456","isLive":true,"status":"private"},"show":{"mode":"private","endedAt":null}},"config":{"data":{"features":{"featuresV2":{"hlsFallback":{"fallbackDomains":["doppiocdn.net"]}}}}}};</script></body></html>"#;
         let err = parse_preloaded_state_html(html, "demo").unwrap_err();
         let msg = format!("{}", err);
         assert!(msg.contains("private"));
+        assert!(is_room_unavailable(&err));
+    }
+
+    #[test]
+    fn parse_preloaded_state_html_ended_private_show_is_offline() {
+        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":123456,"isLive":false,"status":"off"},"show":{"mode":"private","endedAt":"2026-12-30T22:47:15Z"}},"configV3":{"initialCommon":{"hlsStreamHost":"doppiocdn.media"}}};</script></body></html>"#;
+        let err = parse_preloaded_state_html(html, "demo").unwrap_err();
+        let msg = format!("{}", err);
+        assert!(msg.contains("offline"));
+    }
+
+    fn septaent_query(page: u32, tag: Option<&str>, country: Option<&str>) -> BrowseQuery {
+        BrowseQuery {
+            kind: BrowseKind::Livestream,
+            slug: String::new(),
+            page,
+            orientation: None,
+            filters: crate::models::BrowseFilters {
+                tag: tag.map(str::to_string),
+                country: country.map(str::to_string),
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn build_septaent_url_uses_tag_country_limit_and_offset() {
+        let url = build_septaent_url(&septaent_query(2, Some("men"), Some("DE")));
+        assert!(url.starts_with("https://go.septaent.com/api/models?"));
+        assert!(url.contains("tag=men"));
+        assert!(url.contains("limit=48"));
+        assert!(url.contains("offset=48"));
+        assert!(url.contains("modelsCountry=de"));
+        assert!(!url.contains("DE"));
+
+        let fallback = build_septaent_url(&septaent_query(1, Some("couples"), Some("deutschland")));
+        assert!(fallback.contains("tag=girls"));
+        assert!(!fallback.contains("modelsCountry"));
+        assert!(fallback.contains("offset=0"));
+    }
+
+    #[test]
+    fn parse_septaent_json_prefers_480p_and_filters() {
+        let body = r#"{
+            "models": [
+                {
+                    "username": "demo_de",
+                    "previewUrlThumbSmall": "https://example.com/thumb.jpg",
+                    "viewersCount": 42,
+                    "gender": "female",
+                    "modelsCountry": "de",
+                    "status": "public",
+                    "stream": {
+                        "url": "https://edge-hls.saawsedge.com/hls/1/master/1_240p.m3u8",
+                        "urls": {
+                            "480p": "https://edge-hls.saawsedge.com/hls/1/master/1_480p.m3u8",
+                            "original": "https://edge-hls.saawsedge.com/hls/1/master/1_480p.m3u8"
+                        }
+                    }
+                },
+                {
+                    "username": "demo_us",
+                    "modelsCountry": "us",
+                    "status": "public",
+                    "stream": { "url": "https://edge-hls.saawsedge.com/hls/2/master/2_480p.m3u8" }
+                },
+                {
+                    "username": "demo_private",
+                    "modelsCountry": "de",
+                    "status": "private",
+                    "stream": { "url": "https://edge-hls.saawsedge.com/hls/3/master/3_480p.m3u8" }
+                },
+                {
+                    "username": "demo_bad_host",
+                    "modelsCountry": "de",
+                    "status": "public",
+                    "previewUrlThumbSmall": "https://example.com/bad.jpg",
+                    "viewersCount": 7,
+                    "stream": { "url": "https://evil.example/hls/4/master/4_480p.m3u8" }
+                }
+            ]
+        }"#;
+        let rooms = parse_septaent_json(body, Some("de")).expect("rooms");
+        assert_eq!(rooms.len(), 2);
+        assert_eq!(rooms[0].username, "demo_de");
+        assert_eq!(rooms[0].viewers, Some(42));
+        assert_eq!(
+            rooms[0].thumbnail.as_deref(),
+            Some("https://example.com/thumb.jpg")
+        );
+        assert_eq!(
+            rooms[0].stream_url.as_deref(),
+            Some("https://edge-hls.saawsedge.com/hls/1/master/1_480p.m3u8")
+        );
+        assert_eq!(rooms[1].username, "demo_bad_host");
+        assert!(rooms[1].stream_url.is_none());
+        let item = room_to_item(&rooms[0]);
+        assert_eq!(item.stream_url, rooms[0].stream_url);
+        assert_eq!(item.is_live, Some(true));
     }
 }
 

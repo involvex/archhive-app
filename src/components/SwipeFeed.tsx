@@ -441,7 +441,14 @@ function SwipeCard({
         {liveSite && slug ? (
           <Link
             to="/live/$site/$slug"
-            search={{ fromSearch: "0", searchQuery: "", roomUrl: item.url }}
+            search={{
+              fromSearch: "0",
+              searchQuery: "",
+              roomUrl: item.url,
+              streamUrl: item.stream_url ?? "",
+              country: "",
+              category: "",
+            }}
             params={{ site: liveSite, slug }}
             className="pointer-events-auto text-base font-bold underline-offset-2 hover:underline"
           >
