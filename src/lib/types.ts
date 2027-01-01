@@ -86,6 +86,8 @@ export interface BrowseFilters {
   exclude?: string;
   /** One tag narrowing a category listing (ThisVid `?tag=`). */
   tag?: string;
+  /** ISO country code for Stripchat livestream listings (`modelsCountry`). */
+  country?: string;
 }
 
 /** Mirrors `models::SiteCategory`. */

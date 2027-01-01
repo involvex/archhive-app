@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, isRoomOfflineError } from "@/lib/api/client";
+import { api, isRoomOfflineError, safeMediaUrl } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { ExtLink } from "@/components/ExtLink";
 import { openExternal } from "@/lib/external";
@@ -34,6 +34,11 @@ export const Route = createFileRoute("/live/$site/$slug")({
     // Real room URL from the listing item (needed for sites whose room URLs
     // aren't `https://{site}.com/{slug}/`, e.g. CamsFinder /model/{site}/{name}).
     roomUrl: typeof search.roomUrl === "string" ? search.roomUrl : "",
+    // Listing HLS URL from the Stripchat grid. Played immediately; a player
+    // error falls through to a fresh resolve instead of replaying this URL.
+    streamUrl: typeof search.streamUrl === "string" ? search.streamUrl : "",
+    country: typeof search.country === "string" ? search.country : "",
+    category: typeof search.category === "string" ? search.category : "",
   }),
   component: LivePlayerPage,
 });
@@ -128,10 +133,22 @@ function LivePlayerPage() {
     }
   }, [streamUrl, recording, roomUrl, recordSecs]);
 
+  // Listing HLS is a one-shot fast path. After a player error, Retry, or a
+  // room change that already consumed the listing URL, resolve a fresh URL.
+  const preferResolveRef = useRef(false);
+
   const loadStream = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
+      const listingStream = safeMediaUrl(search.streamUrl);
+      if (listingStream && !preferResolveRef.current) {
+        setStreamUrl(listingStream);
+        setAudioUrl("");
+        setEmbedUrl("");
+        setStreamError("");
+        return;
+      }
       // Prefer the real room URL from the listing; fall back to the generic
       // site+slug construction for deep links.
       const result = await api.resolveLivestream(roomUrl);
@@ -145,7 +162,7 @@ function LivePlayerPage() {
     } finally {
       setLoading(false);
     }
-  }, [roomUrl]);
+  }, [roomUrl, search.streamUrl]);
 
   // A live edge URL carries a short-lived session id: once it expires every
   // playlist/segment request fails and the player sits frozen on its poster.
@@ -155,6 +172,7 @@ function LivePlayerPage() {
 
   const retryStream = useCallback(() => {
     autoRetriesRef.current = 0;
+    preferResolveRef.current = true;
     void loadStream();
   }, [loadStream]);
 
@@ -162,6 +180,7 @@ function LivePlayerPage() {
     (mediaError: MediaError | null) => {
       // Bounded auto-recovery first: a frozen/expired live URL needs a fresh
       // resolve. Only when the budget is spent do we surface the error.
+      preferResolveRef.current = true;
       if (autoRetriesRef.current < 2) {
         autoRetriesRef.current += 1;
         void loadStream();
@@ -176,15 +195,31 @@ function LivePlayerPage() {
     try {
       const kind = search.fromSearch === "1" ? "search" : "livestream";
       const query = search.fromSearch === "1" ? search.searchQuery : "";
-      const result = await api.browse(site, kind as "livestream" | "search", query, 1);
+      const filters =
+        site === "stripchat" && search.fromSearch !== "1"
+          ? {
+              tag: search.category === "men" ? "men" : "girls",
+              country: search.country || undefined,
+            }
+          : undefined;
+      const result = await api.browse(
+        site,
+        kind as "livestream" | "search",
+        query,
+        1,
+        undefined,
+        filters,
+      );
       setPlaylist(result.items);
     } catch (e) {
       console.error("[live] loadPlaylist failed:", e);
     }
-  }, [site, search.fromSearch, search.searchQuery]);
+  }, [site, search.fromSearch, search.searchQuery, search.category, search.country]);
 
   useEffect(() => {
-    // A new room gets a fresh automatic-recovery budget.
+    // A new room gets a fresh automatic-recovery budget and may use its
+    // listing stream URL once before falling back to resolve.
+    preferResolveRef.current = false;
     autoRetriesRef.current = 0;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStream();
@@ -208,6 +243,9 @@ function LivePlayerPage() {
           fromSearch: search.fromSearch,
           searchQuery: search.searchQuery,
           roomUrl: prevItem.url,
+          streamUrl: prevItem.stream_url ?? "",
+          country: search.country,
+          category: search.category,
         },
       });
     }
@@ -223,6 +261,9 @@ function LivePlayerPage() {
           fromSearch: search.fromSearch,
           searchQuery: search.searchQuery,
           roomUrl: nextItem.url,
+          streamUrl: nextItem.stream_url ?? "",
+          country: search.country,
+          category: search.category,
         },
       });
     }

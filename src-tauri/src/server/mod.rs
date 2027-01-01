@@ -53,6 +53,7 @@ struct BrowseParams {
     include: Option<String>,
     exclude: Option<String>,
     tag: Option<String>,
+    country: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -772,6 +773,7 @@ async fn browse(
                 include: params.include,
                 exclude: params.exclude,
                 tag: params.tag,
+                country: params.country,
             },
         )
         .await

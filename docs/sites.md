@@ -27,6 +27,15 @@
 | camsfinder    | CamsFinder    | livestream, tag, search        | No      |
 | camgirlfinder | CamGirlFinder | livestream, tag, search        | No      |
 
+Stripchat livestream listings use `https://go.septaent.com/api/models` first.
+That feed returns currently public rooms with a direct 480p HLS URL and accepts
+`tag=girls|men` plus `modelsCountry` (the Live tab country and category filters).
+The official `/api/front/models` API, HTML scrape, and desktop webview bridge
+remain fallbacks. Username search still uses the official Stripchat search API.
+Room playback prefers the listing HLS URL, then the room-page
+`__PRELOADED_STATE__` parser (numeric model id; public and group shows stay
+playable; only an active private show is rejected).
+
 ### CamsFinder (aggregator)
 
 CamsFinder aggregates rooms from many cam sites. ArcHive scrapes its
