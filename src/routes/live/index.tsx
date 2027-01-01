@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api/client";
 import type { MediaItem } from "@/lib/types";
 import { SceneCard } from "@/components/SceneCard";
@@ -55,9 +55,11 @@ function LiveIndexPage() {
   const [stripchatCategory, setStripchatCategory] = useState<"girls" | "men">("girls");
   const isPhone = useMediaQuery("(max-width: 767px)");
   const siteLabel = LIVE_SITES.find((s) => s.id === selectedSite)?.label ?? "streams";
+  const requestSeq = useRef(0);
 
   const loadPopular = useCallback(
     async (site: string) => {
+      const seq = ++requestSeq.current;
       setLoading(true);
       setError("");
       try {
@@ -66,13 +68,15 @@ function LiveIndexPage() {
             ? { tag: stripchatCategory, country: stripchatCountry || undefined }
             : undefined;
         const result = await api.browse(site, "livestream", "", 1, undefined, filters);
+        if (seq !== requestSeq.current) return;
         setItems(result.items);
       } catch (e) {
+        if (seq !== requestSeq.current) return;
         const raw = e instanceof Error ? e.message : "Failed to load streams";
         console.error("[live] loadPopular failed:", e);
         setError(raw.replace(/^site error:\s*/i, ""));
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [stripchatCategory, stripchatCountry],
@@ -81,22 +85,25 @@ function LiveIndexPage() {
   const loadSearch = useCallback(
     async (site: string) => {
       if (!query.trim()) return;
+      const seq = ++requestSeq.current;
       setLoading(true);
       setError("");
       try {
         console.log("[live] Searching for:", query.trim());
         const result = await api.browse(site, "search", query.trim(), 1);
+        if (seq !== requestSeq.current) return;
         console.log("[live] Search results:", result.items.length, "items");
         if (result.items.length > 0) {
           console.log("[live] First result:", result.items[0].title, result.items[0].channel);
         }
         setItems(result.items);
       } catch (e) {
+        if (seq !== requestSeq.current) return;
         const raw = e instanceof Error ? e.message : "Search failed";
         console.error("[live] loadSearch failed:", e);
         setError(raw.replace(/^site error:\s*/i, ""));
       } finally {
-        setLoading(false);
+        if (seq === requestSeq.current) setLoading(false);
       }
     },
     [query],

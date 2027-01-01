@@ -8,10 +8,11 @@ describe("parseBrowseSearch", () => {
       sort: "mv",
       exclude: "35,8",
       period: "  ",
+      country: "de",
       bogus: "x",
     });
-    expect(s).toEqual({ orientation: "gay", sort: "mv", exclude: "35,8" });
-    expect(filtersFromSearch(s)).toEqual({ sort: "mv", exclude: "35,8" });
+    expect(s).toEqual({ orientation: "gay", sort: "mv", exclude: "35,8", country: "de" });
+    expect(filtersFromSearch(s)).toEqual({ sort: "mv", exclude: "35,8", country: "de" });
   });
 
   it("drops unknown orientations and non-scalar values", () => {
