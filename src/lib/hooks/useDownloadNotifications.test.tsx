@@ -162,13 +162,30 @@ describe("useDownloadNotifications", () => {
 
     const useDownloadNotifications = await loadHook();
     const toastFn = vi.fn();
-    renderHook(() => useDownloadNotifications(toastFn));
+    const remote = renderHook(() => useDownloadNotifications(toastFn));
 
     await vi.waitFor(() => {
-      expect(listDownloads).toHaveBeenCalled();
+      expect(listDownloads).toHaveBeenCalledTimes(1);
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await vi.waitFor(() => {
+      expect(listDownloads).toHaveBeenCalledTimes(2);
     });
 
     expect(subscribeDownloadProgress).not.toHaveBeenCalled();
+    expect(toastFn).not.toHaveBeenCalled();
+
+    // A later local subscribe of the same completed status must not toast:
+    // the remote poll already recorded it in the module-scoped seen map.
+    remote.unmount();
+    vi.useRealTimers();
+    shouldUseRemoteApi.mockReturnValue(false);
+    renderHook(() => useDownloadNotifications(toastFn));
+    await waitFor(() => {
+      expect(progressHandler).toBeTypeOf("function");
+    });
+    progressHandler?.(job("f", "completed"));
     expect(toastFn).not.toHaveBeenCalled();
   });
 });

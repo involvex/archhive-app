@@ -71,6 +71,8 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
   const lastOkRef = useRef<number | null>(null);
   /** Last settled LAN state used to detect error → connected transitions. */
   const prevSettledRef = useRef<LanConnectionState>("idle");
+  /** Restarts the backoff timer after a manual refresh resets attempts. */
+  const rescheduleRef = useRef<(() => void) | null>(null);
 
   const refresh = useCallback(async () => {
     if (!needsRemote) {
@@ -110,6 +112,7 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
         void flushOutboxAfterReconnect();
       }
       prevSettledRef.current = "connected";
+      rescheduleRef.current?.();
     } catch (e) {
       setHealth(null);
       setState("error");
@@ -130,8 +133,16 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
     let cancelled = false;
     let timerId: number | undefined;
 
+    const clearTimer = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+        timerId = undefined;
+      }
+    };
+
     const scheduleNext = () => {
       if (cancelled) return;
+      clearTimer();
       const delay = lanPollDelayMs(pollMs, attemptsRef.current);
       timerId = window.setTimeout(() => {
         void refresh().finally(() => {
@@ -139,6 +150,9 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
         });
       }, delay);
     };
+
+    rescheduleRef.current = scheduleNext;
+    attemptsRef.current = 0;
 
     void queueMicrotask(() => {
       void refresh().finally(() => {
@@ -150,7 +164,8 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
 
     return () => {
       cancelled = true;
-      if (timerId !== undefined) window.clearTimeout(timerId);
+      rescheduleRef.current = null;
+      clearTimer();
     };
   }, [refresh, needsRemote, remoteHost, pollMs]);
 

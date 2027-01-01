@@ -170,13 +170,8 @@ async function remoteFetch<T>(path: string, init?: RequestInit): Promise<T> {
       headers: { ...headers, ...init?.headers },
       signal: controller.signal,
     });
-
-  let res: Response;
-  try {
-    res = await doFetch(remoteHeaders(true));
-  } catch (e) {
-    clearTimeout(timeoutId);
-    const host = base.replace(/^https?:\/\//, "");
+  const host = base.replace(/^https?:\/\//, "");
+  const networkError = (e: unknown): never => {
     const hint =
       e instanceof DOMException && e.name === "AbortError"
         ? `Request to ${host} timed out. Check PC IP and network.`
@@ -186,40 +181,56 @@ async function remoteFetch<T>(path: string, init?: RequestInit): Promise<T> {
             ? e.message
             : "Network error";
     throw new Error(hint, e instanceof Error ? { cause: e } : undefined);
-  }
-  clearTimeout(timeoutId);
-  if (res.status === 401) {
-    const text = await res.text();
-    const hadToken = Boolean(useSettingsStore.getState().settings.remote_token?.trim());
-    if (hadToken) {
-      useSettingsStore.getState().updateSettings({ remote_token: undefined });
-      res = await doFetch(remoteHeaders(false));
-      if (res.ok) {
-        return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
-      }
+  };
+
+  try {
+    let res: Response;
+    try {
+      res = await doFetch(remoteHeaders(true));
+    } catch (e) {
+      networkError(e);
+      throw e;
     }
-    throw new Error(
-      text.includes("invalid token")
-        ? "Invalid token — cleared saved token. Retry without a token in Settings."
-        : text || "Unauthorized",
-    );
-  }
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(text || res.statusText);
-  }
-  if (res.status === 204) return undefined as T;
-  const contentType = res.headers.get("content-type") ?? "";
-  if (!contentType.includes("application/json")) {
-    const text = await res.text();
-    if (text.startsWith("<!")) {
+    if (res.status === 401) {
+      const text = await res.text();
+      const hadToken = Boolean(useSettingsStore.getState().settings.remote_token?.trim());
+      if (hadToken) {
+        useSettingsStore.getState().updateSettings({ remote_token: undefined });
+        res = await doFetch(remoteHeaders(false));
+        if (res.ok) {
+          return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
+        }
+      }
       throw new Error(
-        "Received HTML instead of JSON. Use port 8787 (LAN API), not 1420 (Vite dev UI).",
+        text.includes("invalid token")
+          ? "Invalid token — cleared saved token. Retry without a token in Settings."
+          : text || "Unauthorized",
       );
     }
-    throw new Error(text || "Invalid response from remote host");
+    if (!res.ok) {
+      const text = await res.text();
+      throw new Error(text || res.statusText);
+    }
+    if (res.status === 204) return undefined as T;
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!contentType.includes("application/json")) {
+      const text = await res.text();
+      if (text.startsWith("<!")) {
+        throw new Error(
+          "Received HTML instead of JSON. Use port 8787 (LAN API), not 1420 (Vite dev UI).",
+        );
+      }
+      throw new Error(text || "Invalid response from remote host");
+    }
+    return (await res.json()) as T;
+  } catch (e) {
+    if ((e instanceof DOMException && e.name === "AbortError") || e instanceof TypeError) {
+      networkError(e);
+    }
+    throw e;
+  } finally {
+    clearTimeout(timeoutId);
   }
-  return res.json() as Promise<T>;
 }
 
 async function remoteFetchText(path: string): Promise<string> {
