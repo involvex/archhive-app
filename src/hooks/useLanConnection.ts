@@ -8,6 +8,20 @@ import type { HealthResponse } from "@/lib/types";
 
 export type LanConnectionState = "idle" | "checking" | "connected" | "error";
 
+/** Cap reconnect probes at two minutes so a down host is not hammered forever. */
+export const LAN_POLL_MAX_MS = 120_000;
+
+/**
+ * Next health-check delay after `failedAttempts` consecutive failures.
+ * 0 attempts keeps the base poll; each failure doubles until the cap.
+ */
+export function lanPollDelayMs(pollMs: number, failedAttempts: number): number {
+  const attempts = Number.isFinite(failedAttempts) ? Math.max(0, Math.floor(failedAttempts)) : 0;
+  const delay = pollMs * 2 ** attempts;
+  if (!Number.isFinite(delay) || delay > LAN_POLL_MAX_MS) return LAN_POLL_MAX_MS;
+  return delay;
+}
+
 export interface LanConnectionStatus {
   state: LanConnectionState;
   health: HealthResponse | null;
@@ -113,10 +127,31 @@ export function useLanConnection(pollMs = 15000): LanConnectionStatus {
   }, [needsRemote, remoteHost]);
 
   useEffect(() => {
-    void queueMicrotask(() => void refresh());
-    if (!needsRemote || !remoteHost?.trim()) return;
-    const id = window.setInterval(() => void refresh(), pollMs);
-    return () => window.clearInterval(id);
+    let cancelled = false;
+    let timerId: number | undefined;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const delay = lanPollDelayMs(pollMs, attemptsRef.current);
+      timerId = window.setTimeout(() => {
+        void refresh().finally(() => {
+          if (!cancelled) scheduleNext();
+        });
+      }, delay);
+    };
+
+    void queueMicrotask(() => {
+      void refresh().finally(() => {
+        if (cancelled) return;
+        if (!needsRemote || !remoteHost?.trim()) return;
+        scheduleNext();
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, [refresh, needsRemote, remoteHost, pollMs]);
 
   return { state, health, message, lastConnectedAt, failedAttempts, refresh };

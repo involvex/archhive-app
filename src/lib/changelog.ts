@@ -6,13 +6,23 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
-    version: "0.9.11",
-    date: "2026-12-30",
+    version: "0.9.12",
+    date: "2027-01-01",
     changes: [
       {
         type: "added",
         text: "Read-only comments: opt in per site under Settings → Privacy, then browse and scene details list comments fetched from the source site as plain text — no posting, voting, or replies",
       },
+      {
+        type: "changed",
+        text: "LAN reconnect: health checks back off from 15s toward a 2-minute cap after consecutive failures, then return to the base interval once the host answers",
+      },
+    ],
+  },
+  {
+    version: "0.9.11",
+    date: "2026-12-30",
+    changes: [
       {
         type: "added",
         text: "Android Save to Movies / Gallery: on-device scenes copy into public Movies or Pictures via MediaStore, then the system share sheet opens",

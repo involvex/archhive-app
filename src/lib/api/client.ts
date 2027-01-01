@@ -628,14 +628,6 @@ export const api = {
     return localInvoke<void>("verify_vault_pin", { pin });
   },
 
-  /**
-   * Android FLAG_SECURE while App Lock or Private Mode is on (R51).
-   * Always local: the phone window is independent of Remote LAN.
-   */
-  async setScreenshotGuard(enabled: boolean): Promise<void> {
-    return localInvoke<void>("set_screenshot_guard", { enabled });
-  },
-
   async vaultLock(): Promise<VaultStatus> {
     requireLocalVault();
     return localInvoke<VaultStatus>("vault_lock");
