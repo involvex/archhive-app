@@ -19,7 +19,16 @@ const BROWSE_KINDS: readonly BrowseKind[] = [
 
 const ORIENTATIONS: readonly BrowseOrientation[] = ["straight", "gay", "lesbian", "transgender"];
 
-const FILTER_KEYS = ["sort", "period", "duration", "quality", "include", "exclude", "tag"] as const;
+const FILTER_KEYS = [
+  "sort",
+  "period",
+  "duration",
+  "quality",
+  "include",
+  "exclude",
+  "tag",
+  "country",
+] as const;
 
 /** One portable saved listing (no server-assigned id). */
 export interface SavedSearchBackupEntry {

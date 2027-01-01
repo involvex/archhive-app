@@ -87,6 +87,25 @@ function openInViewer(url: string): void {
   });
 }
 
+/** Listing HLS URLs the live player may open directly. Other hosts stay on resolve. */
+function trustedListingStream(value: unknown): string {
+  const safe = safeMediaUrl(value);
+  if (!safe) return "";
+  try {
+    const host = new URL(safe).hostname.toLowerCase();
+    const allowed =
+      host === "saawsedge.com" ||
+      host.endsWith(".saawsedge.com") ||
+      host === "doppiocdn.media" ||
+      host.endsWith(".doppiocdn.media") ||
+      host === "doppiocdn.com" ||
+      host.endsWith(".doppiocdn.com");
+    return allowed ? safe : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Copy a resolved stream/audio URL for use in an external player. */
 function copyText(text: string, label: string): void {
   if (!navigator.clipboard?.writeText) {
@@ -136,12 +155,14 @@ function LivePlayerPage() {
   // Listing HLS is a one-shot fast path. After a player error, Retry, or a
   // room change that already consumed the listing URL, resolve a fresh URL.
   const preferResolveRef = useRef(false);
+  const resolveSeq = useRef(0);
 
   const loadStream = useCallback(async () => {
+    const seq = ++resolveSeq.current;
     setLoading(true);
     setError("");
     try {
-      const listingStream = safeMediaUrl(search.streamUrl);
+      const listingStream = trustedListingStream(search.streamUrl);
       if (listingStream && !preferResolveRef.current) {
         setStreamUrl(listingStream);
         setAudioUrl("");
@@ -149,18 +170,24 @@ function LivePlayerPage() {
         setStreamError("");
         return;
       }
+      // A failed listing URL must not stay on screen while resolve runs.
+      setStreamUrl("");
+      setAudioUrl("");
       // Prefer the real room URL from the listing; fall back to the generic
       // site+slug construction for deep links.
       const result = await api.resolveLivestream(roomUrl);
+      if (seq !== resolveSeq.current) return;
       setStreamUrl(result.stream_url);
       setAudioUrl(result.audio_url);
       setEmbedUrl(result.embed_url);
       setStreamError(result.stream_error);
     } catch (e) {
+      if (seq !== resolveSeq.current) return;
+      setStreamUrl("");
       const msg = e instanceof Error ? e.message : "Failed to resolve stream";
       setError(msg.replace(/^site error:\s*/i, ""));
     } finally {
-      setLoading(false);
+      if (seq === resolveSeq.current) setLoading(false);
     }
   }, [roomUrl, search.streamUrl]);
 
@@ -221,6 +248,7 @@ function LivePlayerPage() {
     // listing stream URL once before falling back to resolve.
     preferResolveRef.current = false;
     autoRetriesRef.current = 0;
+    resolveSeq.current += 1;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadStream();
     void loadPlaylist();

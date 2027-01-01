@@ -139,7 +139,12 @@ fn parse_preloaded_state_html(html: &str, username: &str) -> AppResult<Preloaded
 
     // Public and ticket group shows also populate `viewCam.show`. Only an
     // in-progress private / spy / exclusive show is unwatchable.
-    if active_private_show(view.get("show")) || status_is_private(model.get("status")) {
+    // A leftover `status: private` after the show ended is not an active
+    // private show; the live/offline checks below decide that room.
+    let show_ended = show_has_ended(view.get("show"));
+    if active_private_show(view.get("show"))
+        || (status_is_private(model.get("status")) && !show_ended)
+    {
         return Err(AppError::Other("Model is in a private show".to_string()));
     }
 
@@ -194,18 +199,22 @@ fn status_is_private(status: Option<&serde_json::Value>) -> bool {
 /// True when `viewCam.show` describes a show that is still running and not
 /// publicly watchable. Ended private shows and public/group/ticket shows are
 /// not treated as private.
+fn show_has_ended(show: Option<&serde_json::Value>) -> bool {
+    let Some(show) = show.filter(|v| v.is_object()) else {
+        return false;
+    };
+    show.get("isDeleted").and_then(|v| v.as_bool()) == Some(true)
+        || show
+            .get("endedAt")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.is_empty())
+}
+
 fn active_private_show(show: Option<&serde_json::Value>) -> bool {
     let Some(show) = show.filter(|v| v.is_object()) else {
         return false;
     };
-    if show.get("isDeleted").and_then(|v| v.as_bool()) == Some(true) {
-        return false;
-    }
-    if show
-        .get("endedAt")
-        .and_then(|v| v.as_str())
-        .is_some_and(|s| !s.is_empty())
-    {
+    if show_has_ended(Some(show)) {
         return false;
     }
     let mode = show
@@ -374,6 +383,13 @@ impl StripchatAdapter {
                     info!("[stripchat] septaent returned {} rooms", rooms.len());
                     return Ok(build_browse_page(rooms, query.page));
                 }
+            }
+            // Official listings cannot honor `modelsCountry`. Returning them
+            // would ignore the country the Live tab asked for.
+            if septaent_country(query.filters.country.as_deref()).is_some() {
+                return Err(AppError::Site(
+                    "Stripchat country filter is unavailable right now.".into(),
+                ));
             }
         }
 
@@ -548,9 +564,12 @@ fn build_api_url(query: &BrowseQuery) -> String {
                 "{BASE}/api/front/v4/models/search/group/username?query={q}&limit={MAX_ROOMS}&offset={offset}&primaryTag=girls"
             )
         }
-        _ => format!(
-            "{BASE}/api/front/models?improveTs=false&removeShows=false&limit={MAX_ROOMS}&offset={offset}&primaryTag=girls&sortBy=stripRanking"
-        ),
+        _ => {
+            let tag = septaent_tag(query.filters.tag.as_deref());
+            format!(
+                "{BASE}/api/front/models?improveTs=false&removeShows=false&limit={MAX_ROOMS}&offset={offset}&primaryTag={tag}&sortBy=stripRanking"
+            )
+        }
     }
 }
 
@@ -602,7 +621,10 @@ fn septaent_country(country: Option<&str>) -> Option<String> {
 }
 
 fn build_septaent_url(query: &BrowseQuery) -> String {
-    let offset = query.page.saturating_sub(1) * MAX_ROOMS as u32;
+    let offset = query
+        .page
+        .saturating_sub(1)
+        .saturating_mul(MAX_ROOMS as u32);
     let tag = septaent_tag(query.filters.tag.as_deref());
     let mut url = format!("{SEPTAENT_BASE}/api/models?tag={tag}&limit={MAX_ROOMS}&offset={offset}");
     if let Some(country) = septaent_country(query.filters.country.as_deref()) {
@@ -619,6 +641,7 @@ async fn fetch_septaent_json(ctx: &SiteContext, url: &str) -> AppResult<String> 
         .get(&url)
         .header("Accept", "application/json")
         .header("User-Agent", crate::sites::BROWSER_UA)
+        .timeout(std::time::Duration::from_secs(12))
         .send()
         .await
         .map_err(|e| AppError::Other(format!("septaent fetch failed: {e}")))?;
@@ -913,6 +936,15 @@ mod tests {
         assert!(msg.contains("offline"));
     }
 
+    #[test]
+    fn parse_preloaded_state_html_ended_private_status_is_offline() {
+        let html = r#"<!doctype html><html><body><script>window.__PRELOADED_STATE__={"viewCam":{"model":{"id":123456,"isLive":false,"status":"private"},"show":{"mode":"private","endedAt":"2026-12-30T22:47:15Z"}},"configV3":{"initialCommon":{"hlsStreamHost":"doppiocdn.media"}}};</script></body></html>"#;
+        let err = parse_preloaded_state_html(html, "demo").unwrap_err();
+        let msg = format!("{}", err);
+        assert!(msg.contains("offline"));
+        assert!(!msg.contains("private"));
+    }
+
     fn septaent_query(page: u32, tag: Option<&str>, country: Option<&str>) -> BrowseQuery {
         BrowseQuery {
             kind: BrowseKind::Livestream,
@@ -941,6 +973,9 @@ mod tests {
         assert!(fallback.contains("tag=girls"));
         assert!(!fallback.contains("modelsCountry"));
         assert!(fallback.contains("offset=0"));
+
+        let huge = build_septaent_url(&septaent_query(u32::MAX, None, None));
+        assert!(huge.contains(&format!("offset={}", u32::MAX)));
     }
 
     #[test]
