@@ -184,13 +184,7 @@ async function remoteFetch<T>(path: string, init?: RequestInit): Promise<T> {
   };
 
   try {
-    let res: Response;
-    try {
-      res = await doFetch(remoteHeaders(true));
-    } catch (e) {
-      networkError(e);
-      throw e;
-    }
+    let res = await doFetch(remoteHeaders(true)).catch(networkError);
     if (res.status === 401) {
       const text = await res.text();
       const hadToken = Boolean(useSettingsStore.getState().settings.remote_token?.trim());
